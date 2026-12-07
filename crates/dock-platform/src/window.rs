@@ -196,9 +196,8 @@ fn read_process_ram_mb() -> f32 {
         let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { core::mem::zeroed() };
         counters.cb = core::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
         // SAFETY: `GetCurrentProcess()` returns a valid pseudo-handle and `counters` is initialized.
-        let ok = unsafe {
-            GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, counters.cb)
-        };
+        let ok =
+            unsafe { GetProcessMemoryInfo(GetCurrentProcess(), &raw mut counters, counters.cb) };
         if ok != 0 {
             return counters.WorkingSetSize as f32 / (1024.0 * 1024.0);
         }

@@ -177,8 +177,11 @@ impl SwarmManager {
             return None;
         }
         let id = self.workers.len();
-        self.workers
-            .push(WorkerSession::new(id, format!("워커 {id}"), self.context_limit));
+        self.workers.push(WorkerSession::new(
+            id,
+            format!("워커 {id}"),
+            self.context_limit,
+        ));
         self.active_index = id;
         Some(id)
     }
