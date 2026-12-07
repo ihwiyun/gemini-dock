@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to `gemini-dock` are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-08
+
+Debut release of **`gemini-dock`** — an editor-agnostic, pure-Rust native AI sidebar for Windows and Linux (~11 MB single portable executable, zero Electron overhead, zero telemetry).
+
+### Highlights
+- **Dual Theme (Dark & Light)**: Calm matte dark and crisp high-contrast light palettes with 1-click switching and local persistence.
+- **Responsive Wide & Compact Sidebar Layout**: Streamlined titlebar, synced live backend/model pill, collapsible Inspector, overlay sheets (Settings, Swarm, Skills & MCP, History), and overflow-safe compact docked sidebar ergonomics.
+- **Pure-Rust Markdown & Syntax-Tinted Code Cards**: Native Markdown rendering (headings, lists, blockquotes, inline code, links) with recessed syntax-highlighted code blocks, horizontal scrolling in compact mode, and 1-click **Copy** (`Copied` feedback).
+- **1-Click Structured Handoff (`Copy Handoff`)**: Copy any reply or diff as a clean, self-contained Markdown handoff snippet ready for Antigravity, Claude Code, Cursor, or GitHub PRs.
+- **Guided Official CLI Sign-In & 3-Backend Auto-Fallback**: 100% TOS-safe setup with official `gemini` CLI terminal login launcher, live **Test Connection** for Gemini CLI / Antigravity CLI (`agy`) / local OpenAI-compatible AI (Ollama, LM Studio, llama.cpp), and automatic rate-limit fallback (`Gemini Pro` → `Flash` → `agy` → Local AI).
+- **Unified Skills & MCP Auto-Bridge**: Automatically discovers skills (`SKILL.md`) and read-only MCP configs from Gemini, Antigravity, Claude Code, and workspace roots with source badges in both `@` and `/` autocomplete.
+- **Headless Companion CLI & Drop-In Agent Skills**: Supports `gemini-dock ask "<prompt>" [--model <id>] [--no-fallback]` (Secret Guard + automatic rate-limit fallback) and `gemini-dock search "<query>"` (local SQLite FTS5 history + workspace search), plus ready-to-use skills under `integrations/antigravity-skill/` and `integrations/claude-skill/`.
+- **Built-In Safety & Privacy**: Pre-send Secret Guard (scans and masks prompt text plus `@clipboard` / `@error_snap` inline attachments), visual Diff Inspector with 1-click Undo checkpoints, OS process sandboxing, and 100% local SQLite storage with zero telemetry.
+- **Native Windows & Linux Ergonomics**: Global hotkey (`Alt + Space`) with live rebinding, multi-monitor & high-DPI right-docking, CJK IME composition safety, `Ctrl + V` clipboard screenshot paste, `Ctrl + Shift + E` 1-second error + diff snap, non-blocking `Ctrl + K` search palette, and fullscreen auto-yield.
+- **5 Built-In Languages & Lean CJK Fonts**: Full localization across **English, 한국어, 日本語, 简体中文, and Español** with locale-prioritized CJK font loading.
+- **Original Pure-Rust Vector Iconography & Brand Assets**: Crisp geometric vector icons and original sidebar-dock brand mark (`docs/assets/logo.png`, `icon.png`, `icon.ico`).
+- **1-Line Installers, Checksums & Compliance**: `scripts/install.ps1` (Windows), `scripts/install.sh` (Linux), `SHA256SUMS.txt` release verification, `NOTICE`, `SECURITY.md`, and GPL-3.0 licensing.

@@ -256,27 +256,71 @@ pub fn list_workspace_entries(root: &Path, max_entries: usize) -> Vec<WorkspaceF
 
 /// Fast local workspace text search using `ignore::WalkBuilder` for `Ctrl+K`.
 pub fn search_workspace_files(root: &Path, query: &str, max_hits: usize) -> Vec<FileHit> {
+    let never = std::sync::atomic::AtomicBool::new(false);
+    search_workspace_files_cancellable(root, query, max_hits, &never)
+}
+
+const SKIP_SEARCH_DIRS: &[&str] = &[
+    ".git",
+    "target",
+    "node_modules",
+    "dist",
+    "build",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".next",
+    ".cache",
+];
+
+const BINARY_SEARCH_EXTS: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "pdf", "zip", "tar", "gz", "7z", "rar",
+    "exe", "dll", "pdb", "so", "dylib", "wasm", "ttf", "ttc", "otf", "woff", "woff2", "mp4", "mp3",
+    "wav", "bin", "db", "sqlite", "sqlite3",
+];
+
+/// Bounded, cancellable local workspace text search safe for background `Ctrl+K` threads.
+pub fn search_workspace_files_cancellable(
+    root: &Path,
+    query: &str,
+    max_hits: usize,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Vec<FileHit> {
+    const MAX_FILES_SCANNED: usize = 2_000;
+    const MAX_FILE_BYTES: u64 = 256 * 1024;
+
     let q = query.trim().to_ascii_lowercase();
-    if q.is_empty() {
+    if q.is_empty() || max_hits == 0 {
         return Vec::new();
     }
     let mut hits = Vec::new();
+    let mut scanned_files = 0usize;
     for entry in WalkBuilder::new(root)
         .max_depth(Some(6))
         .filter_entry(|e| {
             let name = e.file_name().to_string_lossy();
-            name != ".git" && name != "target" && name != "node_modules"
+            !SKIP_SEARCH_DIRS.contains(&name.as_ref())
         })
         .build()
         .flatten()
     {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            break;
+        }
         if !entry.file_type().is_some_and(|ft| ft.is_file()) {
             continue;
+        }
+        if is_likely_binary_ext(entry.path()) {
+            continue;
+        }
+        scanned_files += 1;
+        if scanned_files > MAX_FILES_SCANNED {
+            break;
         }
         let Ok(meta) = entry.metadata() else {
             continue;
         };
-        if meta.len() > 512 * 1024 {
+        if meta.len() > MAX_FILE_BYTES {
             continue;
         }
         let Ok(content) = std::fs::read_to_string(entry.path()) else {
@@ -301,6 +345,14 @@ pub fn search_workspace_files(root: &Path, query: &str, max_hits: usize) -> Vec<
         }
     }
     hits
+}
+
+fn is_likely_binary_ext(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    let lower = ext.to_ascii_lowercase();
+    BINARY_SEARCH_EXTS.contains(&lower.as_str())
 }
 
 #[cfg(test)]

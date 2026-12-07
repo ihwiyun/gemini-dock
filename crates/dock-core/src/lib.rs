@@ -17,7 +17,8 @@ pub use attachments::{Attachment, AttachmentKind, AttachmentManager};
 pub use security::{CommandDecision, SecretMatch, SecurityError, SecurityGuard};
 pub use skills::{McpRegistry, McpServerEntry, SkillEntry, SkillLoader};
 pub use storage::{
-    search_workspace_files, FileHit, HistoryHit, SessionRecord, SessionStore, WorkspaceFileEntry,
+    search_workspace_files, search_workspace_files_cancellable, FileHit, HistoryHit, SessionRecord,
+    SessionStore, WorkspaceFileEntry,
 };
 pub use swarm::{
     DiffPreview, FileLockTable, PendingApproval, SwarmManager, WorkerSession, WorkerStatus,

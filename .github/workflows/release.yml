@@ -12,7 +12,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build-release:
+  build:
     name: Build ${{ matrix.asset_name }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -28,7 +28,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install Linux GUI dependencies
         if: runner.os == 'Linux'
@@ -59,8 +59,57 @@ jobs:
           mkdir -p dist
           cp "${{ matrix.bin_path }}" "dist/${{ matrix.asset_name }}"
 
-      - name: Upload to GitHub Release
+      - name: Upload built asset
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset_name }}
+          path: dist/${{ matrix.asset_name }}
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    name: Generate SHA256SUMS & Publish Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built release assets
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd dist
+          sha256sum gemini-dock-windows-x86_64.exe gemini-dock-linux-x86_64 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload assets to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/${{ matrix.asset_name }}
+          files: |
+            dist/gemini-dock-windows-x86_64.exe
+            dist/gemini-dock-linux-x86_64
+            dist/SHA256SUMS.txt
           generate_release_notes: true
+          body: |
+            ### Quick Install (1-Line)
+
+            **Windows (PowerShell, no admin required):**
+            ```powershell
+            irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
+            ```
+
+            **Linux (x86_64):**
+            ```bash
+            curl -fsSL https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.sh | sh
+            ```
+
+            ### Verify Checksums
+
+            Download `SHA256SUMS.txt` alongside your binary and verify:
+            - **Linux**: `sha256sum -c SHA256SUMS.txt --ignore-missing`
+            - **Windows (PowerShell)**: `Get-FileHash .\gemini-dock-windows-x86_64.exe -Algorithm SHA256`
+
+            ---
+            *Unofficial open-source project; not affiliated with, endorsed by, or sponsored by Google LLC. Gemini is a trademark of Google LLC.*

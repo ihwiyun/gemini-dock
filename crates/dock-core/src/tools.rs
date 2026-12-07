@@ -143,10 +143,11 @@ impl ToolRegistry {
 
         // Best-effort git stash object creation when inside a git worktree (non-destructive).
         if self.guard.workspace_root().join(".git").exists() {
-            let _ = std::process::Command::new("git")
-                .args(["stash", "create", label])
-                .current_dir(self.guard.workspace_root())
-                .output();
+            let mut cmd = std::process::Command::new("git");
+            cmd.args(["stash", "create", label])
+                .current_dir(self.guard.workspace_root());
+            dock_platform::apply_no_window_std(&mut cmd);
+            let _ = cmd.output();
         }
 
         let id = Uuid::new_v4().to_string();

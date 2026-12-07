@@ -1,78 +1,160 @@
 <div align="center">
 
+<img src="docs/assets/logo.png" alt="Logo de gemini-dock" width="84" />
+
 # gemini-dock
 
-**Una barra lateral de IA ultraligera en Rust puro para Windows y Linux.**  
-Un solo archivo ejecutable, sin navegadores pesados. Compatible con la CLI oficial de Google Gemini, Antigravity CLI y servidores de IA locales.
+**La barra lateral nativa de IA independiente del editor, escrita en Rust puro — se acopla junto a JetBrains, Neovim, VS Code, Unity o cualquier terminal sin el peso de Electron.**
 
 **[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md)**
 
 [![CI](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ihwiyun/gemini-dock?display_name=tag)](https://github.com/ihwiyun/gemini-dock/releases/latest)
+[![Pure Rust](https://img.shields.io/badge/Built%20with-Pure%20Rust-orange.svg)](#compilar-desde-el-código-fuente)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Zero Telemetry](https://img.shields.io/badge/Telemetry-Zero-2ea44f.svg)](#privacidad-y-cumplimiento)
+[![Zero Telemetry](https://img.shields.io/badge/Telemetry-Zero-brightgreen.svg)](#privacidad-términos-de-google-y-aviso-de-marcas)
 
 </div>
 
 ---
 
-## Demostración
+## Míralo en Acción
 
 <div align="center">
   <img src="docs/screenshots/demo.gif" alt="Demostración de gemini-dock" width="880" />
 </div>
 
-<details>
-<summary>Ver captura completa en Español</summary>
+<details open>
+<summary><strong>Vista previa en los 5 idiomas incluidos</strong></summary>
 
-![gemini-dock en Español](docs/screenshots/preview-es.png)
+| Español | English | 한국어 | 日本語 | 简体中文 |
+| :---: | :---: | :---: | :---: | :---: |
+| [Ver Español](docs/screenshots/preview-es.png) | [Ver English](docs/screenshots/preview-en.png) | [Ver 한국어](docs/screenshots/preview-ko.png) | [Ver 日本語](docs/screenshots/preview-ja.png) | [Ver 简体中文](docs/screenshots/preview-zh-CN.png) |
+
+![Espacio de trabajo en español de gemini-dock](docs/screenshots/preview-es.png)
+
+</details>
+
+<details>
+<summary><strong>Ver Tema Claro, Barra Lateral Compacta, Ajustes e Inicio de Sesión Guiado</strong></summary>
+
+| Tema Claro | Barra Lateral Compacta |
+| :---: | :---: |
+| <img src="docs/screenshots/preview-light.png" alt="Tema claro" width="440" /> | <img src="docs/screenshots/preview-sidebar.png" alt="Barra lateral compacta" width="260" /> |
+
+| Ajustes por Pestañas | Inicio de Sesión Guiado (CLI Oficial) |
+| :---: | :---: |
+| <img src="docs/screenshots/preview-settings.png" alt="Ajustes por pestañas" width="440" /> | <img src="docs/screenshots/preview-login.png" alt="Inicio de sesión guiado" width="440" /> |
 
 </details>
 
 ---
 
-## ¿Por qué `gemini-dock`?
+## ¿Por qué elegir `gemini-dock`?
 
-- **Rápido y ligero**: Un único ejecutable en Rust nativo, sin Electron ni Chromium consumiendo memoria.
-- **3 backends con respaldo automático**: Cambia con un clic entre **Gemini CLI (`gemini`)**, **Antigravity CLI (`agy`)** y cualquier **servidor local compatible con OpenAI** (Ollama, llama.cpp, etc.). Si uno alcanza su límite, cambia automáticamente al siguiente.
-- **Entrada unificada con `@`, `/` e imágenes**: Usa `@` para adjuntar archivos, `SKILL.md` o `git diff`, y pega capturas de pantalla con `Ctrl+V`.
-- **Seguridad integrada**: Detecta claves API antes de enviar y las oculta en un clic. Los cambios de archivo muestran un resumen en 1 línea, Diff visual y **Deshacer en 1 clic**.
-- **Historial local y búsqueda instantánea (`Ctrl+K`)**: Guarda cada conversación localmente y busca en tu historial y código al instante.
-- **Respetuoso con tu trabajo y juegos**: Nunca roba el foco al ejecutar tareas y cede el modo "siempre visible" cuando abres un juego o vídeo a pantalla completa.
-- **5 idiomas integrados**: Detecta automáticamente tu idioma (**Español, English, 한국어, 日本語, 简体中文**) y cambia en cualquier momento con `/lang`.
+La mayoría de las aplicaciones de escritorio de IA empaquetan un navegador web completo solo para mostrar un chat o te atan a un único IDE. **`gemini-dock`** es un solo ejecutable portátil escrito en Rust nativo que se acopla junto a **cualquier editor o terminal**, alterna entre **tema Claro y Oscuro** en un clic y mantiene tus datos privados en tu equipo.
+
+| Capacidad | `gemini-dock` | CLI en Terminal | Gemini en el Navegador | Barras Laterales Electron / por IDE |
+| :--- | :--- | :--- | :--- | :--- |
+| **Tamaño y Memoria** | Binario portátil único de ~11 MB y memoria nativa ligera | Ligero, pero solo texto | Carga adicional de pestañas | Motor de navegador pesado y alto consumo |
+| **Compatible con Todo** | JetBrains, Neovim, VS Code, Unity, terminales y más | Solo dentro de la terminal | Ventana aparte con cambio constante | Atado a un solo editor |
+| **Capturas y Errores** | `Ctrl+V` para capturas y `Ctrl+Shift+E` (error + diff en 1 seg) | Flujo basado solo en texto | Subida manual y copiar/pegar | Varía según el complemento |
+| **Código y Traspaso** | Tarjetas con resaltado, Copiar en 1 clic y **Copy Handoff** | Texto plano en terminal | Copiado manual sin contexto local | Fragmentos limitados al editor |
+| **Seguridad y Deshacer** | Escudo de Secretos previo al envío + Diff visual + **Deshacer en 1 clic** | Revisión manual | Riesgo de filtrar claves; sin deshacer | Varía |
+| **Resiliencia a Límites** | Cambio automático (`Gemini Pro` → `Flash` → `agy` → IA local) | Reintento manual | Cambio manual de modelo | Normalmente un solo proveedor |
+| **Privacidad y Búsqueda** | Búsqueda local 100% privada (`Ctrl+K`), cero telemetría | Según configuración | Historial en la nube | Suele incluir telemetría |
 
 ---
 
-## Primeros pasos (3 pasos)
+## Características Destacadas
 
-1. **Descarga** **`gemini-dock-windows-x86_64.exe`** (o Linux) desde el [último lanzamiento](https://github.com/ihwiyun/gemini-dock/releases/latest).
-2. **Conecta tu IA**:
-   - **Google Gemini (Recomendado)**: Instala la CLI oficial una sola vez:
-     ```bash
-     npm install -g @google/gemini-cli
-     gemini
+- **Temas Claro y Oscuro**: Alterna entre un tema claro nítido y un tema oscuro sereno en un clic, con bloques de código resaltados y botón **Copiar** instantáneo.
+- **Inicio de Sesión Oficial Guiado y 3 Motores**: Conecta la CLI oficial de **Google Gemini (`gemini`)** con configuración guiada en un clic, usa **Antigravity CLI (`agy`)** o apunta a tu **IA local compatible con OpenAI** (Ollama, LM Studio, llama.cpp) con prueba de conexión en vivo y respaldo automático ante límites de cuota.
+- **Entrada Inteligente con `@` y `/`**: Escribe `@` para adjuntar archivos del proyecto, habilidades, `@clipboard` o `@git_diff`; escribe `/` para comandos rápidos y habilidades detectadas. Pega capturas con `Ctrl+V` o usa `Ctrl+Shift+E` para capturar un error y su `git diff` al instante.
+- **Escudo de Secretos y Deshacer en 1 Clic**: Detecta claves API o tokens pegados por accidente antes de enviarlos y los enmascara en un clic. Los cambios en archivos muestran una vista Diff con **Deshacer en 1 clic**.
+- **Búsqueda Local Instantánea (`Ctrl+K`)**: Busca conversaciones pasadas y archivos del proyecto en milisegundos, todo guardado localmente en tu equipo.
+- **Amigable con tu Enfoque y Pantalla Completa + 5 Idiomas**: Las tareas en segundo plano nunca roban el foco, "Siempre visible" se aparta automáticamente durante juegos o vídeos a pantalla completa y soporta **Español, English, 한국어, 日本語 y 简体中文**.
+
+---
+
+## Funciona Junto a Antigravity y Claude Code
+
+¿Ya utilizas **Antigravity** o **Claude Code**? `gemini-dock` se integra con tu entorno actual sin configuraciones duplicadas:
+
+1. **Detección Automática de Habilidades y MCP**: Descubre automáticamente tus habilidades (`SKILL.md`) de Gemini, Antigravity y Claude Code, así como configuraciones MCP de solo lectura, mostrándolas en el autocompletado de `@` y `/` con etiquetas claras de origen.
+2. **Traspaso Estructurado en 1 Clic (`Copy Handoff`)**: Cada respuesta y diff incluye un botón **Copy Handoff** que copia un bloque Markdown limpio y autocontenido listo para pegar en **Antigravity, Claude Code, Cursor o un PR de GitHub**.
+3. **CLI Compañero y Habilidades Listas para Usar**: Permite que Antigravity o Claude Code invoquen `gemini-dock` desde la terminal para segundas opiniones (con Escudo de Secretos y respaldo automático) o búsqueda local:
+   ```bash
+   gemini-dock ask "Revisa este manejo de errores en Rust en busca de casos límite"
+   gemini-dock search "rate limit fallback"
+   ```
+   Copia nuestras habilidades listas para usar y conformes con los términos en la carpeta de habilidades de tu agente:
+   - **Antigravity**: [`integrations/antigravity-skill/SKILL.md`](integrations/antigravity-skill/SKILL.md)
+   - **Claude Code**: [`integrations/claude-skill/SKILL.md`](integrations/claude-skill/SKILL.md)
+
+---
+
+## Inicio Rápido (3 Pasos)
+
+1. **Instala (en 1 Línea o Versión Portátil)**:
+   - **Windows (PowerShell, sin permisos de administrador)**:
+     ```powershell
+     irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
      ```
-   - **O IA local**: Abre Ajustes (`*`) e introduce tu servidor local (p. ej. `http://127.0.0.1:8080`).
-3. **Ejecuta**: Haz doble clic y pulsa **`Alt + Space`** cuando quieras mostrarlo u ocultarlo.
+   - **Linux**:
+     ```bash
+     curl -fsSL https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.sh | sh
+     ```
+   - **O Descarga Portátil**: Obtén **`gemini-dock-windows-x86_64.exe`** o **`gemini-dock-linux-x86_64`** (con `SHA256SUMS.txt`) desde el [Último Lanzamiento](https://github.com/ihwiyun/gemini-dock/releases/latest).
+2. **Inicia y Conecta (Configuración Guiada)**: Abre `gemini-dock` y haz clic en el indicador superior de motor o en **Ajustes → Cuenta y Motores**:
+   - **Google Gemini (Recomendado)**: Sigue la guía en un clic para instalar e iniciar sesión mediante la CLI oficial de Google (`npm install -g @google/gemini-cli && gemini`) — tus credenciales permanecen únicamente dentro de la CLI oficial.
+   - **Antigravity CLI (`agy`)**: Se detecta automáticamente si está instalada, con botón de **Probar conexión**.
+   - **IA Local**: Introduce la URL de tu servidor local (p. ej. `http://127.0.0.1:11434/v1` para Ollama o `http://127.0.0.1:1234/v1` para LM Studio) y pulsa **Probar conexión**.
+3. **Invoca en Cualquier Momento**: Pulsa **`Alt + Space`** cuando quieras para mostrar u ocultar `gemini-dock` junto a tu ventana activa.
+
+### Compilar desde el Código Fuente
+
+Requiere la [cadena de herramientas de Rust](https://rustup.rs/) (estable):
+
+```bash
+git clone https://github.com/ihwiyun/gemini-dock.git
+cd gemini-dock
+cargo build --release --bin gemini-dock
+```
+
+En Linux, instala primero los paquetes de desarrollo de GTK/Wayland/X11 (consulta la lista exacta de `apt` en [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
 ---
 
-## Atajos útiles
+## Atajos Útiles
 
 | Atajo | Acción |
 | :--- | :--- |
-| **`Alt + Space`** | Mostrar u ocultar desde cualquier lugar *(personalizable)* |
-| **`@`** | Adjuntar archivos, `SKILL.md`, `@clipboard` o `@git_diff` |
-| **`/`** | Comandos rápidos: `/find`, `/undo`, `/model`, `/compact`, `/lang`, `/clear` |
-| **`Ctrl + K`** | Buscar en conversaciones pasadas y código local |
-| **`Ctrl + V`** | Pegar una captura de pantalla del portapapeles |
-| **`Ctrl + Shift + E`** | Captura rápida de errores (portapapeles + `git diff`) |
-| **`Esc`** | Detener inmediatamente una tarea en curso |
+| **`Alt + Space`** | Mostrar u ocultar `gemini-dock` desde cualquier lugar *(personalizable en Ajustes)* |
+| **`@`** | Adjuntar archivos del proyecto, habilidades, `@clipboard` o `@git_diff` |
+| **`/`** | Comandos rápidos (`/find`, `/undo`, `/model`, `/compact`, `/lang`, `/clear`) y habilidades |
+| **`Ctrl + K`** | Buscar al instante en conversaciones pasadas y archivos locales |
+| **`Ctrl + V`** | Pegar una captura de pantalla directamente desde el portapapeles |
+| **`Ctrl + Shift + E`** | Captura de error en 1 segundo (adjunta el error del portapapeles + `git diff` actual) |
+| **`Esc`** | Detener inmediatamente una tarea en curso o cerrar el panel abierto |
 
 ---
 
-## Privacidad y Cumplimiento
+## Privacidad, Términos de Google y Aviso de Marcas
 
-- **100% local y cero telemetría**: Todos tus chats permanecen en tu equipo.
-- **Solo CLI oficial (Revisado el 7 de diciembre de 2026)**: Sin extracción de tokens ni ingeniería inversa; únicamente ejecuta [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` o tu propio servidor local. *(Las políticas externas pueden cambiar sin aviso; el usuario es responsable de revisar los términos vigentes.)*
-- **Licencia**: [GNU General Public License v3.0 (GPL-3.0)](LICENSE)
+- **Aviso de No Afiliación y Marcas Registradas**: **Proyecto de código abierto no oficial; no está afiliado, respaldado ni patrocinado por Google LLC. Gemini es una marca comercial de Google LLC.** *(Unofficial open-source project; not affiliated with, endorsed by, or sponsored by Google LLC. Gemini is a trademark of Google LLC.)* Todos los demás nombres de productos y marcas pertenecen a sus respectivos propietarios y se mencionan únicamente para describir la interoperabilidad.
+- **100% Local y Cero Telemetría**: `gemini-dock` nunca rastrea tu uso, nunca envía datos a terceros y almacena todo el historial e índices de búsqueda localmente en tu dispositivo.
+- **Solo CLI Oficial**: `gemini-dock` contiene **cero** extracción no oficial de tokens OAuth, ingeniería inversa de APIs privadas o ganchos (hooks) sobre editores. Solo ejecuta la CLI oficial [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` instalada por ti o se conecta a tu propio servidor local compatible con OpenAI.
+  > *Nota: Diseñado para cumplir con los Términos de Servicio de Google según revisión del 7 de diciembre de 2026. Dado que las políticas de terceros pueden cambiar sin previo aviso, no se puede garantizar el cumplimiento perpetuo y corresponde al usuario revisar los términos vigentes.*
+
+---
+
+## Licencia
+
+Publicado bajo la **GNU General Public License v3.0 (GPL-3.0)** — consulta [LICENSE](LICENSE) y [NOTICE](NOTICE) para atribuciones de código abierto y avisos de marcas.
+
+<div align="center">
+
+### ⭐ ¿Te gustan las herramientas rápidas y limpias? ¡Dale una estrella a `gemini-dock`!
+
+</div>

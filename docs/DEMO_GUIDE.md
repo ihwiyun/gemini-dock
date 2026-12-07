@@ -1,39 +1,49 @@
-# Demo Capture Guide (`docs/DEMO_GUIDE.md`)
+# Screenshot & Demo Capture Guide (`docs/DEMO_GUIDE.md`)
 
-This beginner-friendly guide walks you through recording a crisp **15–20 second demo GIF** and **3 static screenshots** for `README.md` and `README.ko.md`.
+`gemini-dock` includes a built-in offscreen framebuffer capture mode so contributors can regenerate clean, consistent documentation screenshots and demo frames without capturing any part of their personal desktop.
 
-## 1. Recommended Free Tools
-
-- **Windows**: [ScreenToGif](https://www.screentogif.com/) (lightweight, exports clean GIFs directly) or [OBS Studio](https://obsproject.com/)
-- **Linux**: [Peek](https://github.com/phw/peek) or OBS Studio
-
-## 2. Capture Settings
-
-- **Capture region**: Right 440px of your primary monitor (including the docked `gemini-dock` sidebar and a slice of your code editor next to it)
-- **Frame rate**: `15 FPS` (keeps `demo.gif` under 5 MB while staying smooth)
-- **Duration**: `15–20 seconds`
-
-## 3. Step-by-Step 18-Second Demo Script (`docs/assets/demo.gif`)
-
-1. **0–3s (Slide Toggle & Low RAM)**: Press `Alt + Space` to slide `gemini-dock` into view on the right edge; let the top bar (`RAM ~30MB · GPU 0% · CTX %`) stay visible.
-2. **3–8s (Drag & Drop + `/skill`)**: Drag a `.rs` file and a `.png` screenshot into the bottom drop zone so the attachment chips appear; type `/` to show the `/skill` autocomplete bar.
-3. **8–13s (Security Guard & Diff)**: Run `/run rm -rf /tmp/demo` to trigger the red **Approval Card (`허용 / 거부`)**, click **거부**, then show a file diff with the **`되돌리기 (Undo)`** button.
-4. **13–18s (Parallel Swarm)**: Click **`+ 새 워커`** to open a second parallel worker tab and toggle between `[Gemini CLI]` and `[Local API]`.
-
-## 4. Three Static Screenshots
-
-Save these exact filenames into `docs/assets/`:
-
-| File | What to Show |
-| :--- | :--- |
-| `docs/assets/demo.gif` | Full 15–20s workflow recording |
-| `docs/assets/sidebar.png` | Docked right-edge sidebar showing top status bar (`RAM`, `CTX %`, `도킹`, `📌 고정`) |
-| `docs/assets/drag_drop.png` | Bottom composer with dropped code + image chips and `/스킬` dropdown |
-| `docs/assets/swarm.png` | Multiple swarm worker tabs (`메인`, `워커 1`, `워커 2`) and collapsible tool logs |
-
-## 5. Commit Your Assets
+## 1. Build the Release Binary
 
 ```bash
-git add docs/assets/demo.gif docs/assets/sidebar.png docs/assets/drag_drop.png docs/assets/swarm.png
-git commit -m "docs: add demo gif and sidebar screenshots"
+cargo build --release --bin gemini-dock
 ```
+
+## 2. Capture Localized Preview Screenshots
+
+Run `--screenshot-lang` with `--screenshot-out` (and optional `--screenshot-theme dark|light`) for each supported language (`en`, `ko`, `ja`, `zh-CN`, `es`):
+
+```bash
+# Flagship chat previews for all 5 languages (Dark theme, default)
+./target/release/gemini-dock --screenshot-lang en    --screenshot-state chat --screenshot-out docs/screenshots/preview-en.png
+./target/release/gemini-dock --screenshot-lang ko    --screenshot-state chat --screenshot-out docs/screenshots/preview-ko.png
+./target/release/gemini-dock --screenshot-lang ja    --screenshot-state chat --screenshot-out docs/screenshots/preview-ja.png
+./target/release/gemini-dock --screenshot-lang zh-CN --screenshot-state chat --screenshot-out docs/screenshots/preview-zh-CN.png
+./target/release/gemini-dock --screenshot-lang es    --screenshot-state chat --screenshot-out docs/screenshots/preview-es.png
+
+# Compact right-docked sidebar & Light theme previews
+./target/release/gemini-dock --screenshot-lang en --screenshot-state sidebar --screenshot-out docs/screenshots/preview-sidebar.png
+./target/release/gemini-dock --screenshot-lang en --screenshot-state chat --screenshot-theme light --screenshot-out docs/screenshots/preview-light.png
+```
+
+Additional supported states for QA and documentation: `settings` (tabbed Settings sheet) and `login` (guided official CLI sign-in & backend connection sheet).
+
+## 3. Capture Scenes for `docs/screenshots/demo.gif`
+
+Capture the 5 storyboard scenes into a temporary directory outside the repository and stitch them into `docs/screenshots/demo.gif`:
+
+| Scene | `--screenshot-state` | What It Highlights |
+| :--- | :--- | :--- |
+| 1 | `welcome` | Clean welcome view, quick-start cards, and shortcut hints |
+| 2 | `skills` | Unified `/` skills autocomplete (`Gemini` / `Antigravity` / `Claude`) and attached image chip |
+| 3 | `chat` | Streaming Markdown reply, syntax-tinted code card with `Copy` & `Copy Handoff` |
+| 4 | `diff` | Visual Diff Inspector with 1-click Undo |
+| 5 | `search` | Instant `Ctrl + K` local history and workspace search palette |
+
+## 4. Visual Quality Checklist
+
+Before committing updated assets under `docs/screenshots/`:
+
+- Confirm every PNG renders an opaque dark or light surface with zero transparency bleed.
+- Confirm all CJK and Latin text renders crisply with zero missing-glyph boxes (`□`).
+- Confirm zero layout clipping or overlapping controls in both wide and compact sidebar modes.
+- Keep `docs/screenshots/demo.gif` lightweight (under 5 MB) for fast README loading.
