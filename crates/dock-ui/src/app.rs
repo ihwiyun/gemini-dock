@@ -1164,7 +1164,10 @@ impl GeminiDockApp {
                         let enter_send = resp.has_focus()
                             && ctx.input(|i| i.key_pressed(egui::Key::Enter) && i.modifiers.ctrl);
 
-                        if ui.add(send_btn).on_hover_text("보내기 (Ctrl+Enter)").clicked()
+                        if ui
+                            .add(send_btn)
+                            .on_hover_text("보내기 (Ctrl+Enter)")
+                            .clicked()
                             || enter_send
                         {
                             self.dispatch_user_message(ctx);
@@ -1172,9 +1175,7 @@ impl GeminiDockApp {
 
                         if ui
                             .small_button(
-                                egui::RichText::new("🎤")
-                                    .size(12.0)
-                                    .color(p.text_secondary),
+                                egui::RichText::new("🎤").size(12.0).color(p.text_secondary),
                             )
                             .on_hover_text("음성 입력 (Windows: Win+H 음성 받아쓰기)")
                             .clicked()

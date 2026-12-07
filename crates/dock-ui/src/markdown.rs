@@ -73,7 +73,12 @@ fn render_inline_spans(ui: &mut Ui, line: &str, p: &Palette) {
                 continue;
             }
             if idx % 2 == 1 {
-                ui.label(RichText::new(part).size(13.0).strong().color(p.text_primary));
+                ui.label(
+                    RichText::new(part)
+                        .size(13.0)
+                        .strong()
+                        .color(p.text_primary),
+                );
             } else {
                 ui.label(RichText::new(part).size(13.0).color(p.text_primary));
             }
