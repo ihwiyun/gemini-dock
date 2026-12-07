@@ -1,0 +1,38 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in gemini-dock
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11 (x86_64)
+        - Windows 10 (x86_64)
+        - Linux (X11)
+        - Linux (Wayland)
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Backend Mode
+      options:
+        - Gemini CLI (@google/gemini-cli)
+        - Local OpenAI-Compatible API
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and steps to reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs / RAM observation
+      render: shell

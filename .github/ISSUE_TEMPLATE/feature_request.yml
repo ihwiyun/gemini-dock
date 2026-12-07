@@ -1,0 +1,19 @@
+name: Feature Request
+description: Suggest a lightweight feature or improvement for gemini-dock
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow is missing or clunky right now?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Keep low-RAM, zero-telemetry, and Google ToS compliance in mind.
+    validations:
+      required: true
