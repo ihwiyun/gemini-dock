@@ -54,8 +54,12 @@ fn windows_fonts_dir() -> PathBuf {
 
 /// Resolves the per-user Windows Fonts directory (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`).
 fn windows_user_fonts_dir() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA")
-        .map(|p| PathBuf::from(p).join("Microsoft").join("Windows").join("Fonts"))
+    std::env::var_os("LOCALAPPDATA").map(|p| {
+        PathBuf::from(p)
+            .join("Microsoft")
+            .join("Windows")
+            .join("Fonts")
+    })
 }
 
 /// Attempts to read the first existing font file from `candidates` and inserts it into `fonts`.

@@ -341,7 +341,11 @@ fn main() -> eframe::Result<()> {
         Box::new(move |cc| {
             fonts::configure_fonts(&cc.egui_ctx, init_lang.code());
             theme::apply_theme(&cc.egui_ctx, init_theme);
-            Ok(Box::new(GeminiDockApp::new(cc, launch_opts, saved_settings)))
+            Ok(Box::new(GeminiDockApp::new(
+                cc,
+                launch_opts,
+                saved_settings,
+            )))
         }),
     )
 }

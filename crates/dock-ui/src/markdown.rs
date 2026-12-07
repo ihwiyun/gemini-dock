@@ -57,26 +57,26 @@ impl MarkdownPalette {
     /// Calm, matte Antigravity obsidian dark palette.
     pub const fn dark() -> Self {
         Self {
-            bg_code_header: Color32::from_rgb(23, 27, 34),    // #171B22
-            bg_code_body: Color32::from_rgb(16, 18, 24),      // #101218
-            bg_inline_code: Color32::from_rgb(26, 30, 38),    // #1A1E26
-            bg_hover: Color32::from_rgb(34, 39, 51),          // #222733
-            border_subtle: Color32::from_rgb(29, 33, 42),     // #1D212A
-            border_hover: Color32::from_rgb(44, 50, 64),      // #2C3240
-            text_primary: Color32::from_rgb(236, 239, 244),   // #ECEFF4
-            text_bold: Color32::from_rgb(248, 250, 252),      // #F8FAFC
+            bg_code_header: Color32::from_rgb(23, 27, 34), // #171B22
+            bg_code_body: Color32::from_rgb(16, 18, 24),   // #101218
+            bg_inline_code: Color32::from_rgb(26, 30, 38), // #1A1E26
+            bg_hover: Color32::from_rgb(34, 39, 51),       // #222733
+            border_subtle: Color32::from_rgb(29, 33, 42),  // #1D212A
+            border_hover: Color32::from_rgb(44, 50, 64),   // #2C3240
+            text_primary: Color32::from_rgb(236, 239, 244), // #ECEFF4
+            text_bold: Color32::from_rgb(248, 250, 252),   // #F8FAFC
             text_secondary: Color32::from_rgb(155, 163, 176), // #9BA3B0
-            text_muted: Color32::from_rgb(100, 109, 124),     // #646D7C
-            accent: Color32::from_rgb(91, 141, 239),          // #5B8DEF
-            accent_soft: Color32::from_rgb(129, 169, 248),    // #81A9F8
-            green: Color32::from_rgb(52, 211, 153),           // #34D399
-            green_tint: Color32::from_rgb(17, 40, 34),        // #112822
+            text_muted: Color32::from_rgb(100, 109, 124),  // #646D7C
+            accent: Color32::from_rgb(91, 141, 239),       // #5B8DEF
+            accent_soft: Color32::from_rgb(129, 169, 248), // #81A9F8
+            green: Color32::from_rgb(52, 211, 153),        // #34D399
+            green_tint: Color32::from_rgb(17, 40, 34),     // #112822
             syntax_keyword: Color32::from_rgb(192, 132, 252), // #C084FC
-            syntax_string: Color32::from_rgb(110, 231, 183),  // #6EE7B7
-            syntax_number: Color32::from_rgb(253, 186, 116),  // #FDBA74
-            syntax_type: Color32::from_rgb(125, 211, 252),    // #7DD3FC
+            syntax_string: Color32::from_rgb(110, 231, 183), // #6EE7B7
+            syntax_number: Color32::from_rgb(253, 186, 116), // #FDBA74
+            syntax_type: Color32::from_rgb(125, 211, 252), // #7DD3FC
             syntax_comment: Color32::from_rgb(100, 116, 139), // #64748B
-            syntax_plain: Color32::from_rgb(226, 232, 240),   // #E2E8F0
+            syntax_plain: Color32::from_rgb(226, 232, 240), // #E2E8F0
         }
     }
 
@@ -289,9 +289,13 @@ fn render_blockquote(ui: &mut Ui, lines: &[String], max_width: f32, palette: Mar
     let rect = inner.response.rect;
     let bar_rect = Rect::from_min_max(
         Pos2::new(rect.left() + 2.0, rect.top() + 2.0),
-        Pos2::new(rect.left() + 4.5, (rect.bottom() - 2.0).max(rect.top() + 6.0)),
+        Pos2::new(
+            rect.left() + 4.5,
+            (rect.bottom() - 2.0).max(rect.top() + 6.0),
+        ),
     );
-    ui.painter().rect_filled(bar_rect, Rounding::same(1.5), bar_color);
+    ui.painter()
+        .rect_filled(bar_rect, Rounding::same(1.5), bar_color);
 }
 
 fn render_horizontal_rule(ui: &mut Ui, max_width: f32, palette: MarkdownPalette) {
@@ -329,7 +333,8 @@ fn render_code_card(
     let is_copied = match copied_at {
         Some(ts) if now >= ts && (now - ts) < COPY_FEEDBACK_SECS => {
             let remaining = (COPY_FEEDBACK_SECS - (now - ts)).max(0.05);
-            ui.ctx().request_repaint_after(Duration::from_secs_f64(remaining));
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(remaining));
             true
         }
         _ => false,
@@ -370,11 +375,8 @@ fn render_code_card(
                             if !closed {
                                 let (dot_rect, _) =
                                     ui.allocate_exact_size(Vec2::new(8.0, 8.0), Sense::hover());
-                                ui.painter().circle_filled(
-                                    dot_rect.center(),
-                                    2.5,
-                                    palette.accent,
-                                );
+                                ui.painter()
+                                    .circle_filled(dot_rect.center(), 2.5, palette.accent);
                             }
 
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -775,9 +777,7 @@ fn parse_heading(line: &str) -> Option<(u8, String)> {
     // Strip optional closing hashes preceded by whitespace.
     let trimmed_end = content.trim_end_matches('#');
     if trimmed_end.len() < content.len()
-        && (trimmed_end.is_empty()
-            || trimmed_end.ends_with(' ')
-            || trimmed_end.ends_with('\t'))
+        && (trimmed_end.is_empty() || trimmed_end.ends_with(' ') || trimmed_end.ends_with('\t'))
     {
         content = trimmed_end.trim_end();
     }
@@ -1798,8 +1798,7 @@ fn classify_identifier(
 fn is_rust_keyword(s: &str) -> bool {
     matches!(
         s,
-        "as"
-            | "async"
+        "as" | "async"
             | "await"
             | "break"
             | "const"
@@ -1925,8 +1924,7 @@ fn is_python_builtin(s: &str) -> bool {
 fn is_js_ts_keyword(s: &str) -> bool {
     matches!(
         s,
-        "as"
-            | "async"
+        "as" | "async"
             | "await"
             | "break"
             | "case"
@@ -2003,8 +2001,7 @@ fn is_js_ts_type(s: &str) -> bool {
 fn is_shell_keyword(s: &str) -> bool {
     matches!(
         s,
-        "if"
-            | "then"
+        "if" | "then"
             | "else"
             | "elif"
             | "fi"
@@ -2443,7 +2440,9 @@ Final paragraph.";
 
         assert!(spans.iter().any(|s| s.text == "bold" && s.style.bold));
         assert!(spans.iter().any(|s| s.text == "italic" && s.style.italic));
-        assert!(spans.iter().any(|s| s.text == "bg_code_body" && s.style.code));
+        assert!(spans
+            .iter()
+            .any(|s| s.text == "bg_code_body" && s.style.code));
         assert!(spans.iter().any(|s| s.text == "Docs" && s.style.link));
         let has_plain_snake = spans
             .iter()
@@ -2478,7 +2477,11 @@ pub fn dock<'a>(width: f32) -> Option<Vec<u8>> {
 }";
         let spans = highlight_code(code, "rust");
 
-        assert!(has_hl(&spans, "// Compute right dock rect", SyntaxKind::Comment));
+        assert!(has_hl(
+            &spans,
+            "// Compute right dock rect",
+            SyntaxKind::Comment
+        ));
         assert!(has_hl(&spans, "pub", SyntaxKind::Keyword));
         assert!(has_hl(&spans, "fn", SyntaxKind::Keyword));
         assert!(has_hl(&spans, "'a", SyntaxKind::Type));

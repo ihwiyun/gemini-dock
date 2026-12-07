@@ -261,7 +261,15 @@ pub fn search_workspace_files(root: &Path, query: &str, max_hits: usize) -> Vec<
 }
 
 const SKIP_SEARCH_DIRS: &[&str] = &[
-    ".git", "target", "node_modules", "dist", "build", ".venv", "venv", "__pycache__", ".next",
+    ".git",
+    "target",
+    "node_modules",
+    "dist",
+    "build",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".next",
     ".cache",
 ];
 

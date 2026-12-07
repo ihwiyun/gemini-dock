@@ -222,7 +222,9 @@ mod tests {
     #[test]
     fn format_prompt_skips_already_referenced_attachments() {
         let req = ChatRequest {
-            messages: vec![ChatMessage::user("[Attached: src/main.rs]\nExplain this file")],
+            messages: vec![ChatMessage::user(
+                "[Attached: src/main.rs]\nExplain this file",
+            )],
             model: None,
             working_dir: None,
             context_limit: 128_000,

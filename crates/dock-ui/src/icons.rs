@@ -62,7 +62,12 @@ pub fn draw_brand_mark(painter: &Painter, rect: Rect) {
     // Matte obsidian squircle base & subtle graphite hairline border
     let base_bg = Color32::from_rgb(0x11, 0x14, 0x1B);
     let base_border = Color32::from_rgb(0x28, 0x30, 0x44);
-    painter.rect(sq, rounding, base_bg, Stroke::new((side * 0.045).clamp(0.9, 1.8), base_border));
+    painter.rect(
+        sq,
+        rounding,
+        base_bg,
+        Stroke::new((side * 0.045).clamp(0.9, 1.8), base_border),
+    );
 
     // Inner subtle workspace prompt lines on the left half
     let pad = side * 0.16;
@@ -102,7 +107,10 @@ pub fn draw_brand_mark(painter: &Painter, rect: Rect) {
 
     // Subtle upper highlight bar inside the cobalt dock column
     let hi_rect = Rect::from_min_size(
-        Pos2::new(dock_rect.left() + dock_w * 0.22, dock_rect.top() + dock_rect.height() * 0.14),
+        Pos2::new(
+            dock_rect.left() + dock_w * 0.22,
+            dock_rect.top() + dock_rect.height() * 0.14,
+        ),
         Vec2::new(dock_w * 0.56, (side * 0.08).max(1.2)),
     );
     painter.rect_filled(hi_rect, Rounding::same(99.0), cobalt_hi);
@@ -589,7 +597,10 @@ fn sample_arc(center: Pos2, radius: f32, start_rad: f32, end_rad: f32, steps: us
         let t = i as f32 / steps as f32;
         let angle = start_rad + (end_rad - start_rad) * t;
         let (sin_a, cos_a) = angle.sin_cos();
-        pts.push(Pos2::new(center.x + cos_a * radius, center.y + sin_a * radius));
+        pts.push(Pos2::new(
+            center.x + cos_a * radius,
+            center.y + sin_a * radius,
+        ));
     }
     pts
 }

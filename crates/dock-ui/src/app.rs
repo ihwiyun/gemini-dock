@@ -406,11 +406,7 @@ impl Drop for GeminiDockApp {
 }
 
 impl GeminiDockApp {
-    pub fn new(
-        cc: &eframe::CreationContext<'_>,
-        opts: LaunchOptions,
-        saved: AppSettings,
-    ) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, opts: LaunchOptions, saved: AppSettings) -> Self {
         let rt = Arc::new(
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
@@ -611,7 +607,11 @@ impl GeminiDockApp {
                             "Architecture & rollout checklist",
                             "Antigravity",
                         ),
-                        ("claude-pr-audit", "Diff risk & test coverage audit", "Claude"),
+                        (
+                            "claude-pr-audit",
+                            "Diff risk & test coverage audit",
+                            "Claude",
+                        ),
                     ];
                     for (name, desc, origin) in demo_skills {
                         self.inject_demo_skill(name, desc, origin);
@@ -1042,7 +1042,10 @@ impl GeminiDockApp {
             #[cfg(target_os = "macos")]
             {
                 Command::new("osascript")
-                    .args(["-e", "tell application \"Terminal\" to do script \"gemini\""])
+                    .args([
+                        "-e",
+                        "tell application \"Terminal\" to do script \"gemini\"",
+                    ])
                     .spawn()
                     .is_ok()
             }
@@ -1051,7 +1054,11 @@ impl GeminiDockApp {
                 Command::new("x-terminal-emulator")
                     .args(["-e", "gemini"])
                     .spawn()
-                    .or_else(|_| Command::new("gnome-terminal").args(["--", "gemini"]).spawn())
+                    .or_else(|_| {
+                        Command::new("gnome-terminal")
+                            .args(["--", "gemini"])
+                            .spawn()
+                    })
                     .or_else(|_| Command::new("xterm").args(["-e", "gemini"]).spawn())
                     .is_ok()
             }
@@ -1401,7 +1408,7 @@ impl GeminiDockApp {
 
     fn compute_autocomplete(&self) -> (char, String, Vec<PopupItem>) {
         let s = tr(self.lang);
-        let last_token = self.input.split_whitespace().last().unwrap_or("");
+        let last_token = self.input.split_whitespace().next_back().unwrap_or("");
         if let Some(q) = last_token.strip_prefix('@') {
             let q_low = q.to_ascii_lowercase();
             let mut items = Vec::new();
@@ -1624,7 +1631,8 @@ impl GeminiDockApp {
                                         Vec2::new(fill_w, bar_r.height()),
                                     );
                                     let bar_col = if ctx_pct >= 80.0 { p.amber } else { p.accent };
-                                    ui.painter().rect_filled(fill_r, Rounding::same(2.0), bar_col);
+                                    ui.painter()
+                                        .rect_filled(fill_r, Rounding::same(2.0), bar_col);
                                 });
                             })
                             .response
@@ -1878,10 +1886,8 @@ impl GeminiDockApp {
                         s.rail_swarm,
                     );
                     if running > 0 {
-                        let dot_pos = Pos2::new(
-                            swarm_resp.rect.right() - 5.0,
-                            swarm_resp.rect.top() + 5.0,
-                        );
+                        let dot_pos =
+                            Pos2::new(swarm_resp.rect.right() - 5.0, swarm_resp.rect.top() + 5.0);
                         ui.painter().circle_filled(dot_pos, 3.0, p.accent_violet);
                     }
                     if swarm_resp.clicked() {
@@ -1986,7 +1992,10 @@ impl GeminiDockApp {
         let r = panel_resp.response.rect;
         ctx.layer_painter(LayerId::new(Order::Background, Id::new("rail_line")))
             .line_segment(
-                [Pos2::new(r.right(), r.top()), Pos2::new(r.right(), r.bottom())],
+                [
+                    Pos2::new(r.right(), r.top()),
+                    Pos2::new(r.right(), r.bottom()),
+                ],
                 Stroke::new(1.0, p.border_subtle),
             );
     }
@@ -2273,28 +2282,30 @@ impl GeminiDockApp {
                             );
                         }
                         ui.add_space(6.0);
-                        ScrollArea::vertical().id_salt("term_scroll").show(ui, |ui| {
-                            let logs = &self.swarm.active_worker().tool_logs;
-                            if logs.is_empty() {
-                                ui.label(
-                                    RichText::new(s.terminal_empty)
-                                        .size(12.0)
-                                        .color(p.text_muted),
-                                );
-                            } else {
-                                for l in logs {
-                                    ui.add(
-                                        egui::Label::new(
-                                            RichText::new(l)
-                                                .monospace()
-                                                .size(11.5)
-                                                .color(p.text_secondary),
-                                        )
-                                        .selectable(true),
+                        ScrollArea::vertical()
+                            .id_salt("term_scroll")
+                            .show(ui, |ui| {
+                                let logs = &self.swarm.active_worker().tool_logs;
+                                if logs.is_empty() {
+                                    ui.label(
+                                        RichText::new(s.terminal_empty)
+                                            .size(12.0)
+                                            .color(p.text_muted),
                                     );
+                                } else {
+                                    for l in logs {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(l)
+                                                    .monospace()
+                                                    .size(11.5)
+                                                    .color(p.text_secondary),
+                                            )
+                                            .selectable(true),
+                                        );
+                                    }
                                 }
-                            }
-                        });
+                            });
                     }
                 }
             });
@@ -2551,9 +2562,7 @@ impl GeminiDockApp {
                                 .rounding(Rounding::same(RADIUS_BTN))
                                 .inner_margin(Margin::symmetric(10.0, 6.0))
                                 .show(ui, |ui| {
-                                    ui.label(
-                                        RichText::new(banner).size(11.5).color(p.accent_soft),
-                                    );
+                                    ui.label(RichText::new(banner).size(11.5).color(p.accent_soft));
                                 });
                             ui.add_space(12.0);
                         }
@@ -2644,16 +2653,10 @@ impl GeminiDockApp {
                                     }
                                     ui.horizontal_wrapped(|ui| {
                                         ui.spacing_mut().item_spacing.x = 6.0;
-                                        let copy_lbl = if is_copied {
-                                            s.copied_btn
-                                        } else {
-                                            s.copy_btn
-                                        };
-                                        let copy_icon = if is_copied {
-                                            Icon::Check
-                                        } else {
-                                            Icon::Copy
-                                        };
+                                        let copy_lbl =
+                                            if is_copied { s.copied_btn } else { s.copy_btn };
+                                        let copy_icon =
+                                            if is_copied { Icon::Check } else { Icon::Copy };
                                         if footer_action_btn(ui, copy_icon, copy_lbl, is_copied, p)
                                             .clicked()
                                         {
@@ -2712,8 +2715,7 @@ impl GeminiDockApp {
                                     ui.horizontal(|ui| {
                                         let (dot_r, _) = ui
                                             .allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                                        ui.painter()
-                                            .circle_filled(dot_r.center(), 3.5, p.accent);
+                                        ui.painter().circle_filled(dot_r.center(), 3.5, p.accent);
                                         let act = w
                                             .active_activity
                                             .as_deref()
@@ -3017,9 +3019,7 @@ impl GeminiDockApp {
                     let resp = ui.add(
                         egui::TextEdit::multiline(&mut self.input)
                             .id(Id::new("composer_input"))
-                            .hint_text(
-                                RichText::new(s.input_placeholder).color(p.text_muted),
-                            )
+                            .hint_text(RichText::new(s.input_placeholder).color(p.text_muted))
                             .font(FontId::proportional(FONT_CHAT))
                             .desired_rows(2)
                             .desired_width(f32::INFINITY)
@@ -3061,10 +3061,7 @@ impl GeminiDockApp {
                             )
                             .show_ui(ui, |ui| {
                                 for (lbl, id, _) in MODEL_PRESETS {
-                                    if ui
-                                        .selectable_label(self.model_id == id, lbl)
-                                        .clicked()
-                                    {
+                                    if ui.selectable_label(self.model_id == id, lbl).clicked() {
                                         picked_model = Some(id);
                                     }
                                 }
@@ -3177,7 +3174,8 @@ impl GeminiDockApp {
             .fixed_pos(screen.min)
             .show(ctx, |ui| {
                 let (rect, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
-                ui.painter().rect_filled(rect, Rounding::ZERO, p.backdrop_scrim);
+                ui.painter()
+                    .rect_filled(rect, Rounding::ZERO, p.backdrop_scrim);
                 if resp.clicked() {
                     self.overlay = OverlayKind::None;
                 }
@@ -3303,13 +3301,8 @@ impl GeminiDockApp {
                     ui.add_space(4.0);
                     for (idx, h) in self.search_history_hits.iter().enumerate() {
                         let is_sel = idx == self.search_selected;
-                        let row_resp = search_result_row(
-                            ui,
-                            &h.session_title,
-                            &h.snippet,
-                            is_sel,
-                            p,
-                        );
+                        let row_resp =
+                            search_result_row(ui, &h.session_title, &h.snippet, is_sel, p);
                         if row_resp.clicked() || (enter_open && is_sel) {
                             selected_history = Some(h.session_id);
                         }
@@ -3339,7 +3332,11 @@ impl GeminiDockApp {
             });
 
         ui.add_space(8.0);
-        ui.label(RichText::new(s.search_hint).size(FONT_META).color(p.text_muted));
+        ui.label(
+            RichText::new(s.search_hint)
+                .size(FONT_META)
+                .color(p.text_muted),
+        );
 
         if let Some(sid) = selected_history {
             if let Some(ref st) = self.store {
@@ -3381,16 +3378,19 @@ impl GeminiDockApp {
         });
 
         ui.add_space(10.0);
-        for idx in 0..self.swarm.workers.len() {
-            let w = &self.swarm.workers[idx];
+        let mut picked_worker: Option<usize> = None;
+        for (idx, w) in self.swarm.workers.iter().enumerate() {
             let active = idx == self.swarm.active_index;
             let status_txt = worker_status_label(w.status, s);
             let subtitle = format!("{} · {} msgs", status_txt, w.messages.len());
             if search_result_row(ui, &w.title, &subtitle, active, p).clicked() {
-                self.swarm.active_index = idx;
-                self.overlay = OverlayKind::None;
+                picked_worker = Some(idx);
             }
             ui.add_space(4.0);
+        }
+        if let Some(idx) = picked_worker {
+            self.swarm.active_index = idx;
+            self.overlay = OverlayKind::None;
         }
     }
 
@@ -4343,8 +4343,11 @@ impl eframe::App for GeminiDockApp {
                     let r = ctx.screen_rect().shrink(14.0);
                     ui.painter()
                         .rect_filled(r, Rounding::same(RADIUS_CARD), p.backdrop_scrim);
-                    ui.painter()
-                        .rect_stroke(r, Rounding::same(RADIUS_CARD), Stroke::new(2.0, p.accent));
+                    ui.painter().rect_stroke(
+                        r,
+                        Rounding::same(RADIUS_CARD),
+                        Stroke::new(2.0, p.accent),
+                    );
                     ui.painter().text(
                         r.center(),
                         Align2::CENTER_CENTER,
@@ -4571,13 +4574,9 @@ fn render_user_message_content(ui: &mut egui::Ui, content: &str, p: Palette) {
         }
     }
     ui.add(
-        egui::Label::new(
-            RichText::new(content)
-                .size(FONT_CHAT)
-                .color(p.text_primary),
-        )
-        .selectable(true)
-        .wrap(),
+        egui::Label::new(RichText::new(content).size(FONT_CHAT).color(p.text_primary))
+            .selectable(true)
+            .wrap(),
     );
 }
 
@@ -4588,9 +4587,11 @@ fn backend_status_pill(
     tint_bg: Color32,
     p: Palette,
 ) -> egui::Response {
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), FontId::proportional(11.5), p.text_primary);
+    let galley = ui.painter().layout_no_wrap(
+        label.to_string(),
+        FontId::proportional(11.5),
+        p.text_primary,
+    );
     let w = 8.0 + 7.0 + 6.0 + galley.size().x + 9.0;
     let h = 22.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
@@ -4607,10 +4608,17 @@ fn backend_status_pill(
     } else {
         p.border_subtle
     };
-    ui.painter()
-        .rect(rect, Rounding::same(RADIUS_PILL), bg, Stroke::new(1.0, border));
-    ui.painter()
-        .circle_filled(Pos2::new(rect.left() + 11.0, rect.center().y), 3.3, dot_color);
+    ui.painter().rect(
+        rect,
+        Rounding::same(RADIUS_PILL),
+        bg,
+        Stroke::new(1.0, border),
+    );
+    ui.painter().circle_filled(
+        Pos2::new(rect.left() + 11.0, rect.center().y),
+        3.3,
+        dot_color,
+    );
     ui.painter().galley(
         Pos2::new(rect.left() + 20.0, rect.center().y - galley.size().y * 0.5),
         galley,
@@ -4672,9 +4680,7 @@ fn quick_card(
         );
     });
     child.add_space(4.0);
-    child.add(
-        egui::Label::new(RichText::new(desc).size(11.5).color(p.text_secondary)).wrap(),
-    );
+    child.add(egui::Label::new(RichText::new(desc).size(11.5).color(p.text_secondary)).wrap());
     resp
 }
 
@@ -4686,9 +4692,9 @@ fn footer_action_btn(
     p: Palette,
 ) -> egui::Response {
     let fg_rest = if highlighted { p.green } else { p.text_muted };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), FontId::proportional(11.0), fg_rest);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_string(), FontId::proportional(11.0), fg_rest);
     let w = 6.0 + 12.0 + 5.0 + galley.size().x + 7.0;
     let h = 22.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
@@ -4728,12 +4734,7 @@ fn footer_action_btn(
     resp
 }
 
-fn send_circle_btn(
-    ui: &mut egui::Ui,
-    enabled: bool,
-    tooltip: &str,
-    p: Palette,
-) -> egui::Response {
+fn send_circle_btn(ui: &mut egui::Ui, enabled: bool, tooltip: &str, p: Palette) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
     if resp.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -4746,7 +4747,8 @@ fn send_circle_btn(
         p.accent
     };
     let fg = if enabled { p.on_accent } else { p.text_muted };
-    ui.painter().rect_filled(rect, Rounding::same(RADIUS_PILL), bg);
+    ui.painter()
+        .rect_filled(rect, Rounding::same(RADIUS_PILL), bg);
     let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(14.0));
     icons::paint_icon(ui.painter(), icon_rect, Icon::Send, fg);
     resp.on_hover_text(tooltip)
@@ -4754,10 +4756,15 @@ fn send_circle_btn(
 
 fn primary_btn(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
     let resp = ui.add(
-        egui::Button::new(RichText::new(label).size(FONT_CONTROL).strong().color(p.on_accent))
-            .fill(p.accent)
-            .stroke(Stroke::NONE)
-            .rounding(Rounding::same(RADIUS_BTN)),
+        egui::Button::new(
+            RichText::new(label)
+                .size(FONT_CONTROL)
+                .strong()
+                .color(p.on_accent),
+        )
+        .fill(p.accent)
+        .stroke(Stroke::NONE)
+        .rounding(Rounding::same(RADIUS_BTN)),
     );
     if resp.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -4767,10 +4774,14 @@ fn primary_btn(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
 
 fn secondary_btn(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
     let resp = ui.add(
-        egui::Button::new(RichText::new(label).size(FONT_CONTROL).color(p.text_primary))
-            .fill(p.bg_surface)
-            .stroke(Stroke::new(1.0, p.border_default))
-            .rounding(Rounding::same(RADIUS_BTN)),
+        egui::Button::new(
+            RichText::new(label)
+                .size(FONT_CONTROL)
+                .color(p.text_primary),
+        )
+        .fill(p.bg_surface)
+        .stroke(Stroke::new(1.0, p.border_default))
+        .rounding(Rounding::same(RADIUS_BTN)),
     );
     if resp.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -4847,7 +4858,11 @@ fn draw_conn_test_state(
     match state {
         ConnTestState::Idle => {}
         ConnTestState::Testing => {
-            ui.label(RichText::new(s.login_testing).size(11.5).color(p.accent_soft));
+            ui.label(
+                RichText::new(s.login_testing)
+                    .size(11.5)
+                    .color(p.accent_soft),
+            );
         }
         ConnTestState::Ok(detail) => {
             ui.label(
@@ -4964,11 +4979,7 @@ fn search_result_row(
                     .color(p.text_primary),
             );
             if !subtitle.is_empty() {
-                ui.label(
-                    RichText::new(subtitle)
-                        .size(11.0)
-                        .color(p.text_secondary),
-                );
+                ui.label(RichText::new(subtitle).size(11.0).color(p.text_secondary));
             }
         })
         .response

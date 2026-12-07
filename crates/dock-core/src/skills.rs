@@ -31,7 +31,10 @@ impl SkillEntry {
 }
 
 fn infer_skill_origin(path: &Path) -> &'static str {
-    let norm = path.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+    let norm = path
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_ascii_lowercase();
     if norm.contains("/.gemini/antigravity/") || norm.ends_with("/.gemini/antigravity/skills") {
         "Antigravity"
     } else if norm.contains("/.claude/") || norm.ends_with("/.claude/skills") {
@@ -46,7 +49,10 @@ fn infer_skill_origin(path: &Path) -> &'static str {
 }
 
 fn infer_mcp_origin(path: &Path) -> &'static str {
-    let norm = path.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+    let norm = path
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_ascii_lowercase();
     if norm.contains("/.gemini/antigravity/") {
         "Antigravity"
     } else if norm.ends_with("/.claude.json") || norm.contains("/.claude/") {
@@ -248,7 +254,10 @@ impl McpRegistry {
         self.servers.clear();
         let mut candidates: Vec<(PathBuf, &'static str)> = vec![
             (workspace_root.join(".mcp.json"), "Project"),
-            (workspace_root.join(".gemini").join("mcp_config.json"), "Project"),
+            (
+                workspace_root.join(".gemini").join("mcp_config.json"),
+                "Project",
+            ),
             (workspace_root.join("mcp_config.json"), "Project"),
         ];
         if let Some(home) = home_dir {
