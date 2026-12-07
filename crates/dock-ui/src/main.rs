@@ -5,6 +5,7 @@
 
 mod app;
 mod fonts;
+mod icons;
 mod markdown;
 mod theme;
 
@@ -31,7 +32,8 @@ fn main() -> eframe::Result<()> {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("gemini-dock")
             .with_inner_size([1040.0, 740.0])
-            .with_min_inner_size([420.0, 520.0])
+            .with_min_inner_size([460.0, 540.0])
+            .with_transparent(false)
             .with_drag_and_drop(true),
         ..Default::default()
     };
