@@ -2,7 +2,7 @@
 
 # gemini-dock
 
-**초경량 네이티브 Rust AI 데스크톱 워크스페이스 & 우측 도킹 사이드바 — 다크/라이트 2모드, Diff·터미널·플러그인 분할 패널, 공식 `@google/gemini-cli` 및 로컬 OpenAI API 지원**
+**초경량 Rust + Tauri v2 AI 데스크톱 워크스페이스 — 커스텀 `#0B0E14` 프레임리스 다크 UI, 4워커 스웜, 80% 자동 압축 CTX 게이지, 공식 `@google/gemini-cli` 및 로컬 OpenAI API 지원**
 
 **[English](README.md) · [한국어](README.ko.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Español](README.es.md)**
 
@@ -15,37 +15,36 @@
 
 ---
 
-## Windows 11 실기기 실행 화면 (`v0.2.0`)
+## Windows 11 실기기 실행 화면 (`v0.4.1`)
 
 ![gemini-dock Windows 11 실기기 화면](docs/assets/preview_desktop.png)
 
-> Windows 11 실기기에서 네이티브 `gemini-dock-windows-x86_64.exe`를 직접 실행해 캡처한 화면입니다.
+> Windows 11 실기기에서 `v0.4.1` `gemini-dock-windows-x86_64.exe`(`7.37 MB`)를 직접 실행해 캡처한 화면입니다. 하얀 Windows 기본 타이틀바와 바탕화면 비침을 완전히 제거하고, 38px 커스텀 `#0B0E14` 타이틀바와 불투명 다크 캔버스를 적용했습니다.
 
 ---
 
-## 주요 기능 (`v0.2.0`)
+## 주요 기능 (`v0.4.1`)
 
-- **PC 데스크톱 워크스페이스 + 1클릭 우측 도킹**: 넉넉한 `1040×740` PC 창으로 시작하며, 상단 `도킹` 버튼으로 `480px` 우측 사이드바 전환 및 `초슬림(Borderless)` · `Alt+Space` 슬라이드 토글을 지원합니다.
-- **다크 / 라이트 2모드**: 저채도 차콜 다크(`#111318`)와 스튜디오 라이트(`#FAFAFA` · `#FFFFFF`)를 상단 `☀ / 🌙` 버튼으로 즉시 전환합니다.
-- **46px 아이콘 레일 + 우측 분할 작업 패널**: 좌측 아이콘 레일(`채팅 · 병렬 스웜 · 스킬 · 플러그인`)과 우측 접이식 패널(`Diff` + 1클릭 `되돌리기`, 샌드박스 `터미널`, `VS Code / MCP / 로컬 OpenAI` 플러그인 연동)로 대화와 작업을 명확히 분리했습니다.
-- **컴팩트 PC 입력 캡슐**: `+` 파일/이미지/영상 첨부, `/스킬` 선택, `Gemini 2.5 Pro / 2.5 Flash / 2.0 Flash / Local OpenAI API` 모델 드롭다운, `🎤` 음성 입력, `↑` 보내기, 파일명 테두리 없는 둥근 이미지 썸네일을 제공합니다.
-- **초경량 네이티브 Rust**: Electron 없이 `eframe`/`egui` 이벤트 기반 렌더링으로 유휴 GPU 0%, 텔레메트리 0줄을 유지합니다.
+- **Tauri v2 + React + Tailwind CSS 커스텀 타이틀바**: `decorations: false`, `transparent: false`로 하얀 기본 상단바와 반투명 비침을 완전히 차단하고, `[연결 상태 점 · gemini-dock · CTX % / 80% 자동 압축 게이지 · 패널 토글 · 창 제어]`를 38px `#0B0E14` 상단바에 통합했습니다.
+- **52px 슬림 레일 + 접이식 우측 작업 패널**: 좌측 52px 레일(`새 채팅 · 4워커 스웜 · SKILL.md · 파일 변경 이력/1클릭 되돌리기 · 설정`)과 기본 접힘 상태의 우측 `Diff · 터미널` 패널을 제공합니다.
+- **빠른 시작 카드 + 드래그 앤 드랍 입력창**: `코드 리뷰 · 버그 수정 · 폴더 분석` 빠른 시작 카드 3종과 하단 `#161B26` 입력창(`+` 첨부, 모델 선택 칩, `[단독 | 4워커 스웜]` 스위치, `#3B82F6` 파란 전송 버튼)을 제공합니다.
+- **네이티브 Rust 코어 100% 재사용**: `dock-core`, `dock-backend`, `dock-platform`의 Win32 Job Object / Linux `setpgid` 프로세스 격리, 파일 락, 체크포인트 되돌리기, `SKILL.md` 로더를 Tauri Command로 직접 연결했습니다.
 
 ---
 
 ## 빠른 시작 (5줄 이내)
 
 ### 방법 1: 비개발자용 `.exe` 원클릭 다운로드 (Rust 설치 불필요)
-1. [GitHub Releases](https://github.com/ihwiyun/gemini-dock/releases/latest)에서 **`gemini-dock-windows-x86_64.exe`** 를 내려받습니다.
+1. [GitHub Releases](https://github.com/ihwiyun/gemini-dock/releases/latest)에서 **`gemini-dock-windows-x86_64.exe`** (`7.37 MB`)를 내려받습니다.
 2. 공식 Gemini CLI가 없다면 터미널에 `npm install -g @google/gemini-cli`를 입력한 뒤 `gemini`로 한 번 로그인합니다.
-3. `gemini-dock-windows-x86_64.exe`를 더블클릭하고, 언제든 **`Alt + Space`** 로 창을 열고 닫으세요.
+3. `gemini-dock-windows-x86_64.exe`를 더블클릭해 바로 실행하세요.
 
 ### 방법 2: 소스에서 직접 빌드
 ```bash
 git clone https://github.com/ihwiyun/gemini-dock.git
 cd gemini-dock
-cargo build --release
-./target/release/gemini-dock
+npm --prefix crates/dock-ui/frontend install && npm --prefix crates/dock-ui/frontend run build
+cargo build --release --bin gemini-dock
 ```
 
 ---

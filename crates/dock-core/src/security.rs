@@ -99,11 +99,7 @@ impl SecurityGuard {
     }
 
     /// Evaluates whether a shell command may run automatically or must pause for a UI approval card.
-    pub fn assess_shell_command(
-        &self,
-        cmd: &str,
-        tainted_by_untrusted: bool,
-    ) -> CommandDecision {
+    pub fn assess_shell_command(&self, cmd: &str, tainted_by_untrusted: bool) -> CommandDecision {
         let normalized = cmd.to_ascii_lowercase();
 
         const DANGEROUS_PATTERNS: &[(&str, &str)] = &[
@@ -112,7 +108,10 @@ impl SecurityGuard {
             ("rm -r ", "recursive deletion (`rm -r`)"),
             ("del /s", "Windows recursive deletion (`del /s`)"),
             ("del /f", "Windows forced deletion (`del /f`)"),
-            ("rmdir /s", "Windows recursive directory removal (`rmdir /s`)"),
+            (
+                "rmdir /s",
+                "Windows recursive directory removal (`rmdir /s`)",
+            ),
             ("rd /s", "Windows recursive directory removal (`rd /s`)"),
             ("format ", "disk formatting command (`format`)"),
             ("mkfs", "filesystem creation command (`mkfs`)"),
@@ -120,7 +119,10 @@ impl SecurityGuard {
             ("reg ", "Windows registry modification (`reg`)"),
             ("reg.exe", "Windows registry modification (`reg.exe`)"),
             ("regedit", "Windows registry editor (`regedit`)"),
-            ("invoke-expression", "PowerShell dynamic execution (`Invoke-Expression`)"),
+            (
+                "invoke-expression",
+                "PowerShell dynamic execution (`Invoke-Expression`)",
+            ),
             ("iex ", "PowerShell dynamic execution (`iex`)"),
             ("iex(", "PowerShell dynamic execution (`iex`)"),
             ("powershell -enc", "encoded PowerShell execution"),
