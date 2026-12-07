@@ -20,7 +20,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install Linux GUI dependencies
         if: runner.os == 'Linux'
@@ -52,3 +52,16 @@ jobs:
 
       - name: Run unit & integration tests
         run: cargo test --workspace
+
+      - name: Build Windows preview binary
+        if: runner.os == 'Windows'
+        run: cargo build --release --bin gemini-dock
+
+      - name: Upload Windows preview artifact
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemini-dock-windows-x86_64
+          path: target/release/gemini-dock.exe
+          retention-days: 7
+          if-no-files-found: error

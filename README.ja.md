@@ -1,78 +1,147 @@
 <div align="center">
 
+<img src="docs/assets/logo.png" alt="gemini-dock ロゴ" width="84" />
+
 # gemini-dock
 
-**Windows・Linux 向けの超軽量・純粋 Rust 製 AI デスクトップサイドバー**  
-重いブラウザエンジンを使わず単一ファイルで瞬時に起動。公式 Gemini CLI・Antigravity CLI・ローカル AI サーバーにすべて対応します。
+**エディタに依存しない純粋 Rust 製ネイティブ AI サイドバー — JetBrains、Neovim、VS Code、Unity、ターミナルの横に Electron の重さゼロでぴったり寄り添います。**
 
 **[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md)**
 
 [![CI](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ihwiyun/gemini-dock?display_name=tag)](https://github.com/ihwiyun/gemini-dock/releases/latest)
+[![Pure Rust](https://img.shields.io/badge/Built%20with-Pure%20Rust-orange.svg)](#ソースからビルド)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Zero Telemetry](https://img.shields.io/badge/Telemetry-Zero-2ea44f.svg)](#プライバシーと利用規約の遵守)
+[![Zero Telemetry](https://img.shields.io/badge/Telemetry-Zero-brightgreen.svg)](#プライバシーgoogle-利用規約および商標に関する免責事項)
 
 </div>
 
 ---
 
-## 動作デモ
+## 動作プレビュー
 
 <div align="center">
   <img src="docs/screenshots/demo.gif" alt="gemini-dock デモ" width="880" />
 </div>
 
-<details>
-<summary>日本語インターフェースのスクリーンショットを見る</summary>
+<details open>
+<summary><strong>標準搭載の 5 言語プレビュー</strong></summary>
 
-![gemini-dock 日本語画面](docs/screenshots/preview-ja.png)
+| 日本語 | English | 한국어 | 简体中文 | Español |
+| :---: | :---: | :---: | :---: | :---: |
+| [日本語を見る](docs/screenshots/preview-ja.png) | [English を見る](docs/screenshots/preview-en.png) | [한국어 を見る](docs/screenshots/preview-ko.png) | [简体中文 を見る](docs/screenshots/preview-zh-CN.png) | [Español を見る](docs/screenshots/preview-es.png) |
+
+![gemini-dock 日本語ワークスペース](docs/screenshots/preview-ja.png)
 
 </details>
 
 ---
 
-## 主な特徴
+## なぜ `gemini-dock` なのか？
 
-- **軽快な単一バイナリ**: Electron やブラウザを内蔵せず、ダウンロードしてすぐ起動します。
-- **3つのバックエンド & 自動フォールバック**: **Gemini CLI (`gemini`)**・**Antigravity CLI (`agy`)**・**ローカル OpenAI 互換 AI**（Ollama 等）を 1 クリック切替。制限やタイムアウト時は自動で次へ切り替えます。
-- **直感的な `@` / `/` 入力と画像貼付**: `@` でファイルや `SKILL.md`、`git diff` を添付し、`Ctrl+V` でスクリーンショットもそのまま送信できます。
-- **安心の安全機能**: 送信前に API キーの混入を自動検出して 1 クリックでマスク。ファイル編集時は 1 行の変更理由、Diff 確認、**1 クリック復元**に対応します。
-- **会話の自動保存 & 高速検索 (`Ctrl+K`)**: すべての会話をローカルに保存し、過去の履歴とプロジェクトコードをまとめて検索できます。
-- **作業・ゲームの邪魔をしない設計**: バックグラウンド実行でフォーカスを奪わず、全画面ゲームや動画再生中は最前面表示を自動で譲ります。
-- **5 言語ネイティブ対応**: OS の言語に合わせて **日本語・English・한국어・简体中文・Español** を自動選択します（`/lang` でいつでも切替可）。
+多くのデスクトップ AI アプリはチャット欄のためだけにブラウザエンジン全体を同梱し、メモリを大きく消費したり特定の IDE に固定されたりします。**`gemini-dock`** は純粋なネイティブ Rust で構築された単一のポータブル実行ファイルで、**あらゆるエディタやターミナルの横**に軽快にドッキングでき、ワンクリックの**ライト／ダークテーマ**と完全ローカルのプライバシーを備えています。
+
+| 比較項目 | `gemini-dock` | 通常のターミナル CLI | ブラウザ版 Gemini | Electron / IDE 専用サイドバー |
+| :--- | :--- | :--- | :--- | :--- |
+| **サイズとメモリ** | 小さな単一ポータブルバイナリ＆軽量ネイティブメモリ | 軽量だがターミナル限定 | ブラウザタブの負荷あり | 重い同梱ブラウザ＆高いメモリ消費 |
+| **対応エディタ** | JetBrains、Neovim、VS Code、Unity、ターミナルなど自由 | ターミナルのみ | 別ブラウザへ頻繁に切替 | 単一 IDE に固定 |
+| **画像＆エラースナップ** | `Ctrl+V` スクショ貼付＆`Ctrl+Shift+E` 1秒エラー+diff 添付 | テキスト中心 | 手動アップロード＆コピペ | プラグイン依存 |
+| **コードカード＆引き継ぎ** | シンタックス色分けカード、ワンクリック Copy＆**Copy Handoff** | 素のテキスト出力 | ワークスペース文脈なし | エディタ内に限定 |
+| **安全性＆取り消し** | 送信前シークレットガード＋差分表示＋**ワンクリック Undo** | 手動確認 | キー誤送信リスク・Undo なし | ツールによる |
+| **レート制限対策** | 自動フォールバック（`Gemini Pro` → `Flash` → `agy` → ローカル AI） | 手動リトライ | 手動モデル切替 | 単一プロバイダが多い |
+| **プライバシー＆検索** | 100% ローカル検索（`Ctrl+K`）、テレメトリ完全ゼロ | 設定次第 | クラウド履歴中心 | テレメトリを含む場合あり |
 
 ---
 
-## かんたん 3 ステップ導入
+## 主な特長
 
-1. **ダウンロード**: [最新リリース](https://github.com/ihwiyun/gemini-dock/releases/latest)から **`gemini-dock-windows-x86_64.exe`**（または Linux 版）を取得します。
-2. **AI バックエンドを準備**:
-   - **Google Gemini**: 公式 CLI をインストールしてログインします。
-     ```bash
-     npm install -g @google/gemini-cli
-     gemini
+- **落ち着いたライト＆ダークテーマ**: ワンクリックで視認性の高いライト／ダークテーマを切り替え可能。色分けされたコードカードとワンクリック **Copy** を備えています。
+- **ガイド付き公式サインイン＆3 バックエンド自動フォールバック**: Google 公式 **Gemini CLI（`gemini`）** のワンクリック案内サインイン、**Antigravity CLI（`agy`）**、**ローカル OpenAI 互換 AI**（Ollama、LM Studio、llama.cpp）に対応し、接続テストとレート制限時の自動フォールバックを提供します。
+- **スマートな `@`・`/` 入力**: `@` でファイル・スキル・`@clipboard`・`@git_diff` を添付、`/` でコマンドやスキルを呼び出せます。`Ctrl+V` でスクリーンショットを直接貼り付け、`Ctrl+Shift+E` でエラーと差分を 1 秒で添付できます。
+- **送信前シークレットガード＆ワンクリック Undo**: 誤って貼り付けた API キーやトークンを送信前に検知してワンクリックでマスク。ファイル編集には差分プレビューと **ワンクリック Undo** が付きます。
+- **高速ローカル検索（`Ctrl+K`）**: 過去のチャット履歴とプロジェクト内のファイルをまとめてミリ秒単位で横断検索。すべてローカルに保存されます。
+- **作業・ゲームを妨げない設計＋5 言語対応**: バックグラウンド実行がフォーカスを奪わず、フルスクリーンゲームや動画再生時は「常に最前面」が自動で譲ります。**日本語・English・한국어・简体中文・Español** に標準対応しています。
+
+---
+
+## Antigravity・Claude Code との連携
+
+**Antigravity** や **Claude Code** をすでにお使いなら、二重設定なしでそのまま組み合わせて活用できます：
+
+1. **スキル＆MCP の自動検出**: 既存の Gemini / Antigravity / Claude Code スキル（`SKILL.md`）と読み取り専用 MCP 設定を自動検出し、`@` および `/` 補完にソースバッジ付きで表示します。
+2. **ワンクリック構造化ハンドオフ（`Copy Handoff`）**: すべての回答と差分に **Copy Handoff** ボタンを用意。**Antigravity、Claude Code、Cursor、GitHub PR** にそのまま貼り付けられる整理済み Markdown コンテキストを 1 クリックでコピーできます。
+3. **ヘッドレス CLI＆ドロップイン連携スキル**: Antigravity や Claude Code から `gemini-dock` を直接呼び出し、シークレットガード＋自動フォールバック付きのセカンドオピニオンやローカル履歴検索を行えます：
+   ```bash
+   gemini-dock ask "この Rust のエラー処理にエッジケースがないか確認して"
+   gemini-dock search "rate limit fallback"
+   ```
+   規約準拠のドロップインスキルをエージェントのスキルフォルダにコピーしてご利用ください：
+   - **Antigravity 用**: [`integrations/antigravity-skill/SKILL.md`](integrations/antigravity-skill/SKILL.md)
+   - **Claude Code 用**: [`integrations/claude-skill/SKILL.md`](integrations/claude-skill/SKILL.md)
+
+---
+
+## クイックスタート（3 ステップ）
+
+1. **インストール（1 行コマンドまたはポータブル版）**:
+   - **Windows（PowerShell・管理者権限不要）**:
+     ```powershell
+     irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
      ```
-   - **ローカル AI**: 設定 (`*`) からローカルサーバー URL（例: `http://127.0.0.1:8080`）を入力します。
-3. **起動**: 実行ファイルをダブルクリックし、いつでも **`Alt + Space`** で開閉できます。
+   - **Linux**:
+     ```bash
+     curl -fsSL https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.sh | sh
+     ```
+   - **またはポータブル版ダウンロード**: [最新リリース](https://github.com/ihwiyun/gemini-dock/releases/latest)から **`gemini-dock-windows-x86_64.exe`** または **`gemini-dock-linux-x86_64`**（`SHA256SUMS.txt` 付き）を入手します。
+2. **起動＆ガイド付き接続**: `gemini-dock` を起動し、上部のバックエンド表示または **設定 → アカウントとバックエンド** を開きます：
+   - **Google Gemini（推奨）**: ガイドに沿って Google 公式 CLI（`npm install -g @google/gemini-cli && gemini`）をインストールし、ワンクリックで公式 CLI サインインを実行します。認証情報は Google 公式 CLI 内でのみ処理されます。
+   - **Antigravity CLI（`agy`）**: インストール済みなら自動検出され、**接続テスト**ですぐ確認できます。
+   - **ローカル AI**: ローカルサーバー URL（例：Ollama `http://127.0.0.1:11434/v1`、LM Studio `http://127.0.0.1:1234/v1`）を入力して **接続テスト** を押します。
+3. **いつでも呼び出し**: **`Alt + Space`** を押すだけで、作業中の画面の横にいつでも表示／非表示を切り替えられます。
+
+### ソースからビルド
+
+安定版の [Rust ツールチェーン](https://rustup.rs/)が必要です：
+
+```bash
+git clone https://github.com/ihwiyun/gemini-dock.git
+cd gemini-dock
+cargo build --release --bin gemini-dock
+```
+
+Linux では事前に GTK/Wayland/X11 開発パッケージをインストールしてください（正確な `apt` パッケージ一覧は [`.github/workflows/ci.yml`](.github/workflows/ci.yml) を参照）。
 
 ---
 
-## よく使うショートカット
+## 便利なショートカット
 
 | ショートカット | 動作 |
 | :--- | :--- |
-| **`Alt + Space`** | どこからでも表示 / 非表示 *(設定で変更可)* |
-| **`@`** | ファイル、`SKILL.md`、`@clipboard`、`@git_diff` を補完添付 |
-| **`/`** | `/find`, `/undo`, `/model`, `/compact`, `/lang`, `/clear` |
-| **`Ctrl + K`** | 過去の会話とローカルコードを一括検索 |
-| **`Ctrl + V`** | クリップボードの画像を直接添付 |
-| **`Ctrl + Shift + E`** | 1 秒エラースナップ（エラーログ + `git diff` を自動添付） |
-| **`Esc`** | 実行中の処理を即座に停止 |
+| **`Alt + Space`** | どこからでも `gemini-dock` を表示／非表示 *（設定で変更可能）* |
+| **`@`** | プロジェクトファイル、スキル、`@clipboard`、`@git_diff` を添付 |
+| **`/`** | クイックコマンド（`/find`、`/undo`、`/model`、`/compact`、`/lang`、`/clear`）＆スキル実行 |
+| **`Ctrl + K`** | 過去のチャット履歴とローカルファイルを瞬時に検索 |
+| **`Ctrl + V`** | クリップボードのスクリーンショットを直接貼り付け |
+| **`Ctrl + Shift + E`** | 1 秒エラースナップ（クリップボードのエラー＋現在の `git diff` を添付） |
+| **`Esc`** | 実行中のタスクを即座に停止、または開いているパネルを閉じる |
 
 ---
 
-## プライバシーと利用規約の遵守
+## プライバシー、Google 利用規約および商標に関する免責事項
 
-- **完全ローカル・テレメトリゼロ**: 外部へのデータ送信は一切行いません。
-- **公式 CLI のみ利用（2026 年 12 月 7 日確認）**: 非公式なトークン抽出やリバースエンジニアリングは一切含まず、公式オープンソースの [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` またはローカル AI サーバーのみを使用します。*（外部ポリシーは予告なく変更される場合があるため、最新規約の確認は利用者の責任となります。）*
-- **ライセンス**: [GNU General Public License v3.0 (GPL-3.0)](LICENSE)
+- **非公式プロジェクトおよび商標表記**: **本プロジェクトは非公式のオープンソースプロジェクトであり、Google LLC との提携、推奨、またはスポンサー関係はありません。Gemini は Google LLC の商標です。**（Unofficial open-source project; not affiliated with, endorsed by, or sponsored by Google LLC. Gemini is a trademark of Google LLC.）その他の製品名・ブランド名は各権利所有者に帰属し、相互運用性の説明目的のみで記載しています。
+- **100% ローカル＆テレメトリゼロ**: `gemini-dock` は利用状況の追跡や外部送信を一切行わず、すべての会話履歴と検索インデックスをローカル端末内に保存します。
+- **公式 CLI のみを使用**: 非公式な OAuth トークン抽出、非公開 API のリバースエンジニアリング、IDE フッキングは**一切**含まれていません。ユーザーが導入した公式 [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` CLI、またはユーザー設定のローカル OpenAI 互換サーバーとのみ通信します。
+  > *注記: 2026年12月7日時点の Google 利用規約に準拠するよう設計されています。第三者の規約は予告なく変更される可能性があるため、恒久的な準拠は保証できず、最新規約の確認はユーザーご自身の責任となります。*
+
+---
+
+## ライセンス
+
+**GNU General Public License v3.0 (GPL-3.0)** で公開されています。詳細は [LICENSE](LICENSE) およびサードパーティ表記（[NOTICE](NOTICE)）をご覧ください。
+
+<div align="center">
+
+### ⭐ 軽快で洗練されたネイティブ AI サイドバーを気に入ったら、ぜひ Star をお願いします！
+
+</div>

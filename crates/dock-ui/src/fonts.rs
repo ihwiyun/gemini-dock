@@ -1,73 +1,298 @@
-use egui::{FontData, FontDefinitions, FontFamily};
-use std::path::Path;
+//! Lean, locale-aware OS font loader for `gemini-dock`.
+//!
+//! Avoids eager loading of all CJK font packs (~48 MB) at startup by loading only
+//! the active locale's primary CJK font (cutting idle RAM dramatically and preventing
+//! Han-unification glyph bleed between Korean, Japanese, and Simplified Chinese).
+//! Prioritizes `CascadiaMono.ttf` / `consola.ttf` in `FontFamily::Monospace` for
+//! razor-sharp code blocks.
 
-/// Registers native OS fonts (Latin + Korean + Japanese + Simplified Chinese) directly into
-/// `egui 0.29` Proportional and Monospace fallback chains to guarantee 0% tofu (`□`) glyphs
-/// across all 5 supported languages without incompatible third-party font crates.
-pub fn install_cjk_fallback_fonts(ctx: &egui::Context) {
+#![allow(dead_code)]
+
+use egui::{FontData, FontDefinitions, FontFamily};
+use std::path::PathBuf;
+
+/// Coarse locale bucket used to prioritize the right CJK glyph set without Han bleed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LocaleBucket {
+    Korean,
+    Japanese,
+    SimplifiedChinese,
+    Latin,
+}
+
+impl LocaleBucket {
+    fn from_code(lang_code: &str) -> Self {
+        let lower = lang_code.trim().to_ascii_lowercase();
+        if lower.starts_with("ko") {
+            Self::Korean
+        } else if lower.starts_with("ja") {
+            Self::Japanese
+        } else if lower.starts_with("zh") {
+            Self::SimplifiedChinese
+        } else {
+            Self::Latin
+        }
+    }
+
+    /// Face index inside `NotoSansCJK-Regular.ttc` (0=JP, 1=KR, 2=SC, 3=TC).
+    fn noto_ttc_index(self) -> u32 {
+        match self {
+            Self::Japanese => 0,
+            Self::Korean | Self::Latin => 1,
+            Self::SimplifiedChinese => 2,
+        }
+    }
+}
+
+/// Resolves the system Windows Fonts directory dynamically via `%WINDIR%\Fonts`.
+fn windows_fonts_dir() -> PathBuf {
+    std::env::var_os("WINDIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+        .join("Fonts")
+}
+
+/// Resolves the per-user Windows Fonts directory (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`).
+fn windows_user_fonts_dir() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
+        .map(|p| PathBuf::from(p).join("Microsoft").join("Windows").join("Fonts"))
+}
+
+/// Attempts to read the first existing font file from `candidates` and inserts it into `fonts`.
+fn load_first_available(
+    fonts: &mut FontDefinitions,
+    key: &str,
+    candidates: &[PathBuf],
+    ttc_index: u32,
+) -> Option<String> {
+    for path in candidates {
+        if path.is_file() {
+            if let Ok(bytes) = std::fs::read(path) {
+                let mut data = FontData::from_owned(bytes);
+                data.index = ttc_index;
+                fonts.font_data.insert(key.to_string(), data);
+                return Some(key.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// Configures proportional and monospace font fallback chains tailored to `lang_code`
+/// (`"en"`, `"ko"`, `"ja"`, `"zh-CN"`, `"es"`).
+///
+/// Safe to call both on startup and dynamically whenever the user switches language in Settings.
+pub fn configure_fonts(ctx: &egui::Context, lang_code: &str) {
+    let bucket = LocaleBucket::from_code(lang_code);
     let mut fonts = FontDefinitions::default();
 
-    let candidates: &[(&str, &str)] = &[
-        // Windows native UI & CJK fonts
-        ("win_segoe", r"C:\Windows\Fonts\segoeui.ttf"),
-        ("win_malgun", r"C:\Windows\Fonts\malgun.ttf"),
-        ("win_yugothic", r"C:\Windows\Fonts\YuGothR.ttc"),
-        ("win_meiryo", r"C:\Windows\Fonts\meiryo.ttc"),
-        ("win_msyh", r"C:\Windows\Fonts\msyh.ttc"),
-        ("win_simhei", r"C:\Windows\Fonts\simhei.ttf"),
-        // Linux Noto / WenQuanYi / DejaVu CJK fonts
-        (
-            "linux_noto_cjk_ttc",
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-        ),
-        (
-            "linux_noto_kr",
-            "/usr/share/fonts/opentype/noto/NotoSansKR-Regular.otf",
-        ),
-        (
-            "linux_noto_jp",
-            "/usr/share/fonts/opentype/noto/NotoSansJP-Regular.otf",
-        ),
-        (
-            "linux_noto_sc",
-            "/usr/share/fonts/opentype/noto/NotoSansSC-Regular.otf",
-        ),
-        ("linux_wqy", "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"),
-        (
-            "linux_dejavu",
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        ),
-        // macOS fallback paths
-        ("mac_apple_sd", "/System/Library/Fonts/AppleSDGothicNeo.ttc"),
-        ("mac_hiragino", "/System/Library/Fonts/Hiragino Sans GB.ttc"),
-        ("mac_pingfang", "/System/Library/Fonts/PingFang.ttc"),
-    ];
+    let mut prop_prefix: Vec<String> = Vec::new();
+    let mut mono_prefix: Vec<String> = Vec::new();
 
-    let mut loaded_names: Vec<String> = Vec::new();
-    for (name, path_str) in candidates {
-        let p = Path::new(path_str);
-        if p.is_file() {
-            if let Ok(bytes) = std::fs::read(p) {
-                fonts
-                    .font_data
-                    .insert((*name).to_string(), FontData::from_owned(bytes));
-                loaded_names.push((*name).to_string());
+    if cfg!(target_os = "windows") {
+        let sys_fonts = windows_fonts_dir();
+        let user_fonts = windows_user_fonts_dir();
+
+        // 1. Primary Latin UI font (~0.96 MB)
+        if let Some(name) = load_first_available(
+            &mut fonts,
+            "os_ui_latin",
+            &[sys_fonts.join("segoeui.ttf")],
+            0,
+        ) {
+            prop_prefix.push(name);
+        }
+
+        // 2. Crisp code monospace font (CascadiaMono first, fallback Consolas)
+        let mut mono_paths = Vec::new();
+        if let Some(ref uf) = user_fonts {
+            mono_paths.push(uf.join("CascadiaMono.ttf"));
+        }
+        mono_paths.push(sys_fonts.join("CascadiaMono.ttf"));
+        mono_paths.push(sys_fonts.join("consola.ttf"));
+        if let Some(name) = load_first_available(&mut fonts, "os_mono", &mono_paths, 0) {
+            mono_prefix.push(name);
+        }
+
+        // 3. Single locale-prioritized CJK font (saves ~27-34 MB vs eager all-CJK loading
+        //    and eliminates Korean Han-unification glyph bleed in Japanese / Chinese).
+        let cjk_candidates: Vec<PathBuf> = match bucket {
+            LocaleBucket::Korean | LocaleBucket::Latin => vec![
+                sys_fonts.join("malgun.ttf"),
+                sys_fonts.join("YuGothR.ttc"),
+                sys_fonts.join("msyh.ttc"),
+            ],
+            LocaleBucket::Japanese => vec![
+                sys_fonts.join("YuGothR.ttc"),
+                sys_fonts.join("meiryo.ttc"),
+                sys_fonts.join("msyh.ttc"),
+            ],
+            LocaleBucket::SimplifiedChinese => vec![
+                sys_fonts.join("msyh.ttc"),
+                sys_fonts.join("simhei.ttf"),
+                sys_fonts.join("YuGothR.ttc"),
+            ],
+        };
+        if let Some(name) = load_first_available(&mut fonts, "os_cjk_primary", &cjk_candidates, 0) {
+            prop_prefix.push(name);
+        }
+    } else if cfg!(target_os = "macos") {
+        if let Some(name) = load_first_available(
+            &mut fonts,
+            "os_mono",
+            &[
+                PathBuf::from("/System/Library/Fonts/SFMono-Regular.otf"),
+                PathBuf::from("/System/Library/Fonts/Menlo.ttc"),
+            ],
+            0,
+        ) {
+            mono_prefix.push(name);
+        }
+
+        let mac_cjk: Vec<PathBuf> = match bucket {
+            LocaleBucket::Korean | LocaleBucket::Latin => vec![
+                PathBuf::from("/System/Library/Fonts/AppleSDGothicNeo.ttc"),
+                PathBuf::from("/System/Library/Fonts/PingFang.ttc"),
+            ],
+            LocaleBucket::Japanese => vec![
+                PathBuf::from("/System/Library/Fonts/Hiragino Sans GB.ttc"),
+                PathBuf::from("/System/Library/Fonts/AppleSDGothicNeo.ttc"),
+            ],
+            LocaleBucket::SimplifiedChinese => vec![
+                PathBuf::from("/System/Library/Fonts/PingFang.ttc"),
+                PathBuf::from("/System/Library/Fonts/Hiragino Sans GB.ttc"),
+            ],
+        };
+        if let Some(name) = load_first_available(&mut fonts, "os_cjk_primary", &mac_cjk, 0) {
+            prop_prefix.push(name);
+        }
+    } else {
+        // Linux / BSD: prioritize JetBrains Mono / DejaVu Sans Mono + locale-specific Noto CJK
+        if let Some(name) = load_first_available(
+            &mut fonts,
+            "os_mono",
+            &[
+                PathBuf::from("/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf"),
+                PathBuf::from("/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf"),
+                PathBuf::from("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),
+                PathBuf::from("/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf"),
+            ],
+            0,
+        ) {
+            mono_prefix.push(name);
+        }
+
+        if let Some(name) = load_first_available(
+            &mut fonts,
+            "os_ui_latin",
+            &[
+                PathBuf::from("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+                PathBuf::from("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
+            ],
+            0,
+        ) {
+            prop_prefix.push(name);
+        }
+
+        let standalone_cjk: Vec<PathBuf> = match bucket {
+            LocaleBucket::Korean | LocaleBucket::Latin => vec![
+                PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansKR-Regular.otf"),
+                PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansKR-Regular.otf"),
+            ],
+            LocaleBucket::Japanese => vec![
+                PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansJP-Regular.otf"),
+                PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansJP-Regular.otf"),
+            ],
+            LocaleBucket::SimplifiedChinese => vec![
+                PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansSC-Regular.otf"),
+                PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansSC-Regular.otf"),
+                PathBuf::from("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"),
+            ],
+        };
+
+        if let Some(name) = load_first_available(&mut fonts, "os_cjk_primary", &standalone_cjk, 0) {
+            prop_prefix.push(name);
+        } else {
+            // Fall back to NotoSansCJK-Regular.ttc with the exact locale face index
+            let ttc_paths = [
+                PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
+                PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"),
+            ];
+            if let Some(name) = load_first_available(
+                &mut fonts,
+                "os_cjk_ttc",
+                &ttc_paths,
+                bucket.noto_ttc_index(),
+            ) {
+                prop_prefix.push(name);
             }
         }
     }
 
-    if !loaded_names.is_empty() {
+    // Wire Proportional family: OS Latin UI -> Locale CJK -> egui defaults (emoji/symbols)
+    if !prop_prefix.is_empty() {
         let prop = fonts.families.entry(FontFamily::Proportional).or_default();
-        // Insert OS UI font first, then CJK fallbacks in order (KR -> JP -> SC)
-        for (idx, name) in loaded_names.iter().enumerate() {
+        for (idx, name) in prop_prefix.iter().enumerate() {
             prop.insert(idx.min(prop.len()), name.clone());
         }
+    }
 
+    // Wire Monospace family: OS Mono (CascadiaMono/Consolas) -> egui default mono -> Locale CJK fallback
+    {
         let mono = fonts.families.entry(FontFamily::Monospace).or_default();
-        for name in &loaded_names {
-            mono.push(name.clone());
+        for (idx, name) in mono_prefix.iter().enumerate() {
+            mono.insert(idx.min(mono.len()), name.clone());
+        }
+        for name in &prop_prefix {
+            if !mono.contains(name) {
+                mono.push(name.clone());
+            }
         }
     }
 
     ctx.set_fonts(fonts);
+}
+
+/// Initializes fonts using the OS system locale (falling back to `"en"`).
+pub fn setup_fonts(ctx: &egui::Context) {
+    let locale = sys_locale::get_locale().unwrap_or_else(|| "en".to_string());
+    configure_fonts(ctx, &locale);
+}
+
+/// Compatibility alias for incremental migration.
+pub fn install_cjk_fallback_fonts(ctx: &egui::Context) {
+    setup_fonts(ctx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locale_bucket_classification() {
+        assert_eq!(LocaleBucket::from_code("ko"), LocaleBucket::Korean);
+        assert_eq!(LocaleBucket::from_code("ko-KR"), LocaleBucket::Korean);
+        assert_eq!(LocaleBucket::from_code("ja"), LocaleBucket::Japanese);
+        assert_eq!(LocaleBucket::from_code("ja-JP"), LocaleBucket::Japanese);
+        assert_eq!(
+            LocaleBucket::from_code("zh-CN"),
+            LocaleBucket::SimplifiedChinese
+        );
+        assert_eq!(
+            LocaleBucket::from_code("zh_Hans"),
+            LocaleBucket::SimplifiedChinese
+        );
+        assert_eq!(LocaleBucket::from_code("en"), LocaleBucket::Latin);
+        assert_eq!(LocaleBucket::from_code("es"), LocaleBucket::Latin);
+    }
+
+    #[test]
+    fn windows_fonts_dir_ends_with_fonts() {
+        let dir = windows_fonts_dir();
+        assert_eq!(
+            dir.file_name().and_then(|s| s.to_str()),
+            Some("Fonts"),
+            "resolved path {dir:?} should end with Fonts"
+        );
+    }
 }

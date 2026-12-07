@@ -50,12 +50,33 @@ impl GeminiCliBackend {
         })
     }
 
+    fn unreferenced_attachments(request: &ChatRequest) -> Vec<String> {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for p in &request.attachments {
+            let raw = p.display().to_string();
+            let normalized = raw.replace('\\', "/");
+            if !seen.insert(normalized.clone()) {
+                continue;
+            }
+            let already_in_prompt = request.messages.iter().any(|m| {
+                let has_norm = normalized != raw && m.content.contains(&normalized);
+                m.content.contains(&raw) || has_norm
+            });
+            if !already_in_prompt {
+                out.push(raw);
+            }
+        }
+        out
+    }
+
     fn format_prompt(request: &ChatRequest) -> String {
         let mut out = String::new();
-        if !request.attachments.is_empty() {
+        let unreferenced = Self::unreferenced_attachments(request);
+        if !unreferenced.is_empty() {
             out.push_str("[ATTACHMENTS]\n");
-            for p in &request.attachments {
-                out.push_str(&format!("- {}\n", p.display()));
+            for p in unreferenced {
+                out.push_str(&format!("- {p}\n"));
             }
             out.push('\n');
         }
@@ -190,5 +211,44 @@ impl ModelBackend for GeminiCliBackend {
             let msg = last_err.unwrap_or_else(|| "unknown gemini CLI failure".to_string());
             Err(BackendError::Process(msg))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ChatMessage;
+
+    #[test]
+    fn format_prompt_skips_already_referenced_attachments() {
+        let req = ChatRequest {
+            messages: vec![ChatMessage::user("[Attached: src/main.rs]\nExplain this file")],
+            model: None,
+            working_dir: None,
+            context_limit: 128_000,
+            attachments: vec![PathBuf::from("src/main.rs"), PathBuf::from("Cargo.toml")],
+        };
+        let prompt = GeminiCliBackend::format_prompt(&req);
+        assert!(prompt.contains("[ATTACHMENTS]\n- Cargo.toml\n"));
+        assert_eq!(prompt.matches("src/main.rs").count(), 1);
+    }
+
+    #[test]
+    fn format_prompt_omits_attachments_block_when_all_present() {
+        let req = ChatRequest {
+            messages: vec![ChatMessage::user(
+                "[Attached: E:\\repo\\clip.png]\nLook at this screenshot",
+            )],
+            model: None,
+            working_dir: None,
+            context_limit: 128_000,
+            attachments: vec![
+                PathBuf::from("E:\\repo\\clip.png"),
+                PathBuf::from("E:\\repo\\clip.png"),
+            ],
+        };
+        let prompt = GeminiCliBackend::format_prompt(&req);
+        assert!(!prompt.contains("[ATTACHMENTS]"));
+        assert_eq!(prompt.matches("E:\\repo\\clip.png").count(), 1);
     }
 }

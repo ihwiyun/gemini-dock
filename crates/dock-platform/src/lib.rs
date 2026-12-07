@@ -15,8 +15,9 @@ pub use sandbox::{
     CREATE_NO_WINDOW_FLAG,
 };
 pub use window::{
-    is_other_app_fullscreen, GlobalHotkeyHandle, NativeWindowOps, SidebarRect, SystemMetrics,
-    DEFAULT_SIDEBAR_WIDTH,
+    is_other_app_fullscreen, parse_hotkey_spec, right_dock_rect, spawn_hotkey_listener,
+    try_recv_hotkey_event, GlobalHotKeyEvent, GlobalHotkeyHandle, HotKeyState, HotkeyListener,
+    NativeWindowOps, SidebarRect, SystemMetrics, DEFAULT_SIDEBAR_WIDTH,
 };
 
 #[derive(Debug, Error)]

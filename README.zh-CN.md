@@ -1,31 +1,37 @@
 <div align="center">
 
+<img src="docs/assets/logo.png" alt="gemini-dock 标志" width="84" />
+
 # gemini-dock
 
-**面向 Windows 与 Linux 的超轻量纯 Rust 桌面 AI 侧边栏**  
-单一可执行文件，无需臃肿的浏览器内核。原生支持 Google 官方 Gemini CLI、Antigravity CLI 以及本地 AI 服务。
+**不绑定编辑器的纯 Rust 原生 AI 侧边栏 — 紧贴 JetBrains、Neovim、VS Code、Unity 或任意终端运行，告别 Electron 臃肿。**
 
 **[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md)**
 
 [![CI](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ihwiyun/gemini-dock?display_name=tag)](https://github.com/ihwiyun/gemini-dock/releases/latest)
+[![Pure Rust](https://img.shields.io/badge/Built%20with-Pure%20Rust-orange.svg)](#从源码构建)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Zero Telemetry](https://img.shields.io/badge/Telemetry-Zero-2ea44f.svg)](#隐私保护与条款合规)
+[![Zero Telemetry](https://img.shields.io/badge/Telemetry-Zero-brightgreen.svg)](#隐私google-条款与商标声明)
 
 </div>
 
 ---
 
-## 动态演示
+## 效果演示
 
 <div align="center">
   <img src="docs/screenshots/demo.gif" alt="gemini-dock 演示" width="880" />
 </div>
 
-<details>
-<summary>查看简体中文完整界面截图</summary>
+<details open>
+<summary><strong>内置 5 种语言界面预览</strong></summary>
 
-![gemini-dock 简体中文界面](docs/screenshots/preview-zh-CN.png)
+| 简体中文 | English | 한국어 | 日本語 | Español |
+| :---: | :---: | :---: | :---: | :---: |
+| [查看简体中文](docs/screenshots/preview-zh-CN.png) | [查看 English](docs/screenshots/preview-en.png) | [查看 한국어](docs/screenshots/preview-ko.png) | [查看 日本語](docs/screenshots/preview-ja.png) | [查看 Español](docs/screenshots/preview-es.png) |
+
+![gemini-dock 简体中文工作区](docs/screenshots/preview-zh-CN.png)
 
 </details>
 
@@ -33,46 +39,109 @@
 
 ## 为什么选择 `gemini-dock`？
 
-- **轻巧极速，单文件即开即用**：不捆绑 Electron 或浏览器内核，双击即可使用并轻松停靠在屏幕一侧。
-- **三端切换与限额自动回退**：一键切换 **Gemini CLI (`gemini`)**、**Antigravity CLI (`agy`)** 与**本地 OpenAI 兼容服务**（Ollama、llama.cpp 等）；触发限速或超时时自动切换备用通道。
-- **高效的 `@` / `/` 输入体验**：输入 `@` 快速引用项目文件、`SKILL.md` 技能、剪贴板或 `git diff`；支持 `Ctrl+V` 直接粘贴截图与文件拖放。
-- **贴心的安全防护**：发送前自动检测是否误粘 API 密钥或令牌，一键脱敏后再发；文件改动自带单行说明、Diff 预览与**一键撤销**。
-- **本地永久保存与毫秒级搜索 (`Ctrl+K`)**：所有对话自动存于本地，随时与项目源码一起快速检索。
-- **不打扰工作与游戏**：后台命令不抢占焦点；全屏游戏或看视频时自动让出置顶状态。
-- **开箱即用的 5 国语言**：自动匹配系统语言（**简体中文、English、한국어、日本語、Español**），随时可用 `/lang` 切换。
+市面上许多桌面 AI 工具为了显示一个聊天窗口就塞入整个浏览器内核，或把你锁死在单一 IDE 中。**`gemini-dock`** 是纯原生 Rust 打造的单个便携可执行文件，可轻盈停靠在**任意编辑器或终端**旁，一键切换**浅色/深色主题**，并保持完全本地与隐私安全。
+
+| 对比维度 | `gemini-dock` | 普通终端 CLI | 浏览器版 Gemini | Electron / 单一 IDE 侧边栏 |
+| :--- | :--- | :--- | :--- | :--- |
+| **体积与内存** | 小巧单一便携文件，原生轻量内存占用 | 轻量但仅限终端 | 浏览器标签页占用高 | 内置庞大浏览器内核，内存占用高 |
+| **编辑器兼容** | JetBrains、Neovim、VS Code、Unity、终端通用 | 仅限终端窗口 | 需频繁切换浏览器窗口 | 绑定于单一编辑器 |
+| **截图与报错快拍** | `Ctrl+V` 粘贴截图 & `Ctrl+Shift+E` 1秒附带报错+diff | 仅文本交互 | 手动上传与复制粘贴 | 视插件而定 |
+| **代码卡片与交接** | 语法高亮代码卡片、一键复制 & **一键交接摘要** | 纯文本输出 | 缺乏工作区上下文 | 局限于当前编辑器 |
+| **安全与撤销** | 发送前密钥卫士 + 可视化 Diff + **一键撤销** | 需人工排查 | 易误发密钥，无本地撤销 | 各工具不一 |
+| **限流容错** | 自动回退（`Gemini Pro` → `Flash` → `agy` → 本地 AI） | 手动重试切换 | 手动切换模型 | 多为单一后端 |
+| **隐私与检索** | 100% 本地历史搜索（`Ctrl+K`），零遥测 | 视配置而定 | 仅云端历史 | 常含遥测上报 |
 
 ---
 
-## 3 步快速开始
+## 核心亮点
 
-1. **下载程序**：前往 [最新发布页](https://github.com/ihwiyun/gemini-dock/releases/latest) 下载 **`gemini-dock-windows-x86_64.exe`**（或 Linux 版本）。
-2. **连接 AI 后端**：
-   - **使用 Google Gemini（推荐）**：安装官方 CLI 并登录一次：
-     ```bash
-     npm install -g @google/gemini-cli
-     gemini
+- **清爽浅色与深色主题**：一键切换高对比度浅色与柔和深色主题，内置清晰语法高亮代码卡片和一键**复制**按钮。
+- **引导式官方登录与 3 后端自动回退**：提供 Google 官方 **Gemini CLI（`gemini`）** 一键引导登录，支持 **Antigravity CLI（`agy`）** 与任意**本地 OpenAI 兼容 AI**（Ollama、LM Studio、llama.cpp），支持实时连接测试和限流自动回退。
+- **智能 `@` 与 `/` 上下文**：输入 `@` 附加项目文件、技能、`@clipboard` 或 `@git_diff`；输入 `/` 快速执行命令与技能。支持 `Ctrl+V` 直接粘贴截图，或按 `Ctrl+Shift+E` 1 秒附加报错与代码差异。
+- **发送前密钥卫士与一键撤销**：发送前自动识别误贴的 API 密钥或令牌并一键脱敏；文件改动附带可视化 Diff 预览与**一键撤销（Undo）**。
+- **毫秒级本地检索（`Ctrl+K`）**：同时搜索历史对话与本地项目文件，所有记录 100% 存储在你的电脑本地。
+- **不抢焦点、兼容全屏 + 5 国语言**：后台命令不抢占窗口焦点，运行全屏游戏或视频时“窗口置顶”自动退让；内置 **简体中文、English、한국어、日本語、Español**。
+
+---
+
+## 与 Antigravity 和 Claude Code 无缝配合
+
+如果你已经在使用 **Antigravity** 或 **Claude Code**，`gemini-dock` 可直接融入现有工作流，无需重复配置：
+
+1. **零配置自动发现技能与 MCP**：自动读取现有的 Gemini、Antigravity 和 Claude Code 技能（`SKILL.md`）以及只读 MCP 配置，并在 `@` 和 `/` 补全中带来源标签呈现。
+2. **一键结构化交接（`Copy Handoff`）**：每条回复和 Diff 都配有 **Copy Handoff** 按钮，一键复制整洁的 Markdown 上下文块，直接粘贴到 **Antigravity、Claude Code、Cursor 或 GitHub PR**。
+3. **无头伴侣 CLI 与即用型代理技能**：让 Antigravity 或 Claude Code 在终端直接调用 `gemini-dock` 获取第二意见（自带密钥卫士和限流自动回退）或检索本地历史：
+   ```bash
+   gemini-dock ask "检查这段 Rust 错误处理是否存在边界漏洞"
+   gemini-dock search "rate limit fallback"
+   ```
+   将合规即用技能复制到对应代理的技能目录即可：
+   - **Antigravity**：[`integrations/antigravity-skill/SKILL.md`](integrations/antigravity-skill/SKILL.md)
+   - **Claude Code**：[`integrations/claude-skill/SKILL.md`](integrations/claude-skill/SKILL.md)
+
+---
+
+## 3 步快速上手
+
+1. **安装（一行命令或便携版下载）**：
+   - **Windows（PowerShell，无需管理员权限）**：
+     ```powershell
+     irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
      ```
-   - **或使用本地 AI**：打开左下角设置 (`*`) 填入本地服务地址（如 `http://127.0.0.1:8080`）。
-3. **开始使用**：双击运行，随时按 **`Alt + Space`** 呼出或隐藏窗口。
+   - **Linux**：
+     ```bash
+     curl -fsSL https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.sh | sh
+     ```
+   - **或下载便携单文件**：从 [最新发布页](https://github.com/ihwiyun/gemini-dock/releases/latest)获取 **`gemini-dock-windows-x86_64.exe`** 或 **`gemini-dock-linux-x86_64`**（附带 `SHA256SUMS.txt` 校验文件）。
+2. **启动并连接（引导式配置）**：打开 `gemini-dock`，点击顶部后端状态或进入 **设置 → 账号与后端**：
+   - **Google Gemini（推荐）**：跟随一键引导安装并通过 Google 官方 CLI 登录（`npm install -g @google/gemini-cli && gemini`）——你的凭据仅保留在 Google 官方 CLI 内部。
+   - **Antigravity CLI（`agy`）**：若已安装将自动识别，点击**测试连接**即可验证。
+   - **本地 AI**：填写本地服务地址（如 Ollama `http://127.0.0.1:11434/v1` 或 LM Studio `http://127.0.0.1:1234/v1`）并点击**测试连接**。
+3. **随时呼出**：在任意窗口按 **`Alt + Space`** 即可呼出或收起 `gemini-dock`。
+
+### 从源码构建
+
+需要稳定版 [Rust 工具链](https://rustup.rs/)：
+
+```bash
+git clone https://github.com/ihwiyun/gemini-dock.git
+cd gemini-dock
+cargo build --release --bin gemini-dock
+```
+
+Linux 用户请先安装 GTK/Wayland/X11 开发依赖（完整 `apt` 包列表见 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)）。
 
 ---
 
 ## 常用快捷键
 
-| 快捷键 | 功能 |
+| 快捷键 | 功能说明 |
 | :--- | :--- |
-| **`Alt + Space`** | 全局呼出 / 隐藏 *(可在设置中修改)* |
-| **`@`** | 自动补全项目文件、`SKILL.md`、`@clipboard`、`@git_diff` |
-| **`/`** | 快捷命令：`/find`, `/undo`, `/model`, `/compact`, `/lang`, `/clear` |
-| **`Ctrl + K`** | 一键搜索历史对话与本地代码 |
+| **`Alt + Space`** | 全局呼出或隐藏 `gemini-dock` *（可在设置中自定义）* |
+| **`@`** | 附加工作区文件、技能、`@clipboard` 或 `@git_diff` |
+| **`/`** | 快捷命令（`/find`、`/undo`、`/model`、`/compact`、`/lang`、`/clear`）与已发现技能 |
+| **`Ctrl + K`** | 即时搜索历史聊天记录与本地项目文件 |
 | **`Ctrl + V`** | 直接粘贴剪贴板截图 |
-| **`Ctrl + Shift + E`** | 1 秒错误快照（自动附加剪贴板报错与当前 `git diff`） |
-| **`Esc`** | 立即中止正在运行的任务 |
+| **`Ctrl + Shift + E`** | 1 秒报错快拍（自动附加剪贴板报错与当前 `git diff`） |
+| **`Esc`** | 立即中止运行中的任务或关闭当前面板 |
 
 ---
 
-## 隐私保护与条款合规
+## 隐私、Google 条款与商标声明
 
-- **纯本地运行 · 零遥测**：不收集任何数据，所有记录仅保留在您的电脑上。
-- **仅调用官方 CLI（2026 年 12 月 7 日核查）**：不包含任何非官方令牌提取或逆向代码，仅调用官方开源 [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` 或您自己的本地 AI 服务。*（外部服务条款可能随时变动，请用户自行确认最新政策。）*
-- **开源协议**：[GNU General Public License v3.0 (GPL-3.0)](LICENSE)
+- **非官方项目与商标声明**：**本项目为非官方开源项目，未与 Google LLC 存在任何关联、认可或赞助关系。Gemini 是 Google LLC 的商标。**（Unofficial open-source project; not affiliated with, endorsed by, or sponsored by Google LLC. Gemini is a trademark of Google LLC.）其余所有产品名称和商标均归各自所有者所有，仅用于说明互操作性。
+- **100% 本地运行、零遥测**：`gemini-dock` 不追踪使用数据、不向外部回传任何信息，所有对话记录与搜索索引均仅保存在用户本机。
+- **仅调用官方 CLI**：`gemini-dock` **完全不包含**非官方 OAuth 令牌提取、私有 API 逆向工程或 IDE 注入逻辑。它仅调用用户自行安装的官方 [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` CLI，或连接用户配置的本地 OpenAI 兼容服务器。
+  > *提示：本项目依据 2026 年 12 月 7 日审查的 Google 服务条款设计。由于第三方政策可能随时变动，无法保证永久适用，请用户自行关注并遵守最新条款。*
+
+---
+
+## 许可证
+
+基于 **GNU General Public License v3.0 (GPL-3.0)** 发布 — 详情请参阅 [LICENSE](LICENSE) 及开源组件与商标声明 [NOTICE](NOTICE)。
+
+<div align="center">
+
+### ⭐ 喜欢这款轻快简洁的原生 AI 侧边栏？欢迎点亮 Star！
+
+</div>

@@ -81,6 +81,46 @@ impl OpenAiCompatBackend {
             format!("{base}/v1/chat/completions")
         }
     }
+
+    fn inject_unreferenced_attachments(request: &mut ChatRequest) {
+        if request.attachments.is_empty() {
+            return;
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut missing = Vec::new();
+        for p in &request.attachments {
+            let raw = p.display().to_string();
+            let normalized = raw.replace('\\', "/");
+            if !seen.insert(normalized.clone()) {
+                continue;
+            }
+            let already_present = request.messages.iter().any(|m| {
+                let has_norm = normalized != raw && m.content.contains(&normalized);
+                m.content.contains(&raw) || has_norm
+            });
+            if !already_present {
+                missing.push(raw);
+            }
+        }
+        if missing.is_empty() {
+            return;
+        }
+        let mut header = String::from("[ATTACHMENTS]\n");
+        for path in missing {
+            header.push_str(&format!("- {path}\n"));
+        }
+        header.push('\n');
+        if let Some(last_user) = request
+            .messages
+            .iter_mut()
+            .rev()
+            .find(|m| m.role == crate::MessageRole::User)
+        {
+            last_user.content = format!("{header}{}", last_user.content);
+        } else {
+            request.messages.push(crate::ChatMessage::user(header));
+        }
+    }
 }
 
 impl ModelBackend for OpenAiCompatBackend {
@@ -113,6 +153,8 @@ impl ModelBackend for OpenAiCompatBackend {
                     })
                     .await;
             }
+
+            Self::inject_unreferenced_attachments(&mut request);
 
             let model_name = request
                 .model
@@ -199,5 +241,27 @@ impl ModelBackend for OpenAiCompatBackend {
             let _ = tx.send(StreamEvent::Done).await;
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ChatMessage;
+    use std::path::PathBuf;
+
+    #[test]
+    fn inject_attachments_avoids_duplication_and_includes_missing() {
+        let mut req = ChatRequest {
+            messages: vec![ChatMessage::user("[Attached: a.png]\nCheck these")],
+            model: None,
+            working_dir: None,
+            context_limit: 128_000,
+            attachments: vec![PathBuf::from("a.png"), PathBuf::from("b.rs")],
+        };
+        OpenAiCompatBackend::inject_unreferenced_attachments(&mut req);
+        assert_eq!(req.messages.len(), 1);
+        assert!(req.messages[0].content.contains("[ATTACHMENTS]\n- b.rs\n"));
+        assert_eq!(req.messages[0].content.matches("a.png").count(), 1);
     }
 }
