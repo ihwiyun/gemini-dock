@@ -5,3 +5,6 @@
 Thumbs.db
 .gemini-dock-checkpoints/
 *.log
+node_modules/
+crates/dock-ui/frontend/dist/
+crates/dock-ui/gen/

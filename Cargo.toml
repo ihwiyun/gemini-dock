@@ -8,18 +8,14 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 license = "GPL-3.0-only"
 repository = "https://github.com/ihwiyun/gemini-dock"
 
 [workspace.dependencies]
-catppuccin-egui = { version = "5", default-features = false, features = ["egui29"] }
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "5"
-eframe = { version = "0.29", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
-egui = "0.29"
-egui-phosphor = "0.7"
 futures-util = "0.3"
 global-hotkey = "0.6"
 ignore = "0.4"
@@ -30,6 +26,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"
 similar = "2"
+tauri = { version = "2", features = [] }
+tauri-build = { version = "2", features = [] }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util"] }
