@@ -270,6 +270,7 @@ enum PopupItem {
     Slash(&'static str, &'static str),
 }
 
+#[allow(clippy::enum_variant_names)]
 enum BgResult {
     SearchDone {
         seq: u64,

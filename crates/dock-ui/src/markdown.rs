@@ -548,6 +548,7 @@ fn paint_check_glyph(painter: &egui::Painter, rect: Rect, color: Color32) {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::enum_variant_names)]
 pub(crate) enum Block {
     Heading {
         level: u8,
