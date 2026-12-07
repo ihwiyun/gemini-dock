@@ -5,6 +5,7 @@
 
 mod app;
 mod fonts;
+mod theme;
 
 use app::GeminiDockApp;
 use dock_platform::{NativeWindowOps, SidebarWindowOps, DEFAULT_SIDEBAR_WIDTH};

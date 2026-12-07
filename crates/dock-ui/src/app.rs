@@ -1,4 +1,5 @@
 use crate::fonts::configure_korean_fonts;
+use crate::theme::apply_thin_bezel_theme;
 use dock_backend::{
     BackendKind, ChatMessage, ChatRequest, GeminiCliBackend, MessageRole, ModelBackend,
     OpenAiCompatBackend, OpenAiCompatConfig, StreamEvent, GEMINI_CLI_INSTALL_CMD,
@@ -34,6 +35,7 @@ pub struct GeminiDockApp {
 
     docked: bool,
     always_on_top: bool,
+    borderless: bool,
     visible: bool,
     metrics: SystemMetrics,
 
@@ -52,6 +54,7 @@ pub struct GeminiDockApp {
 impl GeminiDockApp {
     pub fn new(cc: &eframe::CreationContext<'_>, rt: Arc<Runtime>) -> Self {
         configure_korean_fonts(&cc.egui_ctx);
+        apply_thin_bezel_theme(&cc.egui_ctx);
 
         let workspace_root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
         let window_ops = NativeWindowOps::new();
@@ -80,6 +83,7 @@ impl GeminiDockApp {
             show_local_settings: false,
             docked: true,
             always_on_top: true,
+            borderless: false,
             visible: true,
             metrics,
             swarm: SwarmManager::new(DEFAULT_CONTEXT_LIMIT),
@@ -326,6 +330,20 @@ impl GeminiDockApp {
             if ui.small_button(pin_label).clicked() {
                 self.always_on_top = !self.always_on_top;
                 self.apply_viewport_layout(ctx);
+            }
+
+            let bezel_label = if self.borderless {
+                "베젤 ON"
+            } else {
+                "초슬림"
+            };
+            if ui
+                .small_button(bezel_label)
+                .on_hover_text("창 테두리(베젤) 숨김/표시 전환")
+                .clicked()
+            {
+                self.borderless = !self.borderless;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(!self.borderless));
             }
         });
 

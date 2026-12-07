@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 280" width="380" height="280">
+  <rect width="380" height="280" rx="12" fill="#0F1117" stroke="#2B3A55" stroke-width="1.5"/>
+  <text x="18" y="30" font-family="Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#F8FAFC">Drag &amp; Drop + /SKILL.md Injection</text>
+  <rect x="14" y="44" width="352" height="72" rx="8" fill="#131926" stroke="#3B82F6" stroke-dasharray="5,4"/>
+  <text x="28" y="68" font-family="Segoe UI, sans-serif" font-size="11" fill="#93C5FD">Drop files or screenshots anywhere into the dock</text>
+  <rect x="28" y="80" width="110" height="24" rx="5" fill="#1E293B"/>
+  <text x="36" y="96" font-family="Consolas, monospace" font-size="10" fill="#E2E8F0">📄 security.rs ×</text>
+  <rect x="146" y="80" width="124" height="24" rx="5" fill="#1E293B"/>
+  <text x="154" y="96" font-family="Consolas, monospace" font-size="10" fill="#E2E8F0">🖼 error_ui.png ×</text>
+  <rect x="14" y="130" width="352" height="84" rx="8" fill="#161B26" stroke="#263042"/>
+  <text x="26" y="150" font-family="Consolas, monospace" font-size="11" fill="#34D399">/rust-review  (from .agent/skills/rust-review/SKILL.md)</text>
+  <text x="26" y="172" font-family="Consolas, monospace" font-size="11" fill="#60A5FA">/bug-hunt     (from ~/.gemini/skills/bug-hunt/SKILL.md)</text>
+  <text x="26" y="194" font-family="Consolas, monospace" font-size="11" fill="#CBD5E1">/release-prep (from skills/release-prep/SKILL.md)</text>
+  <rect x="14" y="226" width="352" height="38" rx="7" fill="#141822" stroke="#2B3A55"/>
+  <text x="26" y="249" font-family="Consolas, monospace" font-size="11" fill="#E2E8F0">/rust-review Audit dropped security.rs</text>
+</svg>
