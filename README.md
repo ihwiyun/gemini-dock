@@ -2,95 +2,99 @@
 
 # gemini-dock
 
-**Ultra-lightweight Pure Rust (`egui 0.29`) AI desktop workstation & right-edge dock — Single `.exe`, frameless `#0B0E14` dark UI, 3-tier backends (`gemini` / `agy` / Local LLM), Pre-send Secret Guard, SQLite FTS5 search, and 5-language native UI.**
+**A fast, lightweight desktop AI sidebar for Windows & Linux — built in pure Rust.**  
+One tiny executable. No heavy browser engine. Works with Google's official Gemini CLI, Antigravity CLI, or your own local AI server.
 
 **[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md)**
 
-[![CI Build](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml)
-[![Latest Release](https://img.shields.io/github/v/release/ihwiyun/gemini-dock?display_name=tag)](https://github.com/ihwiyun/gemini-dock/releases/latest)
+[![CI](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ihwiyun/gemini-dock?display_name=tag)](https://github.com/ihwiyun/gemini-dock/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Pure Rust](https://img.shields.io/badge/Rust-Pure%20egui%200.29-orange.svg)](#why-gemini-dock)
-[![Google ToS](https://img.shields.io/badge/Google%20ToS-Reviewed%202026--12--07-2ea44f.svg)](#google-tos-compliance--security)
+[![Zero Telemetry](https://img.shields.io/badge/Telemetry-Zero-2ea44f.svg)](#privacy--google-terms-compliance)
 
 </div>
 
 ---
 
-## Live Demo (`v0.4.0`)
+## See It in Action
 
 <div align="center">
-  <img src="docs/screenshots/demo.gif" alt="gemini-dock v0.4.0 Interactive Demo" width="900" />
+  <img src="docs/screenshots/demo.gif" alt="gemini-dock demo" width="880" />
 </div>
 
-### English UI Preview (`preview-en.png`)
-![gemini-dock English Preview](docs/screenshots/preview-en.png)
+<details>
+<summary>View full English workspace screenshot</summary>
 
-> Captured directly from `gemini-dock`'s native `egui 0.29` framebuffer (`--screenshot-lang en`, zero desktop/wallpaper exposure).
+![gemini-dock English workspace](docs/screenshots/preview-en.png)
 
----
-
-## Why `gemini-dock`?
-
-| Feature / Metric | Electron / WebView AI Clients | `gemini-dock` v0.4.0 (Pure Rust) |
-| :--- | :--- | :--- |
-| **Runtime** | Bundled Chromium / WebView2 | **100% Pure Rust (`egui 0.29`) single binary** |
-| **Frameless Dark UI** | Native white titlebar or heavy chrome | **34px custom `#0B0E14` bar + 6px 8-edge Windows resize fix** |
-| **3-Tier Backends** | Single vendor lock-in | **`Gemini CLI (gemini)` · `Antigravity (agy)` · `Local OpenAI LLM`** |
-| **Quota Resilience** | Fails on 429 / timeout | **Auto Quota Fallback (`Pro -> Flash -> agy -> Local`)** |
-| **Secret Leak Guard** | None | **Pre-send Regex Guard (`AIza`/`ghp_`/`sk-`/`xoxb-`) + 1-Click Mask** |
-| **Session & Code Search** | Slow / lost on crash | **Bundled SQLite FTS5 + `ignore` instant `Ctrl+K` search (<50ms)** |
-| **Focus & Gaming Safety** | Console popups / stays over games | **`CREATE_NO_WINDOW` + Fullscreen Auto-Yield (`SHQueryUserNotificationState`)** |
-| **Languages & CJK Fonts** | English-only or broken glyphs | **5-language i18n (`en`/`ko`/`ja`/`zh-CN`/`es`) + OS CJK font fallback** |
-| **Telemetry & License** | Telemetry enabled / Proprietary | **0 lines of telemetry · GPL-3.0** |
+</details>
 
 ---
 
-## Keyboard Shortcuts & Commands
+## What Makes `gemini-dock` Different?
 
-| Shortcut / Command | Action |
-| :--- | :--- |
-| **`Alt + Space`** *(customizable)* | Global toggle (avoid PowerToys conflict in Settings) |
-| **`@`** | Autocomplete workspace files (`ignore`), `SKILL.md`, `@clipboard`, `@git_diff`, `@recent_errors` |
-| **`/`** | Slash commands: `/find`, `/undo`, `/model`, `/compact`, `/lang`, `/clear` |
-| **`Ctrl + K`** | Unified Search across past chats (SQLite FTS5) & local workspace code |
-| **`Ctrl + V`** | Paste clipboard image as thumbnail chip + pass to multimodal backend |
-| **`Ctrl + Shift + E`** | 1-Second Error Snap (bundles clipboard error log + `git diff --stat`) |
-| **`Esc`** | 0.1s instant stop (`TerminateJobObject` / `killpg` process tree kill) |
-| **`Enter` / `Shift+Enter`** | Send (or Mid-run Steer while running) / Newline |
+Most AI desktop apps bundle an entire web browser just to show a chat window, eating gigabytes of RAM. **`gemini-dock`** is written in pure native Rust as a single lightweight file that opens instantly, docks neatly to the side of your screen, and stays out of your way.
+
+- **Instant & Lightweight**: Single executable with no Electron or Chromium overhead.
+- **3 Backends, Automatic Fallback**: Switch between **Gemini CLI (`gemini`)**, **Antigravity CLI (`agy`)**, and any **local OpenAI-compatible AI** (Ollama, llama.cpp, etc.) in one click. If one hits a rate limit or timeout, `gemini-dock` can automatically fall back to the next.
+- **Smart `@` & `/` Input**: Type `@` to attach project files, `SKILL.md` workflows, clipboard text, or `git diff`; type `/` for quick commands. Paste screenshots directly with `Ctrl+V` or drag-and-drop files.
+- **Built-in Safety**: Automatically scans outgoing messages for accidentally pasted API keys or tokens and masks them in one click. File edits include a clear 1-line summary, visual Diff preview, and **1-click Undo**.
+- **Never Lose a Chat (`Ctrl+K`)**: Every conversation is saved locally in an embedded database and searchable alongside your project code in milliseconds.
+- **Work & Game Friendly**: Background commands never steal window focus, and "Always on top" automatically steps aside when you launch a fullscreen game or video.
+- **5 Languages Out of the Box**: Automatically matches your OS language (**English, 한국어, 日本語, 简体中文, Español**) and switches anytime via `/lang`.
 
 ---
 
-## Quick Start
+## Getting Started (3 Easy Steps)
 
-### Option 1: Single Prebuilt Executable (No Rust Required)
-1. Download **`gemini-dock-windows-x86_64.exe`** (or Linux `x86_64`) from [GitHub Releases](https://github.com/ihwiyun/gemini-dock/releases/latest).
-2. Install an official CLI backend if needed: `npm install -g @google/gemini-cli` (or use `agy` / any local OpenAI server at `http://127.0.0.1:8080`).
-3. Double-click `gemini-dock-windows-x86_64.exe`.
+### For Everyone (No Coding Needed)
+1. **Download**: Grab **`gemini-dock-windows-x86_64.exe`** (or Linux binary) from the [Latest Release](https://github.com/ihwiyun/gemini-dock/releases/latest).
+2. **Connect an AI Backend**:
+   - **Google Gemini (Recommended)**: Install Google's official CLI once:
+     ```bash
+     npm install -g @google/gemini-cli
+     gemini
+     ```
+   - **Or Local AI**: Open Settings (`*` in the bottom-left corner) and enter your local server URL (e.g. `http://127.0.0.1:8080`).
+3. **Launch**: Double-click `gemini-dock-windows-x86_64.exe` and press **`Alt + Space`** anytime to show or hide it.
 
-### Option 2: Build from Source
+### Build from Source (Developers)
 ```bash
 git clone https://github.com/ihwiyun/gemini-dock.git
 cd gemini-dock
 cargo build --release --bin gemini-dock
-./target/release/gemini-dock
 ```
 
 ---
 
-## Google ToS Compliance & Security
+## Handy Shortcuts
 
-- **Google ToS Compliance (Reviewed Dec 7, 2026)**: Zero unofficial OAuth token extraction, zero private API reverse engineering, zero IDE hooking. Uses only official installed CLIs (`@google/gemini-cli`, `agy`) or user-configured local OpenAI-compatible endpoints.
-  > **Disclaimer**: Designed to comply with Google's Terms of Service as of **December 7, 2026**. External policies may change without notice; perpetual compliance cannot be guaranteed and users remain responsible for verifying current terms.
-- **Defense-in-Depth**: `canonicalize()` path confinement, `<untrusted_data>` boundary tagging, destructive command UI approval gate, Win32 Job Object / Linux `setpgid` + `rlimit` process isolation, and Pre-send Secret Guard.
+| Shortcut | What It Does |
+| :--- | :--- |
+| **`Alt + Space`** | Show or hide `gemini-dock` from anywhere *(customizable in Settings)* |
+| **`@`** | Attach workspace files, `SKILL.md` skills, `@clipboard`, or `@git_diff` |
+| **`/`** | Quick commands: `/find`, `/undo`, `/model`, `/compact`, `/lang`, `/clear` |
+| **`Ctrl + K`** | Search past conversations and local project files instantly |
+| **`Ctrl + V`** | Paste a screenshot directly from your clipboard |
+| **`Ctrl + Shift + E`** | 1-second Error Snap (attaches your clipboard error + current `git diff`) |
+| **`Esc`** | Immediately stop a running task |
+
+---
+
+## Privacy & Google Terms Compliance
+
+- **100% Local & Zero Telemetry**: `gemini-dock` never tracks usage, never phones home, and stores all chat history locally on your machine.
+- **Official CLI Only (Reviewed Dec 7, 2026)**: `gemini-dock` contains **zero** unofficial OAuth token extraction, private API reverse engineering, or IDE hooking. It only runs the official open-source [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` CLI or connects to your own local AI server.
+  > *Note: Designed to comply with Google's Terms of Service as of December 7, 2026. Because third-party policies can change without notice, perpetual compliance cannot be guaranteed and users are responsible for checking the latest terms.*
 
 ---
 
 ## License
 
-**GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE).
+Released under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE).
 
 <div align="center">
 
-### ⭐ If `gemini-dock` boosted your workflow, please give it a Star!
+### ⭐ If you like fast, clean tools, give `gemini-dock` a Star!
 
 </div>

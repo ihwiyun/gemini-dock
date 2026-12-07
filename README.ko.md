@@ -2,86 +2,90 @@
 
 # gemini-dock
 
-**초경량 순수 Rust (`egui 0.29`) AI 데스크톱 워크스페이스 & 우측 도킹 사이드바 — 단일 `.exe`, 프레임리스 `#0B0E14` 다크 UI, 3단 백엔드(`gemini` · `agy` · 로컬 LLM), 전송 전 비밀키 가드, SQLite FTS5 검색, 5개국어 지원.**
+**Windows · Linux용 초경량 순수 Rust AI 데스크톱 사이드바**  
+무거운 웹 브라우저 엔진 없이 단일 파일 하나로 가볍게 실행되며, 구글 공식 Gemini CLI · Antigravity CLI · 로컬 AI 서버를 모두 지원합니다.
 
 **[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md)**
 
-[![CI Build](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml)
-[![Latest Release](https://img.shields.io/github/v/release/ihwiyun/gemini-dock?display_name=tag)](https://github.com/ihwiyun/gemini-dock/releases/latest)
+[![CI](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ihwiyun/gemini-dock?display_name=tag)](https://github.com/ihwiyun/gemini-dock/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Pure Rust](https://img.shields.io/badge/Rust-Pure%20egui%200.29-orange.svg)](#왜-gemini-dock인가)
-[![Google ToS](https://img.shields.io/badge/Google%20ToS-Reviewed%202026--12--07-2ea44f.svg)](#구글-약관-준수-및-보안)
+[![Zero Telemetry](https://img.shields.io/badge/Telemetry-Zero-2ea44f.svg)](#개인정보-보호-및-구글-약관-준수)
 
 </div>
 
 ---
 
-## 실시간 기능 데모 (`v0.4.0`)
+## 한눈에 보는 실행 화면
 
 <div align="center">
-  <img src="docs/screenshots/demo.gif" alt="gemini-dock v0.4.0 데모" width="900" />
+  <img src="docs/screenshots/demo.gif" alt="gemini-dock 실행 데모" width="880" />
 </div>
 
-### 한국어 UI 프리뷰 (`preview-ko.png`)
-![gemini-dock 한국어 프리뷰](docs/screenshots/preview-ko.png)
+<details>
+<summary>한국어 전체 화면 보기</summary>
 
-> OS 바탕화면 노출 0%: 앱 자체 `egui 0.29` 프레임버퍼(`--screenshot-lang ko`)에서 직접 캡처했습니다.
+![gemini-dock 한국어 화면](docs/screenshots/preview-ko.png)
 
----
-
-## 왜 `gemini-dock`인가?
-
-| 항목 | Electron / 웹뷰 AI 앱 | `gemini-dock` v0.4.0 (순수 Rust) |
-| :--- | :--- | :--- |
-| **런타임** | Chromium / WebView2 | **100% 순수 Rust (`egui 0.29`) 단일 실행 파일** |
-| **창 디자인** | 하얀 Windows 기본 상단바 | **34px 커스텀 `#0B0E14` 상단바 + 6px 8방향 Windows 리사이즈 해결** |
-| **3단 백엔드** | 단일 벤더 종속 | **`Gemini CLI (gemini)` · `Antigravity (agy)` · `로컬 OpenAI LLM`** |
-| **한도 자동 우회** | 429/타임아웃 시 중단 | **자동 폴백 체인 (`Pro -> Flash -> agy -> 로컬 LLM`)** |
-| **비밀키 유출 방지** | 없음 | **전송 전 정규식 가드(`AIza`/`ghp_`/`sk-`/`xoxb-`) + 1클릭 마스킹** |
-| **대화·코드 검색** | 크래시 시 유실 / 느림 | **내장 SQLite FTS5 + `ignore` 0.05초 `Ctrl+K` 통합 검색** |
-| **포커스·전체화면 배려** | 콘솔 깜빡임 / 게임 가림 | **`CREATE_NO_WINDOW` + 타 앱 전체화면 시 Always-on-top 자동 양보** |
-| **다국어 & CJK 폰트** | 영어 전용 / □ 깨짐 | **5개국어 UI (`en`/`ko`/`ja`/`zh-CN`/`es`) + OS CJK 폰트 폴백** |
-| **텔레메트리 / 라이선스** | 수집 기본 활성 | **텔레메트리 0줄 · GPL-3.0** |
+</details>
 
 ---
 
-## 단축키 및 명령어
+## 왜 `gemini-dock`인가요?
 
-| 단축키 / 명령어 | 기능 |
-| :--- | :--- |
-| **`Alt + Space`** *(설정에서 변경 가능)* | 전역 창 토글 (PowerToys 충돌 시 변경 가능) |
-| **`@`** | 워크스페이스 파일(`ignore`), `SKILL.md`, `@clipboard`, `@git_diff`, `@recent_errors` 자동완성 |
-| **`/`** | 슬래시 명령: `/find`, `/undo`, `/model`, `/compact`, `/lang`, `/clear` |
-| **`Ctrl + K`** | 과거 대화(SQLite FTS5) + 워크스페이스 코드 통합 검색 |
-| **`Ctrl + V`** | 클립보드 이미지 붙여넣기 → 썸네일 칩 + 멀티모달 전달 |
-| **`Ctrl + Shift + E`** | 에러 1초 스냅 (클립보드 에러 로그 + `git diff --stat` 자동 첨부) |
-| **`Esc`** | 0.1초 즉시 정지 (`TerminateJobObject` / `killpg` 프로세스 트리 종료) |
-| **`Enter` / `Shift+Enter`** | 전송 (실행 중에는 Mid-run Steer 끼어들기 큐 예약) / 줄바꿈 |
+대부분의 AI 데스크톱 앱은 채팅창 하나를 띄우기 위해 웹 브라우저 전체를 통째로 내장해 메모리를 수 GB씩 차지합니다. **`gemini-dock`**은 순수 Rust로 만든 가벼운 단일 실행 파일로, 누르자마자 켜지고 화면 옆에 깔끔하게 붙여 쓸 수 있습니다.
+
+- **가볍고 빠른 단일 실행 파일**: Electron이나 무거운 브라우저 엔진 없이 바로 실행됩니다.
+- **3종 AI 백엔드 & 한도 자동 전환**: **Gemini CLI (`gemini`)**, **Antigravity CLI (`agy`)**, **로컬 OpenAI 호환 서버**(Ollama, llama.cpp 등)를 클릭 한 번으로 전환할 수 있으며, 사용량 제한이나 시간 초과가 발생하면 다음 백엔드로 자동 전환합니다.
+- **편리한 `@` · `/` 입력창과 이미지 붙여넣기**: `@`로 프로젝트 파일·`SKILL.md`·클립보드·`git diff`를 바로 첨부하고, `/`로 빠른 명령을 실행합니다. `Ctrl+V`로 스크린샷을 바로 붙여넣거나 파일을 끌어다 놓을 수 있습니다.
+- **안전한 코드 작업**: API 키나 토큰이 메시지에 섞여 있으면 전송 전에 자동으로 알려 주고 클릭 한 번으로 가려 줍니다. 파일 수정 시 변경 이유와 Diff 미리보기, **1클릭 되돌리기**를 제공합니다.
+- **대화 영구 저장 & 즉시 검색 (`Ctrl+K`)**: 모든 대화가 내 PC에 자동 저장되며, 과거 대화와 프로젝트 코드를 순식간에 함께 검색할 수 있습니다.
+- **작업과 게임을 방해하지 않는 배려**: 백그라운드 명령이 창 포커스를 뺏지 않으며, 전체화면 게임이나 영상을 켤 때는 '항상 위 고정'을 자동으로 양보합니다.
+- **5개국어 자동 지원**: OS 언어에 맞춰 **한국어, English, 日本語, 简体中文, Español**로 자동 실행되며 `/lang`으로 언제든 바꿀 수 있습니다.
 
 ---
 
-## 빠른 시작
+## 시작하기 (3단계)
 
-### 방법 1: 단일 `.exe` 바로 실행 (Rust 설치 불필요)
-1. [GitHub Releases](https://github.com/ihwiyun/gemini-dock/releases/latest)에서 **`gemini-dock-windows-x86_64.exe`** 를 내려받습니다.
-2. 공식 CLI가 없다면 `npm install -g @google/gemini-cli`로 설치하거나 로컬 OpenAI 서버(`http://127.0.0.1:8080`)를 연결합니다.
-3. `gemini-dock-windows-x86_64.exe`를 더블클릭해 바로 실행하세요.
+### 일반 사용자용 (설치 과정 없음)
+1. **다운로드**: [최신 릴리스 페이지](https://github.com/ihwiyun/gemini-dock/releases/latest)에서 **`gemini-dock-windows-x86_64.exe`** (또는 Linux 파일)를 내려받습니다.
+2. **AI 연결**:
+   - **구글 Gemini 사용 시(추천)**: 터미널에서 구글 공식 CLI를 한 번만 설치하고 로그인하세요.
+     ```bash
+     npm install -g @google/gemini-cli
+     gemini
+     ```
+   - **로컬 AI 사용 시**: 앱 좌측 하단 설정(`*`)에서 로컬 서버 주소(예: `http://127.0.0.1:8080`)를 입력하면 됩니다.
+3. **실행**: `gemini-dock-windows-x86_64.exe`를 더블클릭하고, 언제든 **`Alt + Space`** 로 열고 닫으세요.
 
-### 방법 2: 소스에서 빌드
+### 개발자용 (소스에서 직접 빌드)
 ```bash
 git clone https://github.com/ihwiyun/gemini-dock.git
 cd gemini-dock
 cargo build --release --bin gemini-dock
-./target/release/gemini-dock
 ```
 
 ---
 
-## 구글 약관 준수 및 보안
+## 자주 쓰는 단축키
 
-- **구글 약관 준수 설계 (2026년 12월 7일 기준 검토)**: 비공식 OAuth 토큰 탈취, 비공개 API 리버스 엔지니어링, IDE 후킹 코드는 **단 1줄도 포함하지 않습니다.** 오직 공식 CLI(`@google/gemini-cli`, `agy`) 실행 또는 로컬 OpenAI 호환 API만 지원합니다.
-  > **유의사항**: 본 프로젝트는 **2026년 12월 7일 기준** 구글 서비스 약관을 준수하도록 설계되었으나, 외부 정책은 예고 없이 변경될 수 있으므로 향후에도 완벽하고 절대적인 약관 준수를 보장하지는 않습니다. 사용자는 최신 정책 준수 여부를 스스로 확인하고 사용할 책임이 있습니다.
-- **다층 보안**: `canonicalize()` 경로 탈출 차단, `<untrusted_data>` 경계 태깅, 위험 셸 명령 UI 승인 카드, Win32 Job Object / Linux `setpgid` 격리, 전송 전 비밀키 가드.
+| 단축키 | 설명 |
+| :--- | :--- |
+| **`Alt + Space`** | 어디서나 `gemini-dock` 열기 / 숨기기 *(설정에서 변경 가능)* |
+| **`@`** | 프로젝트 파일, `SKILL.md` 스킬, `@clipboard`, `@git_diff` 자동완성 첨부 |
+| **`/`** | 빠른 명령 실행: `/find`, `/undo`, `/model`, `/compact`, `/lang`, `/clear` |
+| **`Ctrl + K`** | 과거 대화 기록과 현재 프로젝트 코드 통합 검색 |
+| **`Ctrl + V`** | 클립보드 스크린샷 바로 첨부 |
+| **`Ctrl + Shift + E`** | 에러 1초 스냅 (클립보드 오류 로그 + 현재 `git diff` 자동 묶음 첨부) |
+| **`Esc`** | 실행 중인 작업 즉시 중단 |
+
+---
+
+## 개인정보 보호 및 구글 약관 준수
+
+- **100% 로컬 저장 & 텔레메트리 없음**: 사용 기록을 외부로 수집·전송하지 않으며 모든 대화는 내 PC에만 저장됩니다.
+- **공식 CLI만 사용 (2026년 12월 7일 기준 검토)**: 비공식 OAuth 토큰 추출, 비공개 API 분석, IDE 후킹 코드는 **단 1줄도 포함하지 않습니다.** 구글 공식 오픈소스 [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` 실행 또는 사용자 본인의 로컬 AI 서버 연결만 지원합니다.
+  > *유의사항: 본 프로젝트는 2026년 12월 7일 기준 구글 서비스 약관을 준수하도록 설계되었으나, 외부 정책은 예고 없이 변경될 수 있으므로 향후에도 절대적인 준수를 보장하지는 않습니다. 최신 약관 준수 여부는 사용자가 직접 확인해야 합니다.*
 
 ---
 
@@ -91,6 +95,6 @@ cargo build --release --bin gemini-dock
 
 <div align="center">
 
-### ⭐ `gemini-dock`이 유용했다면 Star를 눌러 주세요!
+### ⭐ 가볍고 깔끔한 도구가 마음에 드셨다면 Star를 눌러 주세요!
 
 </div>
