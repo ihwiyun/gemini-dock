@@ -6,10 +6,12 @@ pub enum ThemeMode {
     Light,
 }
 
-/// Curated low-chroma design tokens inspired by modern editorial AI workspaces (zero harsh primaries).
+/// Curated low-chroma palette combining Preset 4 (Linear/Cursor Charcoal Dark)
+/// and Preset 3 (Studio Editorial Light) with crisp contrast and zero garish primaries.
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
     pub canvas: Color32,
+    pub rail_bg: Color32,
     pub surface: Color32,
     pub surface_elevated: Color32,
     pub surface_hover: Color32,
@@ -34,44 +36,46 @@ impl ThemeMode {
     pub fn palette(self) -> Palette {
         match self {
             ThemeMode::Dark => Palette {
-                canvas: Color32::from_rgb(13, 15, 20),
-                surface: Color32::from_rgb(20, 23, 31),
-                surface_elevated: Color32::from_rgb(26, 30, 41),
-                surface_hover: Color32::from_rgb(33, 38, 52),
-                border: Color32::from_rgb(40, 46, 62),
-                border_subtle: Color32::from_rgb(29, 34, 46),
-                text_primary: Color32::from_rgb(232, 236, 244),
-                text_secondary: Color32::from_rgb(163, 171, 189),
-                text_muted: Color32::from_rgb(112, 121, 142),
-                accent: Color32::from_rgb(122, 152, 248),
-                accent_soft: Color32::from_rgb(27, 36, 61),
-                user_bubble: Color32::from_rgb(28, 35, 52),
-                code_bg: Color32::from_rgb(16, 19, 26),
-                success: Color32::from_rgb(104, 196, 154),
+                canvas: Color32::from_rgb(17, 19, 24),
+                rail_bg: Color32::from_rgb(13, 15, 20),
+                surface: Color32::from_rgb(22, 25, 32),
+                surface_elevated: Color32::from_rgb(28, 32, 41),
+                surface_hover: Color32::from_rgb(35, 40, 52),
+                border: Color32::from_rgb(42, 48, 62),
+                border_subtle: Color32::from_rgb(30, 34, 44),
+                text_primary: Color32::from_rgb(238, 241, 247),
+                text_secondary: Color32::from_rgb(166, 174, 190),
+                text_muted: Color32::from_rgb(112, 120, 138),
+                accent: Color32::from_rgb(118, 148, 246),
+                accent_soft: Color32::from_rgb(26, 35, 58),
+                user_bubble: Color32::from_rgb(30, 35, 47),
+                code_bg: Color32::from_rgb(14, 16, 21),
+                success: Color32::from_rgb(102, 194, 150),
                 warning: Color32::from_rgb(224, 176, 104),
                 danger: Color32::from_rgb(224, 114, 114),
-                danger_bg: Color32::from_rgb(36, 22, 25),
-                diff_add: Color32::from_rgb(110, 200, 152),
-                diff_del: Color32::from_rgb(224, 120, 120),
+                danger_bg: Color32::from_rgb(38, 23, 26),
+                diff_add: Color32::from_rgb(112, 202, 154),
+                diff_del: Color32::from_rgb(224, 122, 122),
             },
             ThemeMode::Light => Palette {
-                canvas: Color32::from_rgb(248, 249, 251),
+                canvas: Color32::from_rgb(250, 250, 250),
+                rail_bg: Color32::from_rgb(244, 244, 245),
                 surface: Color32::from_rgb(255, 255, 255),
-                surface_elevated: Color32::from_rgb(241, 244, 249),
-                surface_hover: Color32::from_rgb(232, 237, 245),
-                border: Color32::from_rgb(222, 227, 236),
-                border_subtle: Color32::from_rgb(235, 238, 244),
-                text_primary: Color32::from_rgb(24, 28, 38),
-                text_secondary: Color32::from_rgb(82, 91, 110),
-                text_muted: Color32::from_rgb(130, 139, 158),
+                surface_elevated: Color32::from_rgb(242, 244, 248),
+                surface_hover: Color32::from_rgb(234, 237, 243),
+                border: Color32::from_rgb(224, 228, 235),
+                border_subtle: Color32::from_rgb(236, 238, 242),
+                text_primary: Color32::from_rgb(20, 22, 26),
+                text_secondary: Color32::from_rgb(78, 85, 100),
+                text_muted: Color32::from_rgb(128, 136, 152),
                 accent: Color32::from_rgb(79, 110, 242),
-                accent_soft: Color32::from_rgb(235, 240, 254),
-                user_bubble: Color32::from_rgb(236, 241, 250),
-                code_bg: Color32::from_rgb(243, 245, 249),
-                success: Color32::from_rgb(46, 148, 104),
-                warning: Color32::from_rgb(184, 126, 36),
-                danger: Color32::from_rgb(198, 76, 76),
-                danger_bg: Color32::from_rgb(253, 242, 242),
+                accent_soft: Color32::from_rgb(236, 241, 254),
+                user_bubble: Color32::from_rgb(240, 242, 247),
+                code_bg: Color32::from_rgb(245, 246, 249),
+                success: Color32::from_rgb(44, 146, 102),
+                warning: Color32::from_rgb(184, 124, 36),
+                danger: Color32::from_rgb(196, 74, 74),
+                danger_bg: Color32::from_rgb(253, 243, 243),
                 diff_add: Color32::from_rgb(38, 138, 92),
                 diff_del: Color32::from_rgb(192, 68, 68),
             },
@@ -79,14 +83,15 @@ impl ThemeMode {
     }
 }
 
-/// Applies the refined thin-bezel Dark or Light theme to the egui context.
+/// Applies precision PC desktop styling with compact 26px-scale mouse controls.
 pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) -> Palette {
     let p = mode.palette();
     let mut style: Style = (*ctx.style()).clone();
 
-    style.spacing.window_margin = egui::Margin::same(4.0);
+    style.spacing.window_margin = egui::Margin::same(0.0);
     style.spacing.item_spacing = egui::vec2(6.0, 6.0);
-    style.spacing.button_padding = egui::vec2(8.0, 4.5);
+    style.spacing.button_padding = egui::vec2(7.0, 3.5);
+    style.spacing.interact_size.y = 24.0;
     style.spacing.indent = 14.0;
 
     let mut visuals = match mode {
@@ -102,22 +107,22 @@ pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) -> Palette {
 
     visuals.widgets.noninteractive.bg_fill = p.surface;
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
-    visuals.widgets.noninteractive.rounding = Rounding::same(10.0);
+    visuals.widgets.noninteractive.rounding = Rounding::same(8.0);
 
     visuals.widgets.inactive.bg_fill = Color32::TRANSPARENT;
-    visuals.widgets.inactive.weak_bg_fill = p.surface_elevated;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
-    visuals.widgets.inactive.rounding = Rounding::same(8.0);
+    visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, Color32::TRANSPARENT);
+    visuals.widgets.inactive.rounding = Rounding::same(6.0);
 
     visuals.widgets.hovered.bg_fill = p.surface_hover;
     visuals.widgets.hovered.weak_bg_fill = p.surface_hover;
     visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.border);
-    visuals.widgets.hovered.rounding = Rounding::same(8.0);
+    visuals.widgets.hovered.rounding = Rounding::same(6.0);
 
     visuals.widgets.active.bg_fill = p.accent_soft;
     visuals.widgets.active.weak_bg_fill = p.accent_soft;
     visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.accent);
-    visuals.widgets.active.rounding = Rounding::same(8.0);
+    visuals.widgets.active.rounding = Rounding::same(6.0);
 
     visuals.selection.bg_fill = p.accent_soft;
     visuals.selection.stroke = Stroke::new(1.0_f32, p.accent);

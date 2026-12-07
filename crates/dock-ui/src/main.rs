@@ -9,7 +9,6 @@ mod markdown;
 mod theme;
 
 use app::GeminiDockApp;
-use dock_platform::{NativeWindowOps, SidebarWindowOps, DEFAULT_SIDEBAR_WIDTH};
 use std::sync::Arc;
 
 fn main() -> eframe::Result<()> {
@@ -28,15 +27,11 @@ fn main() -> eframe::Result<()> {
             .expect("failed to build tokio runtime"),
     );
 
-    let window_ops = NativeWindowOps::new();
-    let rect = window_ops.compute_sidebar_rect(DEFAULT_SIDEBAR_WIDTH, true);
-
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("gemini-dock")
-            .with_inner_size([rect.width, rect.height])
-            .with_position([rect.x, rect.y])
-            .with_always_on_top()
+            .with_inner_size([1040.0, 740.0])
+            .with_min_inner_size([420.0, 520.0])
             .with_drag_and_drop(true),
         ..Default::default()
     };
