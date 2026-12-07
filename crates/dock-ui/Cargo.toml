@@ -10,12 +10,14 @@ name = "gemini-dock"
 path = "src/main.rs"
 
 [dependencies]
+catppuccin-egui.workspace = true
 chrono.workspace = true
 dock-backend = { path = "../dock-backend" }
 dock-core = { path = "../dock-core" }
 dock-platform = { path = "../dock-platform" }
 eframe.workspace = true
 egui.workspace = true
+egui-phosphor.workspace = true
 global-hotkey.workspace = true
 image.workspace = true
 serde.workspace = true

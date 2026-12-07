@@ -1,4 +1,4 @@
-use egui::{Color32, Rounding, Stroke, Style, Visuals};
+use egui::{Color32, Rounding, Stroke};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeMode {
@@ -6,7 +6,6 @@ pub enum ThemeMode {
     Light,
 }
 
-/// Strictly enforced opaque design tokens guaranteeing 100% button/combobox text contrast.
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
     pub canvas: Color32,
@@ -37,7 +36,7 @@ impl ThemeMode {
                 canvas: Color32::from_rgb(11, 14, 20),
                 surface: Color32::from_rgb(19, 23, 32),
                 surface_elevated: Color32::from_rgb(30, 36, 48),
-                surface_hover: Color32::from_rgb(38, 46, 61),
+                surface_hover: Color32::from_rgb(39, 47, 63),
                 border: Color32::from_rgb(38, 45, 61),
                 border_subtle: Color32::from_rgb(31, 38, 51),
                 text_primary: Color32::from_rgb(240, 244, 248),
@@ -47,29 +46,29 @@ impl ThemeMode {
                 accent_soft: Color32::from_rgb(24, 38, 66),
                 user_bubble: Color32::from_rgb(30, 36, 48),
                 code_bg: Color32::from_rgb(15, 19, 27),
-                success: Color32::from_rgb(82, 196, 142),
-                warning: Color32::from_rgb(228, 176, 94),
+                success: Color32::from_rgb(64, 196, 128),
+                warning: Color32::from_rgb(230, 178, 92),
                 danger: Color32::from_rgb(232, 108, 108),
                 danger_bg: Color32::from_rgb(38, 22, 26),
                 diff_add: Color32::from_rgb(102, 204, 150),
                 diff_del: Color32::from_rgb(232, 114, 114),
             },
             ThemeMode::Light => Palette {
-                canvas: Color32::from_rgb(250, 250, 250),
+                canvas: Color32::from_rgb(248, 249, 251),
                 surface: Color32::from_rgb(255, 255, 255),
-                surface_elevated: Color32::from_rgb(241, 244, 249),
-                surface_hover: Color32::from_rgb(230, 235, 243),
-                border: Color32::from_rgb(222, 227, 236),
-                border_subtle: Color32::from_rgb(235, 238, 244),
-                text_primary: Color32::from_rgb(20, 24, 31),
-                text_secondary: Color32::from_rgb(86, 95, 112),
-                text_muted: Color32::from_rgb(130, 139, 156),
+                surface_elevated: Color32::from_rgb(239, 242, 248),
+                surface_hover: Color32::from_rgb(228, 233, 242),
+                border: Color32::from_rgb(218, 224, 234),
+                border_subtle: Color32::from_rgb(232, 236, 242),
+                text_primary: Color32::from_rgb(22, 26, 35),
+                text_secondary: Color32::from_rgb(88, 97, 114),
+                text_muted: Color32::from_rgb(132, 141, 158),
                 accent: Color32::from_rgb(59, 130, 246),
-                accent_soft: Color32::from_rgb(232, 241, 254),
-                user_bubble: Color32::from_rgb(239, 242, 248),
-                code_bg: Color32::from_rgb(244, 246, 250),
-                success: Color32::from_rgb(38, 148, 98),
-                warning: Color32::from_rgb(184, 122, 32),
+                accent_soft: Color32::from_rgb(230, 239, 254),
+                user_bubble: Color32::from_rgb(236, 240, 248),
+                code_bg: Color32::from_rgb(243, 245, 249),
+                success: Color32::from_rgb(36, 154, 98),
+                warning: Color32::from_rgb(186, 124, 30),
                 danger: Color32::from_rgb(200, 68, 68),
                 danger_bg: Color32::from_rgb(253, 242, 242),
                 diff_add: Color32::from_rgb(34, 138, 88),
@@ -79,78 +78,69 @@ impl ThemeMode {
     }
 }
 
-/// Applies strict opaque theme styling where EVERY button, ComboBox, popup, and card
-/// uses `#1E2430` + `#F0F4F8` in Dark Mode (never white-on-white or light gray).
+/// Applies `catppuccin-egui` (MOCHA / LATTE) and locks opaque `#0B0E14` / `#131720` / `#1E2430`
+/// high-contrast widget fills so buttons and comboboxes NEVER suffer white-on-white contrast bugs.
 pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) -> Palette {
-    ctx.options_mut(|o| {
-        o.theme_preference = match mode {
-            ThemeMode::Dark => egui::ThemePreference::Dark,
-            ThemeMode::Light => egui::ThemePreference::Light,
-        };
-    });
+    match mode {
+        ThemeMode::Dark => {
+            ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::Dark);
+            catppuccin_egui::set_theme(ctx, catppuccin_egui::MOCHA);
+        }
+        ThemeMode::Light => {
+            ctx.options_mut(|o| o.theme_preference = egui::ThemePreference::Light);
+            catppuccin_egui::set_theme(ctx, catppuccin_egui::LATTE);
+        }
+    }
 
     let p = mode.palette();
-    let mut style: Style = (*ctx.style()).clone();
+    ctx.style_mut(|style| {
+        style.spacing.window_margin = egui::Margin::same(0.0);
+        style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+        style.spacing.button_padding = egui::vec2(11.0, 5.5);
+        style.spacing.interact_size.y = 28.0;
 
-    style.spacing.window_margin = egui::Margin::same(0.0);
-    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-    style.spacing.button_padding = egui::vec2(12.0, 6.0);
-    style.spacing.interact_size.y = 28.0;
-    style.spacing.indent = 14.0;
+        let v = &mut style.visuals;
+        v.panel_fill = p.canvas;
+        v.window_fill = p.surface;
+        v.window_stroke = Stroke::new(1.0_f32, p.border_subtle);
+        v.window_rounding = Rounding::same(12.0);
+        v.extreme_bg_color = p.surface;
+        v.faint_bg_color = p.surface_elevated;
+        v.override_text_color = Some(p.text_primary);
 
-    let mut visuals = match mode {
-        ThemeMode::Dark => Visuals::dark(),
-        ThemeMode::Light => Visuals::light(),
-    };
+        v.widgets.noninteractive.bg_fill = p.surface;
+        v.widgets.noninteractive.weak_bg_fill = p.surface;
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
+        v.widgets.noninteractive.rounding = Rounding::same(10.0);
 
-    visuals.panel_fill = p.canvas;
-    visuals.window_fill = p.surface;
-    visuals.window_stroke = Stroke::new(1.0_f32, p.border_subtle);
-    visuals.window_rounding = Rounding::same(12.0);
-    visuals.extreme_bg_color = p.surface;
-    visuals.faint_bg_color = p.surface_elevated;
-    visuals.override_text_color = Some(p.text_primary);
+        v.widgets.inactive.bg_fill = p.surface_elevated;
+        v.widgets.inactive.weak_bg_fill = p.surface_elevated;
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.border);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
+        v.widgets.inactive.rounding = Rounding::same(10.0);
 
-    visuals.widgets.noninteractive.bg_fill = p.surface;
-    visuals.widgets.noninteractive.weak_bg_fill = p.surface;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-    visuals.widgets.noninteractive.rounding = Rounding::same(10.0);
+        v.widgets.hovered.bg_fill = p.surface_hover;
+        v.widgets.hovered.weak_bg_fill = p.surface_hover;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.border);
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
+        v.widgets.hovered.rounding = Rounding::same(10.0);
 
-    visuals.widgets.inactive.bg_fill = p.surface_elevated;
-    visuals.widgets.inactive.weak_bg_fill = p.surface_elevated;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.border);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-    visuals.widgets.inactive.rounding = Rounding::same(10.0);
+        v.widgets.active.bg_fill = p.accent_soft;
+        v.widgets.active.weak_bg_fill = p.accent_soft;
+        v.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.accent);
+        v.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
+        v.widgets.active.rounding = Rounding::same(10.0);
 
-    visuals.widgets.hovered.bg_fill = p.surface_hover;
-    visuals.widgets.hovered.weak_bg_fill = p.surface_hover;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.border);
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-    visuals.widgets.hovered.rounding = Rounding::same(10.0);
+        v.widgets.open.bg_fill = p.surface_hover;
+        v.widgets.open.weak_bg_fill = p.surface_hover;
+        v.widgets.open.bg_stroke = Stroke::new(1.0_f32, p.accent);
+        v.widgets.open.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
+        v.widgets.open.rounding = Rounding::same(10.0);
 
-    visuals.widgets.active.bg_fill = p.accent_soft;
-    visuals.widgets.active.weak_bg_fill = p.accent_soft;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.accent);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-    visuals.widgets.active.rounding = Rounding::same(10.0);
+        v.selection.bg_fill = p.accent_soft;
+        v.selection.stroke = Stroke::new(1.0_f32, p.accent);
+    });
 
-    visuals.widgets.open.bg_fill = p.surface_hover;
-    visuals.widgets.open.weak_bg_fill = p.surface_hover;
-    visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, p.accent);
-    visuals.widgets.open.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-    visuals.widgets.open.rounding = Rounding::same(10.0);
-
-    visuals.selection.bg_fill = p.accent_soft;
-    visuals.selection.stroke = Stroke::new(1.0_f32, p.accent);
-    visuals.popup_shadow = egui::epaint::Shadow {
-        offset: egui::vec2(0.0, 4.0),
-        blur: 14.0,
-        spread: 0.0,
-        color: Color32::from_black_alpha(90),
-    };
-
-    style.visuals = visuals;
-    ctx.set_style(style);
     p
 }

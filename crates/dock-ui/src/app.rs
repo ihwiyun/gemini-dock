@@ -1,5 +1,4 @@
-use crate::fonts::configure_korean_fonts;
-use crate::icons::{icon_button, paint_icon, Icon};
+use crate::fonts::configure_fonts;
 use crate::markdown::render_rich_markdown;
 use crate::theme::{apply_theme, Palette, ThemeMode};
 use dock_backend::{
@@ -12,6 +11,7 @@ use dock_core::{
 };
 use dock_platform::{GlobalHotkeyHandle, NativeWindowOps, SidebarWindowOps};
 use eframe::egui;
+use egui_phosphor::regular as ph;
 use global_hotkey::GlobalHotKeyEvent;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -32,26 +32,24 @@ const MODEL_OPTIONS: &[(&str, &str)] = &[
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RailTab {
+enum RailView {
     Chat,
     Swarm,
     Skills,
-    Plugins,
+    History,
+    Settings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum InspectorTab {
     Diff,
     Terminal,
-    Plugins,
 }
 
-#[derive(Debug, Clone)]
-struct PluginConnector {
-    name: String,
-    kind: String,
-    enabled: bool,
-    endpoint: String,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExecutionMode {
+    Solo,
+    Swarm4,
 }
 
 pub struct GeminiDockApp {
@@ -63,17 +61,17 @@ pub struct GeminiDockApp {
     workspace_root: PathBuf,
     backend_kind: BackendKind,
     selected_model_idx: usize,
+    exec_mode: ExecutionMode,
     gemini_cli_available: bool,
     local_config: OpenAiCompatConfig,
 
     theme_mode: ThemeMode,
     palette: Palette,
-    rail_tab: RailTab,
+    rail_view: RailView,
     inspector_tab: InspectorTab,
     show_inspector: bool,
     docked: bool,
     always_on_top: bool,
-    borderless: bool,
     visible: bool,
 
     swarm: SwarmManager,
@@ -82,7 +80,7 @@ pub struct GeminiDockApp {
     image_textures: HashMap<PathBuf, egui::TextureHandle>,
     skills: SkillLoader,
     selected_skill: Option<String>,
-    plugins: Vec<PluginConnector>,
+    change_history: Vec<String>,
 
     input_text: String,
     terminal_cmd: String,
@@ -93,7 +91,7 @@ pub struct GeminiDockApp {
 
 impl GeminiDockApp {
     pub fn new(cc: &eframe::CreationContext<'_>, rt: Arc<Runtime>) -> Self {
-        configure_korean_fonts(&cc.egui_ctx);
+        configure_fonts(&cc.egui_ctx);
         let theme_mode = ThemeMode::Dark;
         let palette = apply_theme(&cc.egui_ctx, theme_mode);
 
@@ -111,33 +109,6 @@ impl GeminiDockApp {
 
         let (event_tx, event_rx) = SwarmManager::event_channel();
 
-        let plugins = vec![
-            PluginConnector {
-                name: "VS Code".into(),
-                kind: "Editor Bridge".into(),
-                enabled: true,
-                endpoint: "code --reuse-window".into(),
-            },
-            PluginConnector {
-                name: "Local Shell Sandbox".into(),
-                kind: "OS Guard".into(),
-                enabled: true,
-                endpoint: "Win32 JobObject / Linux setpgid".into(),
-            },
-            PluginConnector {
-                name: "Local OpenAI / Rust_NoHalf".into(),
-                kind: "Model Server".into(),
-                enabled: false,
-                endpoint: "http://127.0.0.1:8080/v1".into(),
-            },
-            PluginConnector {
-                name: "Browser / MCP Bridge".into(),
-                kind: "MCP".into(),
-                enabled: false,
-                endpoint: "stdio://mcp-server".into(),
-            },
-        ];
-
         Self {
             rt,
             window_ops,
@@ -146,16 +117,16 @@ impl GeminiDockApp {
             workspace_root,
             backend_kind: BackendKind::GeminiCli,
             selected_model_idx: 0,
+            exec_mode: ExecutionMode::Solo,
             gemini_cli_available,
             local_config: OpenAiCompatConfig::default(),
             theme_mode,
             palette,
-            rail_tab: RailTab::Chat,
+            rail_view: RailView::Chat,
             inspector_tab: InspectorTab::Diff,
             show_inspector: false,
             docked: false,
             always_on_top: false,
-            borderless: false,
             visible: true,
             swarm: SwarmManager::new(DEFAULT_CONTEXT_LIMIT),
             tools,
@@ -163,7 +134,7 @@ impl GeminiDockApp {
             image_textures: HashMap::new(),
             skills,
             selected_skill: None,
-            plugins,
+            change_history: Vec::new(),
             input_text: String::new(),
             terminal_cmd: String::new(),
             status_toast: None,
@@ -269,6 +240,13 @@ impl GeminiDockApp {
             return;
         }
 
+        if self.exec_mode == ExecutionMode::Swarm4
+            && self.swarm.active_worker().status == WorkerStatus::Running
+            && self.swarm.can_add_worker()
+        {
+            self.swarm.add_worker();
+        }
+
         let mut final_prompt = String::new();
         if !self.attachments.is_empty() {
             final_prompt.push_str(&self.attachments.build_prompt_context());
@@ -366,8 +344,10 @@ impl GeminiDockApp {
                 self.inspector_tab = InspectorTab::Terminal;
             }
             Ok(ToolOutput::Patch(patch)) => {
+                let p_str = patch.path.display().to_string();
+                self.change_history.push(p_str.clone());
                 worker.last_diff = Some(dock_core::swarm::DiffPreview {
-                    path: patch.path.display().to_string(),
+                    path: p_str,
                     unified_diff: patch.unified_diff,
                 });
                 self.show_inspector = true;
@@ -382,62 +362,86 @@ impl GeminiDockApp {
         }
     }
 
-    fn dark_pill_button(&self, ui: &mut egui::Ui, label: &str, active: bool) -> egui::Response {
+    fn pill_button(&self, ui: &mut egui::Ui, label: &str, active: bool) -> egui::Response {
         let p = self.palette;
-        let fill = if active {
-            p.accent_soft
-        } else {
-            p.surface_elevated
-        };
-        let stroke_col = if active { p.accent } else { p.border };
-        let text_col = if active {
-            p.text_primary
-        } else {
-            p.text_secondary
-        };
         ui.add(
-            egui::Button::new(egui::RichText::new(label).size(11.5).color(text_col))
-                .fill(fill)
-                .stroke(egui::Stroke::new(1.0_f32, stroke_col))
-                .rounding(egui::Rounding::same(10.0)),
+            egui::Button::new(
+                egui::RichText::new(label)
+                    .size(12.0)
+                    .color(if active {
+                        p.text_primary
+                    } else {
+                        p.text_secondary
+                    }),
+            )
+            .fill(if active {
+                p.accent_soft
+            } else {
+                p.surface_elevated
+            })
+            .stroke(egui::Stroke::new(
+                1.0_f32,
+                if active { p.accent } else { p.border },
+            ))
+            .rounding(egui::Rounding::same(10.0)),
         )
     }
 
     fn render_top_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let p = self.palette;
         ui.horizontal(|ui| {
-            let (icon_rect, _) =
-                ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
-            paint_icon(ui.painter(), icon_rect.shrink(1.0), Icon::Skills, p.accent);
-            ui.add_space(2.0);
+            let dot_color = if self.gemini_cli_available {
+                p.success
+            } else {
+                p.warning
+            };
+            let (dot_rect, dot_resp) =
+                ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::click());
+            ui.painter().circle_filled(dot_rect.center(), 4.5, dot_color);
+            if dot_resp
+                .on_hover_text(if self.gemini_cli_available {
+                    "Gemini CLI 연결됨"
+                } else {
+                    "Gemini CLI 미설치 — 클릭하여 설정에서 설치 안내 보기"
+                })
+                .clicked()
+            {
+                self.rail_view = RailView::Settings;
+            }
+
             ui.label(
                 egui::RichText::new("gemini-dock")
                     .size(13.0)
                     .strong()
                     .color(p.text_primary),
             );
+
+            ui.add_space(12.0);
+
+            let ratio = self.swarm.active_worker().context_mgr.usage_ratio();
+            let pct = ratio * 100.0;
+            let bar_color = if pct >= 80.0 { p.warning } else { p.accent };
             ui.label(
-                egui::RichText::new(format!("  /  {}", self.swarm.active_worker().title))
-                    .size(12.0)
+                egui::RichText::new(format!("CTX {pct:.0}%"))
+                    .size(11.0)
                     .color(p.text_secondary),
             );
+            let bar = egui::ProgressBar::new(ratio)
+                .desired_width(88.0)
+                .desired_height(6.0)
+                .fill(bar_color);
+            ui.add(bar)
+                .on_hover_text("컨텍스트 80% 도달 시 자동 압축 (TODO/plan 보존)");
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let theme_icon = match self.theme_mode {
-                    ThemeMode::Dark => Icon::Sun,
-                    ThemeMode::Light => Icon::Moon,
+                    ThemeMode::Dark => ph::SUN,
+                    ThemeMode::Light => ph::MOON,
                 };
-                if icon_button(
-                    ui,
-                    theme_icon,
-                    28.0,
-                    p.text_primary,
-                    p.surface_elevated,
-                    p.surface_hover,
-                    10.0,
-                )
-                .on_hover_text("다크 / 라이트 모드 전환")
-                .clicked()
+                if self
+                    .pill_button(ui, theme_icon, false)
+                    .on_hover_text("다크 / 라이트 테마 전환")
+                    .clicked()
                 {
                     self.theme_mode = match self.theme_mode {
                         ThemeMode::Dark => ThemeMode::Light,
@@ -446,48 +450,24 @@ impl GeminiDockApp {
                     self.palette = apply_theme(ctx, self.theme_mode);
                 }
 
-                if icon_button(
-                    ui,
-                    Icon::Panel,
-                    28.0,
-                    if self.show_inspector {
-                        p.accent
-                    } else {
-                        p.text_secondary
-                    },
-                    if self.show_inspector {
-                        p.accent_soft
-                    } else {
-                        p.surface_elevated
-                    },
-                    p.surface_hover,
-                    10.0,
-                )
-                .on_hover_text("우측 작업 패널 (Diff · 터미널 · 플러그인)")
-                .clicked()
+                let panel_label = format!("{} 패널", ph::SIDEBAR_SIMPLE);
+                if self
+                    .pill_button(ui, &panel_label, self.show_inspector)
+                    .on_hover_text("우측 Diff · 터미널 패널 열기/닫기")
+                    .clicked()
                 {
                     self.show_inspector = !self.show_inspector;
                 }
 
-                if icon_button(
-                    ui,
-                    Icon::Dock,
-                    28.0,
-                    if self.docked {
-                        p.accent
-                    } else {
-                        p.text_secondary
-                    },
-                    if self.docked {
-                        p.accent_soft
-                    } else {
-                        p.surface_elevated
-                    },
-                    p.surface_hover,
-                    10.0,
-                )
-                .on_hover_text("우측 도킹 사이드바 / 확장 창 전환")
-                .clicked()
+                let dock_icon = if self.docked {
+                    format!("{} 확장", ph::ARROWS_OUT_SIMPLE)
+                } else {
+                    format!("{} 도킹", ph::LAYOUT)
+                };
+                if self
+                    .pill_button(ui, &dock_icon, self.docked)
+                    .on_hover_text("우측 도킹 사이드바 / PC 확장 창 전환")
+                    .clicked()
                 {
                     self.docked = !self.docked;
                     if self.docked {
@@ -496,42 +476,13 @@ impl GeminiDockApp {
                     self.apply_viewport_layout(ctx);
                 }
 
-                if icon_button(
-                    ui,
-                    Icon::Pin,
-                    28.0,
-                    if self.always_on_top {
-                        p.accent
-                    } else {
-                        p.text_secondary
-                    },
-                    if self.always_on_top {
-                        p.accent_soft
-                    } else {
-                        p.surface_elevated
-                    },
-                    p.surface_hover,
-                    10.0,
-                )
-                .on_hover_text("항상 위 고정")
-                .clicked()
+                if self
+                    .pill_button(ui, ph::PUSH_PIN, self.always_on_top)
+                    .on_hover_text("항상 위 고정")
+                    .clicked()
                 {
                     self.always_on_top = !self.always_on_top;
                     self.apply_viewport_layout(ctx);
-                }
-
-                let bezel_label = if self.borderless {
-                    "테두리 ON"
-                } else {
-                    "초슬림"
-                };
-                if self
-                    .dark_pill_button(ui, bezel_label, self.borderless)
-                    .on_hover_text("창 테두리 숨김/표시")
-                    .clicked()
-                {
-                    self.borderless = !self.borderless;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Decorations(!self.borderless));
                 }
             });
         });
@@ -539,94 +490,320 @@ impl GeminiDockApp {
 
     fn render_left_rail(&mut self, ui: &mut egui::Ui) {
         let p = self.palette;
+        let running_count = self
+            .swarm
+            .workers
+            .iter()
+            .filter(|w| w.status == WorkerStatus::Running)
+            .count();
+
         ui.vertical_centered(|ui| {
             ui.add_space(10.0);
-            let items = [
-                (RailTab::Chat, Icon::Chat, "채팅"),
-                (RailTab::Swarm, Icon::Swarm, "병렬 스웜 (최대 4)"),
-                (RailTab::Skills, Icon::Skills, "스킬 (/SKILL.md)"),
-                (RailTab::Plugins, Icon::Plugins, "플러그인 · 앱 연동"),
+
+            let new_btn = egui::Button::new(
+                egui::RichText::new(ph::PLUS_CIRCLE)
+                    .size(18.0)
+                    .color(p.text_primary),
+            )
+            .fill(p.surface_elevated)
+            .min_size(egui::vec2(36.0, 36.0))
+            .rounding(egui::Rounding::same(10.0));
+            if ui.add(new_btn).on_hover_text("새 채팅").clicked() {
+                self.rail_view = RailView::Chat;
+                let w = self.swarm.active_worker_mut();
+                w.messages.clear();
+                w.compaction_banner = None;
+            }
+            ui.add_space(6.0);
+
+            let nav_items = [
+                (
+                    RailView::Swarm,
+                    ph::USERS_THREE,
+                    format!("4워커 스웜 (실행 중: {running_count}/4)"),
+                ),
+                (
+                    RailView::Skills,
+                    ph::BOOK_OPEN_TEXT,
+                    "SKILL.md 로더".to_string(),
+                ),
+                (
+                    RailView::History,
+                    ph::CLOCK_COUNTER_CLOCKWISE,
+                    "파일 변경 이력 · 1클릭 되돌리기".to_string(),
+                ),
             ];
-            for (tab, icon, tip) in items {
-                let active = self.rail_tab == tab;
-                if icon_button(
-                    ui,
-                    icon,
-                    34.0,
-                    if active { p.accent } else { p.text_secondary },
-                    if active { p.accent_soft } else { p.surface },
-                    p.surface_elevated,
-                    10.0,
+
+            for (view, icon, tip) in nav_items {
+                let active = self.rail_view == view;
+                let btn = egui::Button::new(
+                    egui::RichText::new(icon)
+                        .size(18.0)
+                        .color(if active { p.accent } else { p.text_secondary }),
                 )
-                .on_hover_text(tip)
-                .clicked()
-                {
-                    self.rail_tab = tab;
-                    if tab == RailTab::Plugins {
-                        self.show_inspector = true;
-                        self.inspector_tab = InspectorTab::Plugins;
-                    }
+                .fill(if active { p.accent_soft } else { p.surface })
+                .stroke(egui::Stroke::new(
+                    1.0_f32,
+                    if active {
+                        p.accent
+                    } else {
+                        egui::Color32::TRANSPARENT
+                    },
+                ))
+                .min_size(egui::vec2(36.0, 36.0))
+                .rounding(egui::Rounding::same(10.0));
+
+                if ui.add(btn).on_hover_text(tip).clicked() {
+                    self.rail_view = if active { RailView::Chat } else { view };
                 }
                 ui.add_space(6.0);
             }
+
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                ui.add_space(8.0);
+                let active = self.rail_view == RailView::Settings;
+                let gear = egui::Button::new(
+                    egui::RichText::new(ph::GEAR)
+                        .size(18.0)
+                        .color(if active { p.accent } else { p.text_secondary }),
+                )
+                .fill(if active { p.accent_soft } else { p.surface })
+                .min_size(egui::vec2(36.0, 36.0))
+                .rounding(egui::Rounding::same(10.0));
+                if ui
+                    .add(gear)
+                    .on_hover_text("설정 (Gemini CLI · 로컬 API)")
+                    .clicked()
+                {
+                    self.rail_view = if active {
+                        RailView::Chat
+                    } else {
+                        RailView::Settings
+                    };
+                }
+            });
         });
     }
 
-    fn render_rail_drawer(&mut self, ui: &mut egui::Ui) {
+    fn render_rail_panel(&mut self, ui: &mut egui::Ui) {
         let p = self.palette;
-        match self.rail_tab {
-            RailTab::Chat | RailTab::Plugins => {}
-            RailTab::Swarm => {
-                ui.horizontal_wrapped(|ui| {
-                    for idx in 0..self.swarm.workers.len() {
-                        let title = self.swarm.workers[idx].title.clone();
-                        let selected = self.swarm.active_index == idx;
-                        if self.dark_pill_button(ui, &title, selected).clicked() {
-                            self.swarm.active_index = idx;
-                        }
-                    }
-                    if self.swarm.can_add_worker()
-                        && self.dark_pill_button(ui, "+ 새 워커", false).clicked()
-                    {
-                        self.swarm.add_worker();
-                    }
-                });
+        match self.rail_view {
+            RailView::Chat => {}
+            RailView::Swarm => {
+                egui::Frame::none()
+                    .fill(p.surface)
+                    .stroke(egui::Stroke::new(1.0_f32, p.border_subtle))
+                    .rounding(egui::Rounding::same(12.0))
+                    .inner_margin(egui::Margin::same(12.0))
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                egui::RichText::new("4워커 스웜 상태")
+                                    .size(12.5)
+                                    .strong()
+                                    .color(p.text_primary),
+                            );
+                            for idx in 0..self.swarm.workers.len() {
+                                let w = &self.swarm.workers[idx];
+                                let status_str = match w.status {
+                                    WorkerStatus::Running => "실행 중",
+                                    WorkerStatus::WaitingApproval => "승인 대기",
+                                    WorkerStatus::Done => "완료",
+                                    WorkerStatus::Error => "오류",
+                                    _ => "대기",
+                                };
+                                let label = format!("{} ({status_str})", w.title);
+                                if self
+                                    .pill_button(ui, &label, self.swarm.active_index == idx)
+                                    .clicked()
+                                {
+                                    self.swarm.active_index = idx;
+                                }
+                            }
+                            if self.swarm.can_add_worker()
+                                && self.pill_button(ui, "+ 워커 추가", false).clicked()
+                            {
+                                self.swarm.add_worker();
+                            }
+                        });
+                    });
                 ui.add_space(10.0);
             }
-            RailTab::Skills => {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(
-                        egui::RichText::new("스킬")
-                            .size(12.0)
-                            .color(p.text_secondary),
-                    );
-                    if self.skills.skills().is_empty() {
-                        ui.label(
-                            egui::RichText::new(
-                                "~/.gemini/skills 또는 .agent/skills 에 SKILL.md 추가",
-                            )
-                            .size(11.5)
-                            .color(p.text_muted),
-                        );
-                    } else {
-                        let names: Vec<(String, String)> = self
-                            .skills
-                            .skills()
-                            .iter()
-                            .map(|s| (s.name.clone(), s.description.clone()))
-                            .collect();
-                        for (name, desc) in names {
-                            let active = self.selected_skill.as_deref() == Some(name.as_str());
-                            if self
-                                .dark_pill_button(ui, &format!("/{name}"), active)
-                                .on_hover_text(desc)
-                                .clicked()
-                            {
-                                self.selected_skill = if active { None } else { Some(name) };
+            RailView::Skills => {
+                egui::Frame::none()
+                    .fill(p.surface)
+                    .stroke(egui::Stroke::new(1.0_f32, p.border_subtle))
+                    .rounding(egui::Rounding::same(12.0))
+                    .inner_margin(egui::Margin::same(12.0))
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                egui::RichText::new("SKILL.md 로더")
+                                    .size(12.5)
+                                    .strong()
+                                    .color(p.text_primary),
+                            );
+                            if self.skills.skills().is_empty() {
+                                ui.label(
+                                    egui::RichText::new(
+                                        "~/.gemini/skills 또는 .agent/skills 에 SKILL.md 를 두면 자동 로드됩니다.",
+                                    )
+                                    .size(12.0)
+                                    .color(p.text_secondary),
+                                );
+                            } else {
+                                let items: Vec<(String, String)> = self
+                                    .skills
+                                    .skills()
+                                    .iter()
+                                    .map(|s| (s.name.clone(), s.description.clone()))
+                                    .collect();
+                                for (name, desc) in items {
+                                    let active =
+                                        self.selected_skill.as_deref() == Some(name.as_str());
+                                    if self
+                                        .pill_button(ui, &format!("/{name}"), active)
+                                        .on_hover_text(desc)
+                                        .clicked()
+                                    {
+                                        self.selected_skill =
+                                            if active { None } else { Some(name) };
+                                    }
+                                }
+                            }
+                        });
+                    });
+                ui.add_space(10.0);
+            }
+            RailView::History => {
+                let mut do_undo = false;
+                egui::Frame::none()
+                    .fill(p.surface)
+                    .stroke(egui::Stroke::new(1.0_f32, p.border_subtle))
+                    .rounding(egui::Rounding::same(12.0))
+                    .inner_margin(egui::Margin::same(12.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new("파일 변경 이력")
+                                    .size(12.5)
+                                    .strong()
+                                    .color(p.text_primary),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if self
+                                        .pill_button(
+                                            ui,
+                                            &format!(
+                                                "{} 마지막 변경 되돌리기",
+                                                ph::ARROW_COUNTER_CLOCKWISE
+                                            ),
+                                            false,
+                                        )
+                                        .clicked()
+                                    {
+                                        do_undo = true;
+                                    }
+                                },
+                            );
+                        });
+                        if self.change_history.is_empty() {
+                            ui.label(
+                                egui::RichText::new("아직 수정된 파일이 없습니다.")
+                                    .size(12.0)
+                                    .color(p.text_secondary),
+                            );
+                        } else {
+                            for item in self.change_history.iter().rev().take(6) {
+                                ui.label(
+                                    egui::RichText::new(format!("• {item}"))
+                                        .monospace()
+                                        .size(11.5)
+                                        .color(p.text_secondary),
+                                );
                             }
                         }
+                    });
+                if do_undo {
+                    if let Some(ref tools) = self.tools {
+                        match tools.undo_last_checkpoint() {
+                            Ok(msg) => self.status_toast = Some(msg),
+                            Err(e) => self.status_toast = Some(format!("되돌리기 실패: {e}")),
+                        }
                     }
-                });
+                }
+                ui.add_space(10.0);
+            }
+            RailView::Settings => {
+                egui::Frame::none()
+                    .fill(p.surface)
+                    .stroke(egui::Stroke::new(1.0_f32, p.border_subtle))
+                    .rounding(egui::Rounding::same(12.0))
+                    .inner_margin(egui::Margin::same(14.0))
+                    .show(ui, |ui| {
+                        ui.label(
+                            egui::RichText::new("설정 · 백엔드 연결")
+                                .size(13.0)
+                                .strong()
+                                .color(p.text_primary),
+                        );
+                        ui.add_space(8.0);
+                        ui.horizontal_wrapped(|ui| {
+                            let status = if self.gemini_cli_available {
+                                "Gemini CLI 연결됨"
+                            } else {
+                                "Gemini CLI 미설치:"
+                            };
+                            ui.label(egui::RichText::new(status).size(12.0).color(
+                                if self.gemini_cli_available {
+                                    p.success
+                                } else {
+                                    p.warning
+                                },
+                            ));
+                            if !self.gemini_cli_available {
+                                ui.label(
+                                    egui::RichText::new(GEMINI_CLI_INSTALL_CMD)
+                                        .monospace()
+                                        .size(11.5)
+                                        .color(p.text_secondary),
+                                );
+                                if self.pill_button(ui, "명령 복사", false).clicked() {
+                                    ui.output_mut(|o| {
+                                        o.copied_text = GEMINI_CLI_INSTALL_CMD.to_string();
+                                    });
+                                    self.status_toast = Some("설치 명령을 복사했습니다.".into());
+                                }
+                                if self.pill_button(ui, "재확인", false).clicked() {
+                                    self.gemini_cli_available =
+                                        GeminiCliBackend::default().resolve_binary().is_ok();
+                                }
+                            }
+                        });
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new("로컬 OpenAI URL")
+                                    .size(12.0)
+                                    .color(p.text_secondary),
+                            );
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.local_config.base_url)
+                                    .desired_width(240.0),
+                            );
+                            ui.label(
+                                egui::RichText::new("모델")
+                                    .size(12.0)
+                                    .color(p.text_secondary),
+                            );
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.local_config.model)
+                                    .desired_width(140.0),
+                            );
+                        });
+                    });
                 ui.add_space(10.0);
             }
         }
@@ -636,7 +813,7 @@ impl GeminiDockApp {
         let p = self.palette;
         let mut quick_prompt: Option<String> = None;
 
-        ui.add_space(72.0);
+        ui.add_space(76.0);
         ui.vertical_centered(|ui| {
             ui.label(
                 egui::RichText::new("무엇을 도와드릴까요?")
@@ -647,7 +824,7 @@ impl GeminiDockApp {
             ui.add_space(8.0);
             ui.label(
                 egui::RichText::new(
-                    "파일·이미지를 끌어다 놓거나 아래 빠른 시작으로 바로 시작하세요",
+                    "파일·이미지를 끌어다 놓거나 아래 빠른 시작 카드를 눌러 시작하세요",
                 )
                 .size(13.0)
                 .color(p.text_secondary),
@@ -656,26 +833,26 @@ impl GeminiDockApp {
 
             let cards = [
                 (
-                    Icon::Code,
+                    ph::CODE,
                     "코드 리뷰",
                     "변경된 파일의 버그·성능·보안 점검",
                     "현재 워크스페이스의 핵심 소스 코드를 리뷰하고 개선점을 정리해 줘.",
                 ),
                 (
-                    Icon::Bug,
+                    ph::BUG,
                     "버그 수정",
                     "오류 원인 추적 및 최소 패치 제안",
                     "에러 로그나 테스트 실패 원인을 분석하고 안전한 수정 패치를 제안해 줘.",
                 ),
                 (
-                    Icon::Folder,
+                    ph::FOLDER_OPEN,
                     "폴더 분석",
                     "프로젝트 구조·아키텍처 한눈에 파악",
                     "현재 프로젝트 폴더 구조와 핵심 모듈 역할을 간결하게 요약해 줘.",
                 ),
             ];
 
-            let card_w = ((ui.available_width() - 48.0) / 3.0).clamp(160.0, 230.0);
+            let card_w = ((ui.available_width() - 48.0) / 3.0).clamp(170.0, 240.0);
             ui.horizontal(|ui| {
                 let total_w = card_w * 3.0 + 24.0;
                 let side_pad = ((ui.available_width() - total_w) * 0.5).max(0.0);
@@ -686,27 +863,23 @@ impl GeminiDockApp {
                         .fill(p.surface)
                         .stroke(egui::Stroke::new(1.0_f32, p.border_subtle))
                         .rounding(egui::Rounding::same(12.0))
-                        .inner_margin(egui::Margin::same(14.0))
+                        .inner_margin(egui::Margin::same(16.0))
                         .show(ui, |ui| {
-                            ui.set_width(card_w - 28.0);
-                            ui.set_min_height(88.0);
+                            ui.set_width(card_w - 32.0);
+                            ui.set_min_height(92.0);
                             ui.vertical(|ui| {
-                                let (ir, _) = ui.allocate_exact_size(
-                                    egui::vec2(18.0, 18.0),
-                                    egui::Sense::hover(),
-                                );
-                                paint_icon(ui.painter(), ir, icon, p.accent);
+                                ui.label(egui::RichText::new(icon).size(20.0).color(p.accent));
                                 ui.add_space(8.0);
                                 ui.label(
                                     egui::RichText::new(title)
-                                        .size(13.5)
+                                        .size(14.0)
                                         .strong()
                                         .color(p.text_primary),
                                 );
                                 ui.add_space(4.0);
                                 ui.label(
                                     egui::RichText::new(desc)
-                                        .size(11.5)
+                                        .size(12.0)
                                         .color(p.text_secondary),
                                 );
                             });
@@ -744,44 +917,7 @@ impl GeminiDockApp {
         let mut reject_approval = false;
         let mut trigger_stop = false;
 
-        if self.backend_kind == BackendKind::GeminiCli && !self.gemini_cli_available {
-            egui::Frame::none()
-                .fill(p.surface)
-                .stroke(egui::Stroke::new(1.0_f32, p.border_subtle))
-                .rounding(egui::Rounding::same(10.0))
-                .inner_margin(egui::Margin::symmetric(12.0, 7.0))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            egui::RichText::new("Gemini CLI 미설치")
-                                .size(11.5)
-                                .color(p.warning),
-                        );
-                        ui.label(
-                            egui::RichText::new(GEMINI_CLI_INSTALL_CMD)
-                                .monospace()
-                                .size(11.0)
-                                .color(p.text_secondary),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if self.dark_pill_button(ui, "재확인", false).clicked() {
-                                self.gemini_cli_available =
-                                    GeminiCliBackend::default().resolve_binary().is_ok();
-                            }
-                            if self.dark_pill_button(ui, "명령 복사", false).clicked() {
-                                ui.output_mut(|o| {
-                                    o.copied_text = GEMINI_CLI_INSTALL_CMD.to_string();
-                                });
-                                self.status_toast = Some("설치 명령을 복사했습니다.".into());
-                            }
-                        });
-                    });
-                });
-            ui.add_space(8.0);
-        }
-
-        let is_empty = self.swarm.active_worker().messages.is_empty();
-        if is_empty {
+        if self.swarm.active_worker().messages.is_empty() {
             self.render_welcome_cards(ui, ctx);
             return;
         }
@@ -831,19 +967,12 @@ impl GeminiDockApp {
                                 .rounding(egui::Rounding::same(12.0))
                                 .inner_margin(egui::Margin::same(14.0))
                                 .show(ui, |ui| {
-                                    ui.horizontal(|ui| {
-                                        let (ir, _) = ui.allocate_exact_size(
-                                            egui::vec2(14.0, 14.0),
-                                            egui::Sense::hover(),
-                                        );
-                                        paint_icon(ui.painter(), ir, Icon::Skills, p.accent);
-                                        ui.label(
-                                            egui::RichText::new("Gemini")
-                                                .size(12.0)
-                                                .strong()
-                                                .color(p.text_primary),
-                                        );
-                                    });
+                                    ui.label(
+                                        egui::RichText::new(format!("{} Gemini", ph::SPARKLE))
+                                            .size(12.0)
+                                            .strong()
+                                            .color(p.accent),
+                                    );
                                     ui.add_space(6.0);
                                     render_rich_markdown(ui, &msg.content, &p);
                                 });
@@ -927,7 +1056,9 @@ impl GeminiDockApp {
                     if ui
                         .add(
                             egui::Button::new(
-                                egui::RichText::new("중단 (Stop)").size(12.0).color(p.danger),
+                                egui::RichText::new(format!("{} 중단", ph::STOP_CIRCLE))
+                                    .size(12.0)
+                                    .color(p.danger),
                             )
                             .fill(p.danger_bg)
                             .stroke(egui::Stroke::new(1.0_f32, p.danger))
@@ -963,10 +1094,9 @@ impl GeminiDockApp {
             for (tab, label) in [
                 (InspectorTab::Diff, "Diff"),
                 (InspectorTab::Terminal, "터미널"),
-                (InspectorTab::Plugins, "플러그인"),
             ] {
                 if self
-                    .dark_pill_button(ui, label, self.inspector_tab == tab)
+                    .pill_button(ui, label, self.inspector_tab == tab)
                     .clicked()
                 {
                     self.inspector_tab = tab;
@@ -986,7 +1116,7 @@ impl GeminiDockApp {
                                 .color(p.text_primary),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if self.dark_pill_button(ui, "되돌리기", false).clicked() {
+                            if self.pill_button(ui, "되돌리기", false).clicked() {
                                 trigger_undo = true;
                             }
                         });
@@ -1011,7 +1141,7 @@ impl GeminiDockApp {
                     });
                 } else {
                     ui.label(
-                        egui::RichText::new("파일 수정 시 Unified Diff와 되돌리기가 표시됩니다.")
+                        egui::RichText::new("파일 수정 시 Unified Diff와 1클릭 되돌리기가 표시됩니다.")
                             .size(12.0)
                             .color(p.text_secondary),
                     );
@@ -1025,7 +1155,7 @@ impl GeminiDockApp {
                             .hint_text("샌드박스 명령 실행..."),
                     );
                     let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                    if self.dark_pill_button(ui, "실행", false).clicked() || enter {
+                    if self.pill_button(ui, "실행", false).clicked() || enter {
                         let c = self.terminal_cmd.trim().to_string();
                         if !c.is_empty() {
                             run_term_cmd = Some(c);
@@ -1056,54 +1186,6 @@ impl GeminiDockApp {
                             }
                         }
                     });
-            }
-            InspectorTab::Plugins => {
-                for plugin in &mut self.plugins {
-                    egui::Frame::none()
-                        .fill(p.canvas)
-                        .stroke(egui::Stroke::new(1.0_f32, p.border_subtle))
-                        .rounding(egui::Rounding::same(10.0))
-                        .inner_margin(egui::Margin::same(10.0))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.checkbox(&mut plugin.enabled, "");
-                                ui.vertical(|ui| {
-                                    ui.label(
-                                        egui::RichText::new(&plugin.name)
-                                            .size(12.5)
-                                            .strong()
-                                            .color(p.text_primary),
-                                    );
-                                    ui.label(
-                                        egui::RichText::new(format!(
-                                            "{} · {}",
-                                            plugin.kind, plugin.endpoint
-                                        ))
-                                        .size(11.0)
-                                        .color(p.text_secondary),
-                                    );
-                                });
-                            });
-                        });
-                    ui.add_space(6.0);
-                }
-
-                ui.add_space(8.0);
-                ui.label(
-                    egui::RichText::new("로컬 OpenAI API 설정")
-                        .size(11.5)
-                        .color(p.text_secondary),
-                );
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.local_config.base_url)
-                        .desired_width(ui.available_width())
-                        .hint_text("http://127.0.0.1:8080"),
-                );
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.local_config.model)
-                        .desired_width(ui.available_width())
-                        .hint_text("local-model"),
-                );
             }
         }
 
@@ -1161,8 +1243,8 @@ impl GeminiDockApp {
                                 );
                                 if ui
                                     .small_button(
-                                        egui::RichText::new("×")
-                                            .size(11.5)
+                                        egui::RichText::new(ph::X)
+                                            .size(11.0)
                                             .color(p.text_secondary),
                                     )
                                     .clicked()
@@ -1204,65 +1286,26 @@ impl GeminiDockApp {
                         ),
                 );
 
-                ui.add_space(8.0);
+                ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if icon_button(
-                        ui,
-                        Icon::Plus,
-                        28.0,
-                        p.text_primary,
-                        p.surface_elevated,
-                        p.surface_hover,
-                        10.0,
-                    )
-                    .on_hover_text("파일 · 이미지 · 영상 첨부")
-                    .clicked()
+                    if self
+                        .pill_button(ui, ph::PLUS, false)
+                        .on_hover_text("파일 · 이미지 · 영상 첨부")
+                        .clicked()
                     {
                         if let Some(picked) = pick_file_native() {
                             self.attach_path(ctx, &picked);
                         }
                     }
 
-                    let skill_label = self
-                        .selected_skill
-                        .as_deref()
-                        .map(|s| format!("/{s}"))
-                        .unwrap_or_else(|| "/스킬".to_string());
-                    egui::ComboBox::from_id_salt("composer_skill_box")
-                        .selected_text(
-                            egui::RichText::new(skill_label)
-                                .size(11.5)
-                                .color(p.text_primary),
-                        )
-                        .width(88.0)
-                        .show_ui(ui, |ui| {
-                            if ui
-                                .selectable_label(self.selected_skill.is_none(), "없음")
-                                .clicked()
-                            {
-                                self.selected_skill = None;
-                            }
-                            for skill in self.skills.skills() {
-                                let sel =
-                                    self.selected_skill.as_deref() == Some(skill.name.as_str());
-                                if ui
-                                    .selectable_label(sel, format!("/{}", skill.name))
-                                    .on_hover_text(&skill.description)
-                                    .clicked()
-                                {
-                                    self.selected_skill = Some(skill.name.clone());
-                                }
-                            }
-                        });
-
                     let current_model_name = MODEL_OPTIONS[self.selected_model_idx].0;
-                    egui::ComboBox::from_id_salt("composer_model_box")
+                    egui::ComboBox::from_id_salt("composer_model_chip")
                         .selected_text(
                             egui::RichText::new(current_model_name)
-                                .size(11.5)
+                                .size(12.0)
                                 .color(p.text_primary),
                         )
-                        .width(136.0)
+                        .width(142.0)
                         .show_ui(ui, |ui| {
                             for (idx, (label, _)) in MODEL_OPTIONS.iter().enumerate() {
                                 if ui
@@ -1279,37 +1322,46 @@ impl GeminiDockApp {
                             }
                         });
 
+                    if self
+                        .pill_button(ui, "단독", self.exec_mode == ExecutionMode::Solo)
+                        .clicked()
+                    {
+                        self.exec_mode = ExecutionMode::Solo;
+                    }
+                    if self
+                        .pill_button(ui, "4워커 스웜", self.exec_mode == ExecutionMode::Swarm4)
+                        .clicked()
+                    {
+                        self.exec_mode = ExecutionMode::Swarm4;
+                    }
+
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let enter_send = resp.has_focus()
                             && ctx.input(|i| i.key_pressed(egui::Key::Enter) && i.modifiers.ctrl);
 
-                        if icon_button(
-                            ui,
-                            Icon::SendUp,
-                            30.0,
-                            egui::Color32::WHITE,
-                            p.accent,
-                            egui::Color32::from_rgb(37, 99, 235),
-                            10.0,
+                        let send_btn = egui::Button::new(
+                            egui::RichText::new(ph::ARROW_UP)
+                                .size(15.0)
+                                .strong()
+                                .color(egui::Color32::WHITE),
                         )
-                        .on_hover_text("보내기 (Ctrl+Enter)")
-                        .clicked()
+                        .fill(p.accent)
+                        .min_size(egui::vec2(34.0, 30.0))
+                        .rounding(egui::Rounding::same(10.0));
+
+                        if ui
+                            .add(send_btn)
+                            .on_hover_text("보내기 (Ctrl+Enter)")
+                            .clicked()
                             || enter_send
                         {
                             self.dispatch_user_message(ctx);
                         }
 
-                        if icon_button(
-                            ui,
-                            Icon::Mic,
-                            28.0,
-                            p.text_primary,
-                            p.surface_elevated,
-                            p.surface_hover,
-                            10.0,
-                        )
-                        .on_hover_text("음성 입력 (Windows: Win+H)")
-                        .clicked()
+                        if self
+                            .pill_button(ui, ph::MICROPHONE, false)
+                            .on_hover_text("음성 입력 (Windows: Win+H)")
+                            .clicked()
                         {
                             trigger_voice_dictation();
                             self.status_toast =
@@ -1465,7 +1517,7 @@ impl eframe::App for GeminiDockApp {
                     .inner_margin(egui::Margin::symmetric(24.0, 14.0)),
             )
             .show(ctx, |ui| {
-                self.render_rail_drawer(ui);
+                self.render_rail_panel(ui);
                 self.render_chat_stream(ui, ctx);
             });
     }
