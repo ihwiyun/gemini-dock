@@ -17,6 +17,7 @@ dock-platform = { path = "../dock-platform" }
 eframe.workspace = true
 egui.workspace = true
 global-hotkey.workspace = true
+image.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

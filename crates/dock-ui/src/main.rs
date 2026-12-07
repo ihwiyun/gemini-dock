@@ -5,6 +5,7 @@
 
 mod app;
 mod fonts;
+mod markdown;
 mod theme;
 
 use app::GeminiDockApp;
