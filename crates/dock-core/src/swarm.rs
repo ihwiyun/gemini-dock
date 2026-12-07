@@ -1,14 +1,15 @@
+pub type WorkerEventChannel = (
+    mpsc::Sender<(usize, StreamEvent)>,
+    mpsc::Receiver<(usize, StreamEvent)>,
+);
+
 use dock_backend::{ChatMessage, ContextManager, StreamEvent};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 use tokio::sync::{mpsc, Mutex as AsyncMutex};
-
-pub type WorkerEventChannel = (
-    mpsc::Sender<(usize, StreamEvent)>,
-    mpsc::Receiver<(usize, StreamEvent)>,
-);
 
 /// Maximum number of concurrent parallel swarm workers in the sidebar.
 pub const MAX_WORKERS: usize = 4;
@@ -32,6 +33,7 @@ pub struct PendingApproval {
 #[derive(Debug, Clone)]
 pub struct DiffPreview {
     pub path: String,
+    pub reason: String,
     pub unified_diff: String,
 }
 
@@ -47,6 +49,10 @@ pub struct WorkerSession {
     pub context_mgr: ContextManager,
     pub compaction_banner: Option<String>,
     pub cancel_flag: Arc<AtomicBool>,
+    pub steer_queue: Vec<String>,
+    pub active_activity: Option<String>,
+    pub started_at: Option<Instant>,
+    pub session_db_id: Option<i64>,
 }
 
 impl WorkerSession {
@@ -62,16 +68,32 @@ impl WorkerSession {
             context_mgr: ContextManager::new(context_limit),
             compaction_banner: None,
             cancel_flag: Arc::new(AtomicBool::new(false)),
+            steer_queue: Vec::new(),
+            active_activity: None,
+            started_at: None,
+            session_db_id: None,
         }
     }
 
     pub fn request_stop(&mut self) {
         self.cancel_flag.store(true, Ordering::SeqCst);
         self.status = WorkerStatus::Cancelled;
+        self.active_activity = None;
+        self.started_at = None;
     }
 
     pub fn reset_cancel(&mut self) {
         self.cancel_flag = Arc::new(AtomicBool::new(false));
+    }
+
+    pub fn enqueue_steer(&mut self, note: String) {
+        self.steer_queue.push(note);
+    }
+
+    pub fn elapsed_secs(&self) -> f32 {
+        self.started_at
+            .map(|t| t.elapsed().as_secs_f32())
+            .unwrap_or(0.0)
     }
 
     pub fn apply_event(&mut self, event: StreamEvent) {
@@ -90,6 +112,7 @@ impl WorkerSession {
                 name,
                 arguments,
             } => {
+                self.active_activity = Some(name.clone());
                 self.tool_logs
                     .push(format!("[tool:{id}] {name}({arguments})"));
             }
@@ -105,16 +128,25 @@ impl WorkerSession {
                 self.compaction_banner = Some(summary.clone());
                 self.tool_logs.push(format!("[compaction] {summary}"));
             }
+            StreamEvent::FallbackNotice { from, to, reason } => {
+                let notice = format!("[fallback] {from} -> {to} ({reason})");
+                self.compaction_banner = Some(notice.clone());
+                self.tool_logs.push(notice);
+            }
             StreamEvent::Done => {
                 if self.status == WorkerStatus::Running {
                     self.status = WorkerStatus::Done;
                 }
+                self.active_activity = None;
+                self.started_at = None;
             }
             StreamEvent::Error(err) => {
                 self.status = WorkerStatus::Error;
+                self.active_activity = None;
+                self.started_at = None;
                 self.tool_logs.push(format!("[error] {err}"));
                 self.messages
-                    .push(ChatMessage::assistant(format!("⚠️ Error: {err}")));
+                    .push(ChatMessage::assistant(format!("Error: {err}")));
             }
         }
     }
@@ -153,7 +185,7 @@ pub struct SwarmManager {
 impl SwarmManager {
     pub fn new(context_limit: u64) -> Self {
         Self {
-            workers: vec![WorkerSession::new(0, "메인", context_limit)],
+            workers: vec![WorkerSession::new(0, "Worker 1", context_limit)],
             active_index: 0,
             file_locks: FileLockTable::new(),
             context_limit,
@@ -179,7 +211,7 @@ impl SwarmManager {
         let id = self.workers.len();
         self.workers.push(WorkerSession::new(
             id,
-            format!("워커 {id}"),
+            format!("Worker {}", id + 1),
             self.context_limit,
         ));
         self.active_index = id;

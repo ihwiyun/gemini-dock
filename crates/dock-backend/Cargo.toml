@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+dock-platform = { path = "../dock-platform" }
 futures-util.workspace = true
 reqwest.workspace = true
 serde.workspace = true

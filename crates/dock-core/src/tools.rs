@@ -141,6 +141,7 @@ impl ToolRegistry {
             snapshots.insert(p.clone(), previous);
         }
 
+        // Best-effort git stash object creation when inside a git worktree (non-destructive).
         if self.guard.workspace_root().join(".git").exists() {
             let _ = std::process::Command::new("git")
                 .args(["stash", "create", label])

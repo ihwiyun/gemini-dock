@@ -2,6 +2,7 @@ use crate::{
     exponential_backoff, BackendError, BackendFuture, BackendKind, ChatRequest, ContextManager,
     ModelBackend, StreamEvent, TokenBucketRateLimiter,
 };
+use dock_platform::apply_no_window_tokio;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -51,6 +52,13 @@ impl GeminiCliBackend {
 
     fn format_prompt(request: &ChatRequest) -> String {
         let mut out = String::new();
+        if !request.attachments.is_empty() {
+            out.push_str("[ATTACHMENTS]\n");
+            for p in &request.attachments {
+                out.push_str(&format!("- {}\n", p.display()));
+            }
+            out.push('\n');
+        }
         for msg in &request.messages {
             let role = match msg.role {
                 crate::MessageRole::System => "SYSTEM",
@@ -121,12 +129,7 @@ impl ModelBackend for GeminiCliBackend {
                 if let Some(ref cwd) = request.working_dir {
                     cmd.current_dir(cwd);
                 }
-
-                #[cfg(target_os = "windows")]
-                {
-                    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-                    cmd.creation_flags(CREATE_NO_WINDOW);
-                }
+                apply_no_window_tokio(&mut cmd);
 
                 let mut child = match cmd.spawn() {
                     Ok(c) => c,
@@ -185,7 +188,6 @@ impl ModelBackend for GeminiCliBackend {
             }
 
             let msg = last_err.unwrap_or_else(|| "unknown gemini CLI failure".to_string());
-            let _ = tx.send(StreamEvent::Error(msg.clone())).await;
             Err(BackendError::Process(msg))
         })
     }

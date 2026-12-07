@@ -12,6 +12,8 @@ dock-backend = { path = "../dock-backend" }
 dock-platform = { path = "../dock-platform" }
 ignore.workspace = true
 image.workspace = true
+regex.workspace = true
+rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true

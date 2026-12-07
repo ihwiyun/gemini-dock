@@ -14,6 +14,35 @@ use std::os::windows::process::CommandExt;
 #[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
 
+/// Win32 `CREATE_NO_WINDOW` flag to prevent console popups and focus stealing.
+pub const CREATE_NO_WINDOW_FLAG: u32 = 0x0800_0000;
+
+/// Applies `CREATE_NO_WINDOW` on Windows to any `std::process::Command`.
+#[inline]
+pub fn apply_no_window_std(cmd: &mut std::process::Command) {
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW_FLAG);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = cmd;
+    }
+}
+
+/// Applies `CREATE_NO_WINDOW` on Windows to any `tokio::process::Command`.
+#[inline]
+pub fn apply_no_window_tokio(cmd: &mut tokio::process::Command) {
+    #[cfg(target_os = "windows")]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW_FLAG);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = cmd;
+    }
+}
+
 /// Captured output from a guarded child execution.
 #[derive(Debug, Clone)]
 pub struct GuardedOutput {
@@ -46,7 +75,7 @@ impl ChildHandle {
         Arc::clone(&self.cancelled)
     }
 
-    /// Immediately terminates the entire child process tree.
+    /// Immediately terminates the entire child process tree via `TerminateJobObject` / `killpg`.
     pub fn terminate_tree(&mut self) {
         self.cancelled.store(true, Ordering::SeqCst);
 
@@ -246,8 +275,6 @@ fn spawn_windows_guarded(
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
 
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
     // SAFETY: Creating an anonymous Job Object with null security attributes and name.
     let job = unsafe { CreateJobObjectW(core::ptr::null(), core::ptr::null()) };
     if job.is_null() {
@@ -281,19 +308,20 @@ fn spawn_windows_guarded(
         ));
     }
 
-    let child = Command::new("cmd")
+    let mut command = Command::new("cmd");
+    command
         .args(["/C", cmd])
         .current_dir(cwd)
-        .creation_flags(CREATE_NO_WINDOW)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            unsafe {
-                CloseHandle(job);
-            }
-            PlatformError::SpawnFailed(e.to_string())
-        })?;
+        .stderr(Stdio::piped());
+    apply_no_window_std(&mut command);
+
+    let child = command.spawn().map_err(|e| {
+        unsafe {
+            CloseHandle(job);
+        }
+        PlatformError::SpawnFailed(e.to_string())
+    })?;
 
     // SAFETY: Both `job` and `child.as_raw_handle()` are valid handles.
     let assigned = unsafe { AssignProcessToJobObject(job, child.as_raw_handle()) };

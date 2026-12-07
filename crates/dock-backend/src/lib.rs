@@ -1,16 +1,19 @@
-//! Model backend abstraction, rate limiting, token accounting, and automatic context compaction.
+//! Model backend abstraction, 3-tier backend routing (Gemini CLI / Antigravity CLI / Local OpenAI),
+//! quota auto-fallback, rate limiting, token accounting, and automatic context compaction.
 //!
 //! Strictly complies with Google Terms of Service:
-//! - Backend A (`GeminiCliBackend`) only invokes the official open-source `@google/gemini-cli`
-//!   subprocess without any OAuth token extraction or private API hooking.
-//! - Backend B (`OpenAiCompatBackend`) talks to a user-configured local OpenAI-compatible endpoint.
+//! - Only invokes official installed CLI binaries (`gemini`, `agy`) or user-configured local OpenAI APIs.
+//! - Zero OAuth token extraction or private API hooking.
 
+pub mod antigravity_cli;
 pub mod compaction;
+pub mod fallback;
 pub mod gemini_cli;
 pub mod openai_compat;
 
 use serde::{Deserialize, Serialize};
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -18,7 +21,9 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::sync::mpsc;
 
+pub use antigravity_cli::{AntigravityCliBackend, ANTIGRAVITY_CLI_HINT};
 pub use compaction::{CompactionResult, ContextManager, DEFAULT_COMPACTION_THRESHOLD};
+pub use fallback::{FallbackRoute, QuotaFallbackChain};
 pub use gemini_cli::{GeminiCliBackend, GEMINI_CLI_INSTALL_CMD};
 pub use openai_compat::{OpenAiCompatBackend, OpenAiCompatConfig};
 
@@ -26,8 +31,12 @@ pub use openai_compat::{OpenAiCompatBackend, OpenAiCompatConfig};
 pub enum BackendError {
     #[error("Gemini CLI not found. Install with: {install_cmd}")]
     GeminiCliNotFound { install_cmd: String },
-    #[error("rate limit exceeded; retry after {retry_after_ms} ms")]
+    #[error("Antigravity CLI (`agy`) not found in PATH")]
+    AntigravityCliNotFound,
+    #[error("rate limit exceeded (429); retry after {retry_after_ms} ms")]
     RateLimited { retry_after_ms: u64 },
+    #[error("request timed out")]
+    TimedOut,
     #[error("HTTP error: {0}")]
     Http(#[from] reqwest::Error),
     #[error("process execution failed: {0}")]
@@ -38,10 +47,53 @@ pub enum BackendError {
     Serde(#[from] serde_json::Error),
 }
 
+impl BackendError {
+    /// Returns true if this error is eligible for automatic quota fallback.
+    pub fn is_fallback_eligible(&self) -> bool {
+        match self {
+            BackendError::RateLimited { .. }
+            | BackendError::TimedOut
+            | BackendError::GeminiCliNotFound { .. }
+            | BackendError::AntigravityCliNotFound => true,
+            BackendError::Process(msg) => {
+                let lower = msg.to_ascii_lowercase();
+                lower.contains("429")
+                    || lower.contains("quota")
+                    || lower.contains("rate limit")
+                    || lower.contains("timeout")
+                    || lower.contains("resource_exhausted")
+            }
+            BackendError::Http(e) => {
+                e.is_timeout() || e.status().is_some_and(|s| s.as_u16() == 429)
+            }
+            _ => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum BackendKind {
     GeminiCli,
+    AntigravityCli,
     LocalOpenAi,
+}
+
+impl BackendKind {
+    pub fn short_label(self) -> &'static str {
+        match self {
+            BackendKind::GeminiCli => "Gemini CLI",
+            BackendKind::AntigravityCli => "Antigravity (agy)",
+            BackendKind::LocalOpenAi => "Local LLM",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            BackendKind::GeminiCli => BackendKind::AntigravityCli,
+            BackendKind::AntigravityCli => BackendKind::LocalOpenAi,
+            BackendKind::LocalOpenAi => BackendKind::GeminiCli,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,8 +145,9 @@ impl ChatMessage {
 pub struct ChatRequest {
     pub messages: Vec<ChatMessage>,
     pub model: Option<String>,
-    pub working_dir: Option<std::path::PathBuf>,
+    pub working_dir: Option<PathBuf>,
     pub context_limit: u64,
+    pub attachments: Vec<PathBuf>,
 }
 
 /// Streaming events emitted by any `ModelBackend`.
@@ -115,6 +168,11 @@ pub enum StreamEvent {
         before_tokens: u64,
         after_tokens: u64,
         summary: String,
+    },
+    FallbackNotice {
+        from: String,
+        to: String,
+        reason: String,
     },
     Done,
     Error(String),

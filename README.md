@@ -2,81 +2,95 @@
 
 # gemini-dock
 
-**Lightweight Rust + Tauri v2 AI desktop workstation — Frameless `#0B0E14` dark UI, 4-Worker Swarm, 80% auto-compaction CTX gauge, official `@google/gemini-cli` & local OpenAI API.**
+**Ultra-lightweight Pure Rust (`egui 0.29`) AI desktop workstation & right-edge dock — Single `.exe`, frameless `#0B0E14` dark UI, 3-tier backends (`gemini` / `agy` / Local LLM), Pre-send Secret Guard, SQLite FTS5 search, and 5-language native UI.**
 
-**[English](README.md) · [한국어](README.ko.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [Español](README.es.md)**
+**[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md)**
 
 [![CI Build](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/ihwiyun/gemini-dock?display_name=tag)](https://github.com/ihwiyun/gemini-dock/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Google ToS](https://img.shields.io/badge/Google%20ToS-Reviewed%202026--12--07-2ea44f.svg)](#google-tos-compliance--prompt-injection-guard)
+[![Pure Rust](https://img.shields.io/badge/Rust-Pure%20egui%200.29-orange.svg)](#why-gemini-dock)
+[![Google ToS](https://img.shields.io/badge/Google%20ToS-Reviewed%202026--12--07-2ea44f.svg)](#google-tos-compliance--security)
 
 </div>
 
 ---
 
-## Real Windows 11 Desktop Preview (`v0.4.1`)
+## Live Demo (`v0.4.0`)
 
-![gemini-dock Windows 11 Desktop Preview](docs/assets/preview_desktop.png)
+<div align="center">
+  <img src="docs/screenshots/demo.gif" alt="gemini-dock v0.4.0 Interactive Demo" width="900" />
+</div>
 
-> Captured directly from the `v0.4.1` `gemini-dock-windows-x86_64.exe` (`7.37 MB`) binary on Windows 11 — custom 38px frameless `#0B0E14` titlebar, 100% opaque dark canvas, and zero native white titlebar.
+### English UI Preview (`preview-en.png`)
+![gemini-dock English Preview](docs/screenshots/preview-en.png)
 
----
-
-## Key Features (`v0.4.1`)
-
-- **Tauri v2 + React + Tailwind CSS (Zero Native White Titlebar)**: Fully frameless (`decorations: false`, `transparent: false`) `#0B0E14` dark workstation with an integrated 38px drag-region titlebar (`status dot · gemini-dock · CTX % / 80% auto-compaction gauge · right panel toggle · window controls`).
-- **52px Slim Rail + Collapsible Right Inspector**: Dedicated left rail (`New Chat`, `4-Worker Swarm` with live count badge, `SKILL.md` loader, `File Change History` with 1-click `Undo`, and `Settings`) while keeping the right `Diff / Terminal` inspector collapsed by default until toggled.
-- **Clean Welcome & Drag-and-Drop Composer**: Focused welcome canvas with 3 quick-start cards (`Code Review`, `Bug Fix`, `Folder Analysis`) and a bottom `#161B26` composer (`+` file/image attach, model selector chip, `[Single | 4-Worker Swarm]` switch, and `#3B82F6` send button).
-- **Reusable Native Rust Core (`dock-core`, `dock-backend`, `dock-platform`)**: Process isolation via Win32 Job Objects / Linux `setpgid` + `rlimit`, per-file write locks, checkpoint rollback, and `SKILL.md` YAML loading wired directly to Tauri Commands.
+> Captured directly from `gemini-dock`'s native `egui 0.29` framebuffer (`--screenshot-lang en`, zero desktop/wallpaper exposure).
 
 ---
 
 ## Why `gemini-dock`?
 
-| Metric | Electron AI IDEs / Wrappers | `gemini-dock` (Rust + Tauri v2) |
+| Feature / Metric | Electron / WebView AI Clients | `gemini-dock` v0.4.0 (Pure Rust) |
 | :--- | :--- | :--- |
-| **Binary Size** | 120 – 350 MB installer | **7.37 MB** single Windows `.exe` |
-| **Main Process RAM** | 1.5 – 4.0 GB | **~26.7 MB** main Rust process (uses OS WebView2, no bundled Chromium) |
-| **Window Chrome** | Heavy native chrome | **Custom 38px frameless `#0B0E14` titlebar · 52px slim rail** |
-| **Process Isolation** | Unbounded child shells | **Win32 Job Object / Linux `setpgid` + `rlimit`** (`<1 ms` tree kill) |
-| **Parallelism** | Single chat thread | **Up to 4 parallel swarm workers** with per-file write locks |
-| **Telemetry** | Often enabled by default | **0 lines of telemetry** — 100% local |
-| **License** | Proprietary / Mixed | **GPL-3.0** |
+| **Runtime** | Bundled Chromium / WebView2 | **100% Pure Rust (`egui 0.29`) single binary** |
+| **Frameless Dark UI** | Native white titlebar or heavy chrome | **34px custom `#0B0E14` bar + 6px 8-edge Windows resize fix** |
+| **3-Tier Backends** | Single vendor lock-in | **`Gemini CLI (gemini)` · `Antigravity (agy)` · `Local OpenAI LLM`** |
+| **Quota Resilience** | Fails on 429 / timeout | **Auto Quota Fallback (`Pro -> Flash -> agy -> Local`)** |
+| **Secret Leak Guard** | None | **Pre-send Regex Guard (`AIza`/`ghp_`/`sk-`/`xoxb-`) + 1-Click Mask** |
+| **Session & Code Search** | Slow / lost on crash | **Bundled SQLite FTS5 + `ignore` instant `Ctrl+K` search (<50ms)** |
+| **Focus & Gaming Safety** | Console popups / stays over games | **`CREATE_NO_WINDOW` + Fullscreen Auto-Yield (`SHQueryUserNotificationState`)** |
+| **Languages & CJK Fonts** | English-only or broken glyphs | **5-language i18n (`en`/`ko`/`ja`/`zh-CN`/`es`) + OS CJK font fallback** |
+| **Telemetry & License** | Telemetry enabled / Proprietary | **0 lines of telemetry · GPL-3.0** |
 
 ---
 
-## Quick Start (< 5 Lines)
+## Keyboard Shortcuts & Commands
 
-### Option 1: 1-Click Prebuilt `.exe` (No Rust Required)
+| Shortcut / Command | Action |
+| :--- | :--- |
+| **`Alt + Space`** *(customizable)* | Global toggle (avoid PowerToys conflict in Settings) |
+| **`@`** | Autocomplete workspace files (`ignore`), `SKILL.md`, `@clipboard`, `@git_diff`, `@recent_errors` |
+| **`/`** | Slash commands: `/find`, `/undo`, `/model`, `/compact`, `/lang`, `/clear` |
+| **`Ctrl + K`** | Unified Search across past chats (SQLite FTS5) & local workspace code |
+| **`Ctrl + V`** | Paste clipboard image as thumbnail chip + pass to multimodal backend |
+| **`Ctrl + Shift + E`** | 1-Second Error Snap (bundles clipboard error log + `git diff --stat`) |
+| **`Esc`** | 0.1s instant stop (`TerminateJobObject` / `killpg` process tree kill) |
+| **`Enter` / `Shift+Enter`** | Send (or Mid-run Steer while running) / Newline |
+
+---
+
+## Quick Start
+
+### Option 1: Single Prebuilt Executable (No Rust Required)
 1. Download **`gemini-dock-windows-x86_64.exe`** (or Linux `x86_64`) from [GitHub Releases](https://github.com/ihwiyun/gemini-dock/releases/latest).
-2. Install Google's official CLI (if not installed): `npm install -g @google/gemini-cli` and sign in once with `gemini`.
-3. Double-click `gemini-dock-windows-x86_64.exe` to launch immediately.
+2. Install an official CLI backend if needed: `npm install -g @google/gemini-cli` (or use `agy` / any local OpenAI server at `http://127.0.0.1:8080`).
+3. Double-click `gemini-dock-windows-x86_64.exe`.
 
 ### Option 2: Build from Source
 ```bash
 git clone https://github.com/ihwiyun/gemini-dock.git
 cd gemini-dock
-npm --prefix crates/dock-ui/frontend install && npm --prefix crates/dock-ui/frontend run build
 cargo build --release --bin gemini-dock
+./target/release/gemini-dock
 ```
 
 ---
 
-## Google ToS Compliance & Prompt Injection Guard
+## Google ToS Compliance & Security
 
-- **Designed for Google Terms of Service Compliance (Reviewed Dec 7, 2026)**: `gemini-dock` contains **zero lines** of unofficial OAuth token extraction, private API reverse engineering, or IDE client hooking. It solely executes the official open-source [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) (Apache-2.0) CLI or connects to your own local OpenAI-compatible server.
-  > **Disclaimer**: While this project was designed to comply with Google's Terms of Service as of **December 7, 2026**, third-party policies may change without notice. Absolute or perpetual compliance cannot be guaranteed, and users remain responsible for verifying compliance with the latest applicable terms.
-- **Defense-in-Depth Prompt Injection Guard**: `canonicalize()` path confinement, `<untrusted_data>` boundary tagging, and mandatory **UI Approval Cards (`Allow / Deny`)** for destructive or post-untrusted shell commands.
+- **Google ToS Compliance (Reviewed Dec 7, 2026)**: Zero unofficial OAuth token extraction, zero private API reverse engineering, zero IDE hooking. Uses only official installed CLIs (`@google/gemini-cli`, `agy`) or user-configured local OpenAI-compatible endpoints.
+  > **Disclaimer**: Designed to comply with Google's Terms of Service as of **December 7, 2026**. External policies may change without notice; perpetual compliance cannot be guaranteed and users remain responsible for verifying current terms.
+- **Defense-in-Depth**: `canonicalize()` path confinement, `<untrusted_data>` boundary tagging, destructive command UI approval gate, Win32 Job Object / Linux `setpgid` + `rlimit` process isolation, and Pre-send Secret Guard.
 
 ---
 
 ## License
 
-Licensed under the **GNU General Public License v3.0** — see [LICENSE](LICENSE).
+**GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE).
 
 <div align="center">
 
-### ⭐ If `gemini-dock` saved your RAM, please give it a Star!
+### ⭐ If `gemini-dock` boosted your workflow, please give it a Star!
 
 </div>

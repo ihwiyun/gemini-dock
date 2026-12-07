@@ -1,8 +1,8 @@
 //! OS abstraction layer for `gemini-dock`.
 //!
 //! Provides cross-platform process sandboxing (Windows Job Objects / Linux process groups + rlimits),
-//! right-edge sidebar window positioning, global hotkey registration, and lightweight resource metrics
-//! without heavy WMI queries.
+//! `CREATE_NO_WINDOW` focus-steal prevention, fullscreen auto-yield detection, customizable global
+//! hotkeys, right-edge sidebar docking, and lightweight resource metrics without WMI.
 
 pub mod sandbox;
 pub mod window;
@@ -10,9 +10,13 @@ pub mod window;
 use std::path::Path;
 use thiserror::Error;
 
-pub use sandbox::{ChildHandle, GuardedOutput, NativeSandbox};
+pub use sandbox::{
+    apply_no_window_std, apply_no_window_tokio, ChildHandle, GuardedOutput, NativeSandbox,
+    CREATE_NO_WINDOW_FLAG,
+};
 pub use window::{
-    GlobalHotkeyHandle, NativeWindowOps, SidebarRect, SystemMetrics, DEFAULT_SIDEBAR_WIDTH,
+    is_other_app_fullscreen, GlobalHotkeyHandle, NativeWindowOps, SidebarRect, SystemMetrics,
+    DEFAULT_SIDEBAR_WIDTH,
 };
 
 #[derive(Debug, Error)]

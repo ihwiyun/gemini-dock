@@ -64,7 +64,10 @@ impl AttachmentManager {
             .map(|s| s.to_ascii_lowercase())
             .unwrap_or_default();
 
-        let kind = if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp") {
+        let kind = if matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp"
+        ) {
             let (w, h) = image::image_dimensions(path).unwrap_or((0, 0));
             AttachmentKind::Image {
                 width: w,

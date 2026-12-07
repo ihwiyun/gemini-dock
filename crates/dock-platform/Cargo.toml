@@ -9,6 +9,7 @@ repository.workspace = true
 global-hotkey.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
 tracing.workspace = true

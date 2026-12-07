@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-pub const DEFAULT_SIDEBAR_WIDTH: f32 = 400.0;
+pub const DEFAULT_SIDEBAR_WIDTH: f32 = 390.0;
 
 /// Position and size of the right-edge sidebar window in logical pixels.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -24,30 +24,90 @@ pub struct SystemMetrics {
     pub gpu_util_pct: Option<f32>,
 }
 
-/// Manages global `Alt+Space` hotkey registration for toggling the sidebar.
+/// Detects whether another application (e.g. fullscreen game or video player) is currently
+/// running in fullscreen mode so `gemini-dock` can automatically yield Always-on-top.
+pub fn is_other_app_fullscreen() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use windows_sys::Win32::UI::Shell::{
+            SHQueryUserNotificationState, QUNS_BUSY, QUNS_PRESENTATION_MODE,
+            QUNS_RUNNING_D3D_FULL_SCREEN,
+        };
+        let mut state: i32 = 0;
+        // SAFETY: `state` is a valid out-parameter pointer for `SHQueryUserNotificationState`.
+        let hr = unsafe { SHQueryUserNotificationState(&raw mut state) };
+        if hr == 0 {
+            return state == QUNS_BUSY
+                || state == QUNS_RUNNING_D3D_FULL_SCREEN
+                || state == QUNS_PRESENTATION_MODE;
+        }
+        false
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+/// Manages customizable global hotkey registration for toggling the sidebar.
 pub struct GlobalHotkeyHandle {
     _manager: GlobalHotKeyManager,
     hotkey_id: u32,
+    spec: String,
 }
 
 impl GlobalHotkeyHandle {
     /// Registers the default `Alt+Space` global shortcut.
     pub fn register_default() -> Result<Self, PlatformError> {
+        Self::register("Alt+Space")
+    }
+
+    /// Registers a custom shortcut string (e.g. `"Alt+Space"`, `"Ctrl+Shift+G"`, `"Alt+G"`).
+    pub fn register(spec: &str) -> Result<Self, PlatformError> {
+        let hotkey = parse_hotkey_spec(spec)
+            .ok_or_else(|| PlatformError::HotkeyFailed(format!("unsupported hotkey: {spec}")))?;
         let manager =
             GlobalHotKeyManager::new().map_err(|e| PlatformError::HotkeyFailed(e.to_string()))?;
-        let hotkey = HotKey::new(Some(Modifiers::ALT), Code::Space);
         manager
             .register(hotkey)
             .map_err(|e| PlatformError::HotkeyFailed(e.to_string()))?;
         Ok(Self {
             _manager: manager,
             hotkey_id: hotkey.id(),
+            spec: spec.to_string(),
         })
     }
 
     pub fn hotkey_id(&self) -> u32 {
         self.hotkey_id
     }
+
+    pub fn spec(&self) -> &str {
+        &self.spec
+    }
+}
+
+pub fn parse_hotkey_spec(spec: &str) -> Option<HotKey> {
+    let mut mods = Modifiers::empty();
+    let mut code: Option<Code> = None;
+    for part in spec.split('+').map(|s| s.trim().to_ascii_lowercase()) {
+        match part.as_str() {
+            "alt" => mods |= Modifiers::ALT,
+            "ctrl" | "control" => mods |= Modifiers::CONTROL,
+            "shift" => mods |= Modifiers::SHIFT,
+            "super" | "win" | "meta" => mods |= Modifiers::SUPER,
+            "space" => code = Some(Code::Space),
+            "g" => code = Some(Code::KeyG),
+            "d" => code = Some(Code::KeyD),
+            "k" => code = Some(Code::KeyK),
+            "j" => code = Some(Code::KeyJ),
+            "backquote" | "`" => code = Some(Code::Backquote),
+            _ => {}
+        }
+    }
+    let key = code?;
+    let mods_opt = if mods.is_empty() { None } else { Some(mods) };
+    Some(HotKey::new(mods_opt, key))
 }
 
 struct MetricsCache {
@@ -79,7 +139,7 @@ impl NativeWindowOps {
 
 impl SidebarWindowOps for NativeWindowOps {
     fn compute_sidebar_rect(&self, width_px: f32, docked: bool) -> SidebarRect {
-        let width = width_px.clamp(340.0, 520.0);
+        let width = width_px.clamp(360.0, 460.0);
 
         #[cfg(target_os = "windows")]
         {
@@ -117,7 +177,6 @@ impl SidebarWindowOps for NativeWindowOps {
             }
         }
 
-        // Cross-platform fallback for Linux/Wayland/X11 (`egui::ViewportCommand` repositions relative to monitor).
         let margin = if docked { 0.0 } else { 16.0 };
         SidebarRect {
             x: (1920.0 - width - margin).max(0.0),
@@ -136,7 +195,8 @@ impl SidebarWindowOps for NativeWindowOps {
 
             if let Some(hwnd) = hwnd_raw {
                 if hwnd != 0 {
-                    let insert_after = if always_on_top {
+                    let effective_top = always_on_top && !is_other_app_fullscreen();
+                    let insert_after = if effective_top {
                         HWND_TOPMOST
                     } else {
                         HWND_NOTOPMOST
@@ -236,6 +296,14 @@ mod tests {
         let rect = ops.compute_sidebar_rect(400.0, true);
         assert!((rect.width - 400.0).abs() < f32::EPSILON);
         assert!(rect.height >= 480.0);
+    }
+
+    #[test]
+    fn parses_custom_hotkeys() {
+        assert!(parse_hotkey_spec("Alt+Space").is_some());
+        assert!(parse_hotkey_spec("Ctrl+Shift+G").is_some());
+        assert!(parse_hotkey_spec("Alt+G").is_some());
+        assert!(parse_hotkey_spec("InvalidKey").is_none());
     }
 
     #[test]

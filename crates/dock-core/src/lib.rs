@@ -1,18 +1,26 @@
 //! Core agent runtime for `gemini-dock`:
-//! - `security`: Path-escape defense, `<untrusted_data>` tagging, and destructive command approval gate.
+//! - `security`: Path-escape defense, `<untrusted_data>` tagging, destructive command gate, and Pre-send Secret Guard.
 //! - `tools`: 5 workspace tools (`read_file`, `write_patch`, `list_dir`/`grep_search`, `run_shell`, `git_checkpoint`).
-//! - `attachments`: Drag-and-drop file/image classification and preview context builder.
-//! - `skills`: `SKILL.md` YAML frontmatter loader with `/skill` autocomplete and prompt injection.
-//! - `swarm`: Parallel sidebar worker pool (up to 4 workers) with per-file write locking.
+//! - `attachments`: Drag-and-drop and clipboard image attachment classification.
+//! - `skills`: `SKILL.md` YAML frontmatter loader and `mcp_config.json` auto-scanner.
+//! - `storage`: Bundled SQLite FTS5 persistent session store and `ignore`-based instant workspace search.
+//! - `swarm`: Parallel sidebar worker pool (up to 4 workers) with mid-run steer queue and per-file locks.
 
 pub mod attachments;
 pub mod security;
 pub mod skills;
+pub mod storage;
 pub mod swarm;
 pub mod tools;
 
 pub use attachments::{Attachment, AttachmentKind, AttachmentManager};
-pub use security::{CommandDecision, SecurityError, SecurityGuard};
-pub use skills::{SkillEntry, SkillLoader};
-pub use swarm::{FileLockTable, SwarmManager, WorkerSession, WorkerStatus, MAX_WORKERS};
+pub use security::{CommandDecision, SecretMatch, SecurityError, SecurityGuard};
+pub use skills::{McpRegistry, McpServerEntry, SkillEntry, SkillLoader};
+pub use storage::{
+    search_workspace_files, FileHit, HistoryHit, SessionRecord, SessionStore, WorkspaceFileEntry,
+};
+pub use swarm::{
+    DiffPreview, FileLockTable, PendingApproval, SwarmManager, WorkerSession, WorkerStatus,
+    MAX_WORKERS,
+};
 pub use tools::{Checkpoint, PatchResult, ToolError, ToolOutput, ToolRegistry};
