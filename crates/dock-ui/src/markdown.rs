@@ -303,7 +303,7 @@ fn render_horizontal_rule(ui: &mut Ui, max_width: f32, palette: MarkdownPalette)
     let y = rect.center().y;
     ui.painter().line_segment(
         [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-        Stroke::new(1.0, palette.border_subtle),
+        Stroke::new(1.0_f32, palette.border_subtle),
     );
 }
 
@@ -342,7 +342,7 @@ fn render_code_card(
 
     Frame::none()
         .fill(palette.bg_code_body)
-        .stroke(Stroke::new(1.0, palette.border_subtle))
+        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
         .rounding(Rounding::same(10.0))
         .inner_margin(Margin::ZERO)
         .show(ui, |ui| {
@@ -405,7 +405,7 @@ fn render_code_card(
                     Pos2::new(h_rect.left(), h_rect.bottom()),
                     Pos2::new(h_rect.right(), h_rect.bottom()),
                 ],
-                Stroke::new(1.0, palette.border_subtle),
+                Stroke::new(1.0_f32, palette.border_subtle),
             );
 
             // Recessed horizontally-scrollable code body
@@ -469,7 +469,7 @@ fn render_copy_button(ui: &mut Ui, label: &str, copied: bool, palette: MarkdownP
     };
 
     let border = if !copied && hovered {
-        Stroke::new(1.0, palette.border_hover)
+        Stroke::new(1.0_f32, palette.border_hover)
     } else {
         Stroke::NONE
     };
@@ -507,7 +507,7 @@ fn render_copy_button(ui: &mut Ui, label: &str, copied: bool, palette: MarkdownP
 }
 
 fn paint_copy_glyph(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let stroke = Stroke::new(1.2, color);
+    let stroke = Stroke::new(1.2_f32, color);
     let w = rect.width();
     let h = rect.height();
     let front = Rect::from_min_max(
@@ -526,7 +526,7 @@ fn paint_copy_glyph(painter: &egui::Painter, rect: Rect, color: Color32) {
 }
 
 fn paint_check_glyph(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let stroke = Stroke::new(1.5, color);
+    let stroke = Stroke::new(1.5_f32, color);
     let p1 = Pos2::new(
         rect.left() + rect.width() * 0.14,
         rect.top() + rect.height() * 0.54,
@@ -1210,11 +1210,11 @@ fn build_inline_layout_job(
                     palette.accent_soft.b(),
                     130,
                 );
-                fmt.underline = Stroke::new(1.0, ul);
+                fmt.underline = Stroke::new(1.0_f32, ul);
             }
             if span.style.strikethrough {
                 fmt.color = palette.text_muted;
-                fmt.strikethrough = Stroke::new(1.0, palette.text_muted);
+                fmt.strikethrough = Stroke::new(1.0_f32, palette.text_muted);
             }
         }
 

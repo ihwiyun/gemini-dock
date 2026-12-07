@@ -172,7 +172,7 @@ pub struct Palette {
 
 impl Palette {
     /// Calm, matte Antigravity-style obsidian dark palette.
-    pub const fn dark() -> Self {
+    pub fn dark() -> Self {
         Self {
             bg_canvas: BG_CANVAS,
             bg_rail: BG_RAIL,
@@ -218,7 +218,7 @@ impl Palette {
     }
 
     /// Crisp, high-contrast opaque paper-white Antigravity/Linear light palette.
-    pub const fn light() -> Self {
+    pub fn light() -> Self {
         Self {
             bg_canvas: Color32::from_rgb(0xF8, 0xF9, 0xFB), // #F8F9FB
             bg_rail: Color32::from_rgb(0xF1, 0xF3, 0xF7),   // #F1F3F7
@@ -264,7 +264,7 @@ impl Palette {
     }
 
     #[inline]
-    pub const fn from_mode(mode: ThemeMode) -> Self {
+    pub fn from_mode(mode: ThemeMode) -> Self {
         match mode {
             ThemeMode::Dark => Self::dark(),
             ThemeMode::Light => Self::light(),
@@ -274,7 +274,7 @@ impl Palette {
 
 /// Convenience accessor returning the active `Palette` for `mode`.
 #[inline]
-pub const fn palette(mode: ThemeMode) -> Palette {
+pub fn palette(mode: ThemeMode) -> Palette {
     Palette::from_mode(mode)
 }
 
@@ -320,7 +320,7 @@ pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) {
 
     v.window_rounding = Rounding::same(RADIUS_CARD);
     v.menu_rounding = Rounding::same(RADIUS_BTN);
-    v.window_stroke = Stroke::new(1.0, p.border_subtle);
+    v.window_stroke = Stroke::new(1.0_f32, p.border_subtle);
     v.window_shadow = egui::epaint::Shadow::NONE;
     v.popup_shadow = egui::epaint::Shadow::NONE;
     v.button_frame = true;
@@ -328,8 +328,8 @@ pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) {
     // Non-interactive containers & separators
     v.widgets.noninteractive.bg_fill = p.bg_surface;
     v.widgets.noninteractive.weak_bg_fill = p.bg_surface;
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border_subtle);
-    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text_primary);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border_subtle);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
     v.widgets.noninteractive.rounding = Rounding::same(RADIUS_BTN);
     v.widgets.noninteractive.expansion = 0.0;
 
@@ -337,37 +337,37 @@ pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) {
     v.widgets.inactive.bg_fill = p.bg_surface_elevated;
     v.widgets.inactive.weak_bg_fill = p.bg_surface;
     v.widgets.inactive.bg_stroke = Stroke::NONE;
-    v.widgets.inactive.fg_stroke = Stroke::new(1.0, p.text_primary);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
     v.widgets.inactive.rounding = Rounding::same(RADIUS_BTN);
     v.widgets.inactive.expansion = 0.0;
 
     // Hovered controls: gentle elevation & crisp subtle hairline
     v.widgets.hovered.bg_fill = p.bg_surface_elevated;
     v.widgets.hovered.weak_bg_fill = p.bg_surface_elevated;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, p.border_default);
-    v.widgets.hovered.fg_stroke = Stroke::new(1.0, p.text_primary);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.border_default);
+    v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
     v.widgets.hovered.rounding = Rounding::same(RADIUS_BTN);
     v.widgets.hovered.expansion = 0.0;
 
     // Active / pressed controls
     v.widgets.active.bg_fill = p.bg_surface_active;
     v.widgets.active.weak_bg_fill = p.bg_surface_active;
-    v.widgets.active.bg_stroke = Stroke::new(1.0, p.border_focus);
-    v.widgets.active.fg_stroke = Stroke::new(1.0, p.text_primary);
+    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.border_focus);
+    v.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
     v.widgets.active.rounding = Rounding::same(RADIUS_BTN);
     v.widgets.active.expansion = 0.0;
 
     // Open menus / comboboxes
     v.widgets.open.bg_fill = p.bg_surface_elevated;
     v.widgets.open.weak_bg_fill = p.bg_surface_elevated;
-    v.widgets.open.bg_stroke = Stroke::new(1.0, p.border_focus);
-    v.widgets.open.fg_stroke = Stroke::new(1.0, p.text_primary);
+    v.widgets.open.bg_stroke = Stroke::new(1.0_f32, p.border_focus);
+    v.widgets.open.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
     v.widgets.open.rounding = Rounding::same(RADIUS_BTN);
     v.widgets.open.expansion = 0.0;
 
     // Text selection & focus ring
     v.selection.bg_fill = p.selection_bg;
-    v.selection.stroke = Stroke::new(1.0, p.border_focus);
+    v.selection.stroke = Stroke::new(1.0_f32, p.border_focus);
 
     style.visuals = v;
     style.spacing.item_spacing = egui::vec2(8.0, 8.0);

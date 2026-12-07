@@ -1606,7 +1606,7 @@ impl GeminiDockApp {
                     if ctx_pct >= 1.0 && !is_compact {
                         Frame::none()
                             .fill(p.bg_surface)
-                            .stroke(Stroke::new(1.0, p.border_subtle))
+                            .stroke(Stroke::new(1.0_f32, p.border_subtle))
                             .rounding(Rounding::same(RADIUS_PILL))
                             .inner_margin(Margin::symmetric(8.0, 2.0))
                             .show(ui, |ui| {
@@ -1721,7 +1721,7 @@ impl GeminiDockApp {
                                 Pos2::new(div_r.center().x, div_r.top()),
                                 Pos2::new(div_r.center().x, div_r.bottom()),
                             ],
-                            Stroke::new(1.0, p.border_subtle),
+                            Stroke::new(1.0_f32, p.border_subtle),
                         );
 
                         if show_inspector_btn
@@ -1814,7 +1814,7 @@ impl GeminiDockApp {
                     Pos2::new(rect.left(), rect.bottom()),
                     Pos2::new(rect.right(), rect.bottom()),
                 ],
-                Stroke::new(1.0, p.border_subtle),
+                Stroke::new(1.0_f32, p.border_subtle),
             );
     }
 
@@ -1996,7 +1996,7 @@ impl GeminiDockApp {
                     Pos2::new(r.right(), r.top()),
                     Pos2::new(r.right(), r.bottom()),
                 ],
-                Stroke::new(1.0, p.border_subtle),
+                Stroke::new(1.0_f32, p.border_subtle),
             );
     }
 
@@ -2007,7 +2007,7 @@ impl GeminiDockApp {
             .frame(
                 Frame::none()
                     .fill(p.bg_rail)
-                    .stroke(Stroke::new(1.0, p.border_subtle))
+                    .stroke(Stroke::new(1.0_f32, p.border_subtle))
                     .inner_margin(Margin::symmetric(8.0, 0.0)),
             )
             .show(ctx, |ui| {
@@ -2146,7 +2146,7 @@ impl GeminiDockApp {
             .frame(
                 Frame::none()
                     .fill(p.bg_rail)
-                    .stroke(Stroke::new(1.0, p.border_subtle))
+                    .stroke(Stroke::new(1.0_f32, p.border_subtle))
                     .inner_margin(Margin {
                         left: 12.0,
                         right: 14.0,
@@ -2202,7 +2202,7 @@ impl GeminiDockApp {
                             ui.add_space(6.0);
                             Frame::none()
                                 .fill(p.accent_tint)
-                                .stroke(Stroke::new(1.0, p.border_default))
+                                .stroke(Stroke::new(1.0_f32, p.border_default))
                                 .rounding(Rounding::same(RADIUS_BTN))
                                 .inner_margin(Margin::same(8.0))
                                 .show(ui, |ui| {
@@ -2229,7 +2229,7 @@ impl GeminiDockApp {
                             ScrollArea::both().id_salt("diff_scroll").show(ui, |ui| {
                                 Frame::none()
                                     .fill(p.bg_code_body)
-                                    .stroke(Stroke::new(1.0, p.border_subtle))
+                                    .stroke(Stroke::new(1.0_f32, p.border_subtle))
                                     .rounding(Rounding::same(10.0))
                                     .inner_margin(Margin::same(10.0))
                                     .show(ui, |ui| {
@@ -2372,7 +2372,7 @@ impl GeminiDockApp {
                         ui.add_space(side_pad);
                         Frame::none()
                             .fill(p.bg_surface)
-                            .stroke(Stroke::new(1.0, p.border_default))
+                            .stroke(Stroke::new(1.0_f32, p.border_default))
                             .rounding(Rounding::same(RADIUS_CARD))
                             .inner_margin(Margin::same(14.0))
                             .show(ui, |ui| {
@@ -2400,7 +2400,7 @@ impl GeminiDockApp {
                                 // Recessed install command well + 1-click Copy
                                 Frame::none()
                                     .fill(p.bg_code_body)
-                                    .stroke(Stroke::new(1.0, p.border_subtle))
+                                    .stroke(Stroke::new(1.0_f32, p.border_subtle))
                                     .rounding(Rounding::same(RADIUS_BTN))
                                     .inner_margin(Margin::symmetric(10.0, 6.0))
                                     .show(ui, |ui| {
@@ -2558,7 +2558,7 @@ impl GeminiDockApp {
                         if let Some(ref banner) = w.compaction_banner {
                             Frame::none()
                                 .fill(p.accent_tint)
-                                .stroke(Stroke::new(1.0, p.border_default))
+                                .stroke(Stroke::new(1.0_f32, p.border_default))
                                 .rounding(Rounding::same(RADIUS_BTN))
                                 .inner_margin(Margin::symmetric(10.0, 6.0))
                                 .show(ui, |ui| {
@@ -2575,7 +2575,7 @@ impl GeminiDockApp {
                                     ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
                                         Frame::none()
                                             .fill(p.bg_surface_elevated)
-                                            .stroke(Stroke::new(1.0, p.border_subtle))
+                                            .stroke(Stroke::new(1.0_f32, p.border_subtle))
                                             .rounding(Rounding::same(RADIUS_CARD))
                                             .inner_margin(Margin::symmetric(14.0, 10.0))
                                             .show(ui, |ui| {
@@ -2599,7 +2599,7 @@ impl GeminiDockApp {
                                 MessageRole::System | MessageRole::Tool => {
                                     Frame::none()
                                         .fill(p.bg_surface)
-                                        .stroke(Stroke::new(1.0, p.border_subtle))
+                                        .stroke(Stroke::new(1.0_f32, p.border_subtle))
                                         .rounding(Rounding::same(RADIUS_BTN))
                                         .inner_margin(Margin::symmetric(10.0, 6.0))
                                         .show(ui, |ui| {
@@ -2708,7 +2708,7 @@ impl GeminiDockApp {
                         if w.status == WorkerStatus::Running {
                             Frame::none()
                                 .fill(p.bg_surface)
-                                .stroke(Stroke::new(1.0, p.border_default))
+                                .stroke(Stroke::new(1.0_f32, p.border_default))
                                 .rounding(Rounding::same(RADIUS_PILL))
                                 .inner_margin(Margin::symmetric(12.0, 5.0))
                                 .show(ui, |ui| {
@@ -2745,7 +2745,7 @@ impl GeminiDockApp {
                         if let Some(ref pend) = w.pending_approval {
                             Frame::none()
                                 .fill(p.red_tint)
-                                .stroke(Stroke::new(1.0, p.red))
+                                .stroke(Stroke::new(1.0_f32, p.red))
                                 .rounding(Rounding::same(RADIUS_CARD))
                                 .inner_margin(Margin::same(12.0))
                                 .show(ui, |ui| {
@@ -2880,7 +2880,7 @@ impl GeminiDockApp {
                 ui.add_space(side_pad);
                 Frame::none()
                     .fill(p.amber_tint)
-                    .stroke(Stroke::new(1.0, p.amber))
+                    .stroke(Stroke::new(1.0_f32, p.amber))
                     .rounding(Rounding::same(10.0))
                     .inner_margin(Margin::symmetric(12.0, 8.0))
                     .show(ui, |ui| {
@@ -2960,7 +2960,7 @@ impl GeminiDockApp {
             ui.add_space(side_pad);
             let frame_resp = Frame::none()
                 .fill(p.bg_surface)
-                .stroke(Stroke::new(1.0, border_col))
+                .stroke(Stroke::new(1.0_f32, border_col))
                 .rounding(Rounding::same(RADIUS_COMPOSER))
                 .inner_margin(Margin::symmetric(12.0, 10.0))
                 .show(ui, |ui| {
@@ -2974,7 +2974,7 @@ impl GeminiDockApp {
                             for (idx, chip) in self.chips.iter().enumerate() {
                                 Frame::none()
                                     .fill(p.bg_surface_elevated)
-                                    .stroke(Stroke::new(1.0, p.border_subtle))
+                                    .stroke(Stroke::new(1.0_f32, p.border_subtle))
                                     .rounding(Rounding::same(RADIUS_BTN))
                                     .inner_margin(Margin::symmetric(7.0, 3.0))
                                     .show(ui, |ui| {
@@ -3118,7 +3118,7 @@ impl GeminiDockApp {
                 .show(ctx, |ui| {
                     Frame::none()
                         .fill(p.bg_surface)
-                        .stroke(Stroke::new(1.0, p.border_default))
+                        .stroke(Stroke::new(1.0_f32, p.border_default))
                         .rounding(Rounding::same(RADIUS_CARD))
                         .inner_margin(Margin::same(8.0))
                         .show(ui, |ui| {
@@ -3200,7 +3200,7 @@ impl GeminiDockApp {
             .show(ctx, |ui| {
                 Frame::none()
                     .fill(p.bg_surface)
-                    .stroke(Stroke::new(1.0, p.border_default))
+                    .stroke(Stroke::new(1.0_f32, p.border_default))
                     .rounding(Rounding::same(RADIUS_CARD))
                     .inner_margin(Margin::same(16.0))
                     .show(ui, |ui| {
@@ -3435,7 +3435,7 @@ impl GeminiDockApp {
                     for (name, desc, origin) in entries {
                         Frame::none()
                             .fill(p.bg_surface_elevated)
-                            .stroke(Stroke::new(1.0, p.border_subtle))
+                            .stroke(Stroke::new(1.0_f32, p.border_subtle))
                             .rounding(Rounding::same(RADIUS_BTN))
                             .inner_margin(Margin::symmetric(10.0, 7.0))
                             .show(ui, |ui| {
@@ -3668,7 +3668,7 @@ impl GeminiDockApp {
                     ui.add_space(14.0);
                     Frame::none()
                         .fill(p.bg_surface_elevated)
-                        .stroke(Stroke::new(1.0, p.border_subtle))
+                        .stroke(Stroke::new(1.0_f32, p.border_subtle))
                         .rounding(Rounding::same(RADIUS_BTN))
                         .inner_margin(Margin::same(10.0))
                         .show(ui, |ui| {
@@ -3717,7 +3717,7 @@ impl GeminiDockApp {
                     ui.add_space(12.0);
                     Frame::none()
                         .fill(p.bg_surface_elevated)
-                        .stroke(Stroke::new(1.0, p.border_subtle))
+                        .stroke(Stroke::new(1.0_f32, p.border_subtle))
                         .rounding(Rounding::same(RADIUS_BTN))
                         .inner_margin(Margin::same(12.0))
                         .show(ui, |ui| {
@@ -3758,7 +3758,7 @@ impl GeminiDockApp {
         // TOS-Safe privacy callout
         Frame::none()
             .fill(p.accent_tint)
-            .stroke(Stroke::new(1.0, p.border_default))
+            .stroke(Stroke::new(1.0_f32, p.border_default))
             .rounding(Rounding::same(RADIUS_BTN))
             .inner_margin(Margin::same(10.0))
             .show(ui, |ui| {
@@ -3788,7 +3788,7 @@ impl GeminiDockApp {
         Frame::none()
             .fill(p.bg_surface_elevated)
             .stroke(Stroke::new(
-                1.0,
+                1.0_f32,
                 if gemini_active {
                     p.border_focus
                 } else {
@@ -3827,7 +3827,7 @@ impl GeminiDockApp {
                 if !self.gemini_cli_ok {
                     Frame::none()
                         .fill(p.bg_code_body)
-                        .stroke(Stroke::new(1.0, p.border_subtle))
+                        .stroke(Stroke::new(1.0_f32, p.border_subtle))
                         .rounding(Rounding::same(6.0))
                         .inner_margin(Margin::symmetric(8.0, 5.0))
                         .show(ui, |ui| {
@@ -3866,7 +3866,7 @@ impl GeminiDockApp {
         Frame::none()
             .fill(p.bg_surface_elevated)
             .stroke(Stroke::new(
-                1.0,
+                1.0_f32,
                 if agy_active {
                     p.border_focus
                 } else {
@@ -3917,7 +3917,7 @@ impl GeminiDockApp {
         Frame::none()
             .fill(p.bg_surface_elevated)
             .stroke(Stroke::new(
-                1.0,
+                1.0_f32,
                 if local_active {
                     p.border_focus
                 } else {
@@ -4081,7 +4081,7 @@ impl GeminiDockApp {
             .show(ctx, |ui| {
                 Frame::none()
                     .fill(p.bg_surface_elevated)
-                    .stroke(Stroke::new(1.0, p.border_default))
+                    .stroke(Stroke::new(1.0_f32, p.border_default))
                     .rounding(Rounding::same(RADIUS_PILL))
                     .inner_margin(Margin::symmetric(14.0, 6.0))
                     .show(ui, |ui| {
@@ -4107,7 +4107,7 @@ impl GeminiDockApp {
             .rect_stroke(
                 rect.shrink(0.5),
                 Rounding::ZERO,
-                Stroke::new(1.0, border_col),
+                Stroke::new(1.0_f32, border_col),
             );
         }
 
@@ -4346,7 +4346,7 @@ impl eframe::App for GeminiDockApp {
                     ui.painter().rect_stroke(
                         r,
                         Rounding::same(RADIUS_CARD),
-                        Stroke::new(2.0, p.accent),
+                        Stroke::new(2.0_f32, p.accent),
                     );
                     ui.painter().text(
                         r.center(),
@@ -4548,7 +4548,7 @@ fn render_user_message_content(ui: &mut egui::Ui, content: &str, p: Palette) {
                 ui.horizontal_wrapped(|ui| {
                     Frame::none()
                         .fill(p.accent_tint)
-                        .stroke(Stroke::new(1.0, p.border_default))
+                        .stroke(Stroke::new(1.0_f32, p.border_default))
                         .rounding(Rounding::same(6.0))
                         .inner_margin(Margin::symmetric(6.0, 1.5))
                         .show(ui, |ui| {
@@ -4612,7 +4612,7 @@ fn backend_status_pill(
         rect,
         Rounding::same(RADIUS_PILL),
         bg,
-        Stroke::new(1.0, border),
+        Stroke::new(1.0_f32, border),
     );
     ui.painter().circle_filled(
         Pos2::new(rect.left() + 11.0, rect.center().y),
@@ -4653,7 +4653,7 @@ fn quick_card(
         rect,
         Rounding::same(RADIUS_CARD),
         Stroke::new(
-            1.0,
+            1.0_f32,
             if hovered {
                 p.border_default
             } else {
@@ -4780,7 +4780,7 @@ fn secondary_btn(ui: &mut egui::Ui, label: &str, p: Palette) -> egui::Response {
                 .color(p.text_primary),
         )
         .fill(p.bg_surface)
-        .stroke(Stroke::new(1.0, p.border_default))
+        .stroke(Stroke::new(1.0_f32, p.border_default))
         .rounding(Rounding::same(RADIUS_BTN)),
     );
     if resp.hovered() {
@@ -4802,7 +4802,7 @@ fn tab_pill(ui: &mut egui::Ui, label: &str, active: bool, p: Palette) -> egui::R
             p.bg_surface_elevated
         })
         .stroke(Stroke::new(
-            1.0,
+            1.0_f32,
             if active {
                 p.border_focus
             } else {
@@ -4826,7 +4826,7 @@ fn origin_pill(ui: &mut egui::Ui, origin: &str, p: Palette) {
     };
     Frame::none()
         .fill(bg)
-        .stroke(Stroke::new(1.0, p.border_subtle))
+        .stroke(Stroke::new(1.0_f32, p.border_subtle))
         .rounding(Rounding::same(RADIUS_PILL))
         .inner_margin(Margin::symmetric(6.0, 1.0))
         .show(ui, |ui| {
@@ -4961,7 +4961,7 @@ fn search_result_row(
             p.bg_surface_elevated
         })
         .stroke(Stroke::new(
-            1.0,
+            1.0_f32,
             if selected {
                 p.border_focus
             } else {
@@ -5008,7 +5008,7 @@ fn theme_mode_card(
         Rounding::same(10.0),
         preview.bg_canvas,
         Stroke::new(
-            if active { 1.8 } else { 1.0 },
+            if active { 1.8_f32 } else { 1.0_f32 },
             if active {
                 p.border_focus
             } else {
@@ -5025,7 +5025,7 @@ fn theme_mode_card(
         mini_surface,
         Rounding::same(5.0),
         preview.bg_surface,
-        Stroke::new(1.0, preview.border_subtle),
+        Stroke::new(1.0_f32, preview.border_subtle),
     );
     ui.painter().rect_filled(
         Rect::from_min_size(
