@@ -71,6 +71,7 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.circle_filled(p3, rad, color);
         }
         Icon::Skills => {
+            // 4-point crisp vector sparkle
             let pts = [
                 pos2(c.x, t),
                 pos2(c.x + w * 0.14, c.y - h * 0.14),
@@ -87,8 +88,15 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             }
         }
         Icon::Plugins => {
-            painter.line_segment([pos2(c.x - w * 0.2, t), pos2(c.x - w * 0.2, t + h * 0.3)], s);
-            painter.line_segment([pos2(c.x + w * 0.2, t), pos2(c.x + w * 0.2, t + h * 0.3)], s);
+            // Two prongs + plug body
+            painter.line_segment(
+                [pos2(c.x - w * 0.2, t), pos2(c.x - w * 0.2, t + h * 0.3)],
+                s,
+            );
+            painter.line_segment(
+                [pos2(c.x + w * 0.2, t), pos2(c.x + w * 0.2, t + h * 0.3)],
+                s,
+            );
             let body = Rect::from_min_max(
                 pos2(l + w * 0.15, t + h * 0.3),
                 pos2(r - w * 0.15, b - h * 0.25),
@@ -138,35 +146,60 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             painter.line_segment([pos2(l + w * 0.15, c.y), pos2(r - w * 0.15, c.y)], s);
         }
         Icon::Mic => {
-            let cap = Rect::from_min_max(
-                pos2(c.x - w * 0.18, t),
-                pos2(c.x + w * 0.18, t + h * 0.58),
-            );
+            let cap =
+                Rect::from_min_max(pos2(c.x - w * 0.18, t), pos2(c.x + w * 0.18, t + h * 0.58));
             painter.rect_stroke(cap, w * 0.18, s);
             painter.line_segment(
-                [pos2(c.x - w * 0.32, c.y + h * 0.12), pos2(c.x - w * 0.32, b - h * 0.22)],
+                [
+                    pos2(c.x - w * 0.32, c.y + h * 0.12),
+                    pos2(c.x - w * 0.32, b - h * 0.22),
+                ],
                 s,
             );
             painter.line_segment(
-                [pos2(c.x + w * 0.32, c.y + h * 0.12), pos2(c.x + w * 0.32, b - h * 0.22)],
+                [
+                    pos2(c.x + w * 0.32, c.y + h * 0.12),
+                    pos2(c.x + w * 0.32, b - h * 0.22),
+                ],
                 s,
             );
             painter.line_segment(
-                [pos2(c.x - w * 0.32, b - h * 0.22), pos2(c.x + w * 0.32, b - h * 0.22)],
+                [
+                    pos2(c.x - w * 0.32, b - h * 0.22),
+                    pos2(c.x + w * 0.32, b - h * 0.22),
+                ],
                 s,
             );
             painter.line_segment([pos2(c.x, b - h * 0.22), pos2(c.x, b)], s);
         }
         Icon::SendUp => {
             painter.line_segment([pos2(c.x, b - h * 0.1), pos2(c.x, t + h * 0.12)], s);
-            painter.line_segment([pos2(c.x - w * 0.3, t + h * 0.42), pos2(c.x, t + h * 0.12)], s);
-            painter.line_segment([pos2(c.x + w * 0.3, t + h * 0.42), pos2(c.x, t + h * 0.12)], s);
+            painter.line_segment(
+                [pos2(c.x - w * 0.3, t + h * 0.42), pos2(c.x, t + h * 0.12)],
+                s,
+            );
+            painter.line_segment(
+                [pos2(c.x + w * 0.3, t + h * 0.42), pos2(c.x, t + h * 0.12)],
+                s,
+            );
         }
         Icon::Code => {
-            painter.line_segment([pos2(l + w * 0.34, t + h * 0.25), pos2(l + w * 0.1, c.y)], s);
-            painter.line_segment([pos2(l + w * 0.1, c.y), pos2(l + w * 0.34, b - h * 0.25)], s);
-            painter.line_segment([pos2(r - w * 0.34, t + h * 0.25), pos2(r - w * 0.1, c.y)], s);
-            painter.line_segment([pos2(r - w * 0.1, c.y), pos2(r - w * 0.34, b - h * 0.25)], s);
+            painter.line_segment(
+                [pos2(l + w * 0.34, t + h * 0.25), pos2(l + w * 0.1, c.y)],
+                s,
+            );
+            painter.line_segment(
+                [pos2(l + w * 0.1, c.y), pos2(l + w * 0.34, b - h * 0.25)],
+                s,
+            );
+            painter.line_segment(
+                [pos2(r - w * 0.34, t + h * 0.25), pos2(r - w * 0.1, c.y)],
+                s,
+            );
+            painter.line_segment(
+                [pos2(r - w * 0.1, c.y), pos2(r - w * 0.34, b - h * 0.25)],
+                s,
+            );
         }
         Icon::Bug => {
             let body = Rect::from_min_max(
@@ -180,7 +213,10 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Folder => {
             painter.line_segment([pos2(l, t + h * 0.2), pos2(l + w * 0.38, t + h * 0.2)], s);
             painter.line_segment(
-                [pos2(l + w * 0.38, t + h * 0.2), pos2(l + w * 0.48, t + h * 0.34)],
+                [
+                    pos2(l + w * 0.38, t + h * 0.2),
+                    pos2(l + w * 0.48, t + h * 0.34),
+                ],
                 s,
             );
             let body = Rect::from_min_max(pos2(l, t + h * 0.34), pos2(r, b - h * 0.1));
