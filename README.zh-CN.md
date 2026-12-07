@@ -35,6 +35,19 @@
 
 </details>
 
+<details>
+<summary><strong>查看浅色主题、紧凑侧边栏、设置与引导式官方登录界面</strong></summary>
+
+| 浅色主题 | 紧凑右侧边栏 |
+| :---: | :---: |
+| <img src="docs/screenshots/preview-light.png" alt="浅色主题界面" width="440" /> | <img src="docs/screenshots/preview-sidebar.png" alt="紧凑右侧边栏" width="260" /> |
+
+| 标签页设置 | 引导式官方 CLI 登录 |
+| :---: | :---: |
+| <img src="docs/screenshots/preview-settings.png" alt="标签页设置" width="440" /> | <img src="docs/screenshots/preview-login.png" alt="引导式官方 CLI 登录" width="440" /> |
+
+</details>
+
 ---
 
 ## 为什么选择 `gemini-dock`？
@@ -43,7 +56,7 @@
 
 | 对比维度 | `gemini-dock` | 普通终端 CLI | 浏览器版 Gemini | Electron / 单一 IDE 侧边栏 |
 | :--- | :--- | :--- | :--- | :--- |
-| **体积与内存** | 小巧单一便携文件，原生轻量内存占用 | 轻量但仅限终端 | 浏览器标签页占用高 | 内置庞大浏览器内核，内存占用高 |
+| **体积与内存** | 约 11 MB 单一便携文件，原生轻量内存占用 | 轻量但仅限终端 | 浏览器标签页占用高 | 内置庞大浏览器内核，内存占用高 |
 | **编辑器兼容** | JetBrains、Neovim、VS Code、Unity、终端通用 | 仅限终端窗口 | 需频繁切换浏览器窗口 | 绑定于单一编辑器 |
 | **截图与报错快拍** | `Ctrl+V` 粘贴截图 & `Ctrl+Shift+E` 1秒附带报错+diff | 仅文本交互 | 手动上传与复制粘贴 | 视插件而定 |
 | **代码卡片与交接** | 语法高亮代码卡片、一键复制 & **一键交接摘要** | 纯文本输出 | 缺乏工作区上下文 | 局限于当前编辑器 |

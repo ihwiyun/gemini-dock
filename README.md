@@ -35,6 +35,19 @@
 
 </details>
 
+<details>
+<summary><strong>Explore Light Theme, Compact Sidebar, Settings & Guided Sign-In</strong></summary>
+
+| Light Theme | Compact Right Sidebar |
+| :---: | :---: |
+| <img src="docs/screenshots/preview-light.png" alt="Light theme workspace" width="440" /> | <img src="docs/screenshots/preview-sidebar.png" alt="Compact docked sidebar" width="260" /> |
+
+| Tabbed Settings | Guided Official CLI Sign-In |
+| :---: | :---: |
+| <img src="docs/screenshots/preview-settings.png" alt="Tabbed Settings" width="440" /> | <img src="docs/screenshots/preview-login.png" alt="Guided Official CLI Sign-In" width="440" /> |
+
+</details>
+
 ---
 
 ## Why `gemini-dock`?
@@ -43,7 +56,7 @@ Most desktop AI apps ship an entire bundled browser just to show a chat sidebar,
 
 | Capability | `gemini-dock` | Plain Terminal CLI | Browser Gemini | Electron / IDE-Locked Sidebars |
 | :--- | :--- | :--- | :--- | :--- |
-| **Footprint & Startup** | Tiny single portable binary & lightweight native memory | Lightweight, terminal-only | Heavy browser tab overhead | Heavy bundled browser engine & high memory |
+| **Footprint & Startup** | Tiny ~11 MB portable single binary & lightweight native memory | Lightweight, terminal-only | Heavy browser tab overhead | Heavy bundled browser engine & high memory |
 | **Works With Any Editor** | JetBrains, Neovim, VS Code, Unity, terminals — anywhere | Terminal window only | Separate browser window (constant tab-switching) | Locked to one specific editor |
 | **Screenshots & Error Snap** | `Ctrl+V` image paste & `Ctrl+Shift+E` 1-sec error + diff snap | Text-only workflow | Manual file upload & copy-paste | Varies by plugin |
 | **Code Cards & Handoff** | Syntax-tinted code cards, 1-click Copy & **Copy Handoff** | Plain terminal text | Manual copy without workspace context | Editor-bound snippets |

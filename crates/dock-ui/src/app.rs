@@ -573,7 +573,9 @@ impl GeminiDockApp {
     fn apply_screenshot_demo_state(&mut self, ctx: &egui::Context, state: &str) {
         self.gemini_cli_ok = true;
         self.agy_cli_ok = true;
-        self.set_model("gemini-2.5-pro");
+        self.backend_kind = BackendKind::GeminiCli;
+        self.model_id = "gemini-2.5-pro".to_string();
+        self.workspace_input = "~/projects/gemini-dock".to_string();
         let s = tr(self.lang);
 
         match state {
@@ -2377,71 +2379,80 @@ impl GeminiDockApp {
                             .rounding(Rounding::same(RADIUS_CARD))
                             .inner_margin(Margin::same(14.0))
                             .show(ui, |ui| {
-                                ui.set_width((content_w - 28.0).max(200.0));
-                                ui.horizontal(|ui| {
-                                    paint_inline_icon(ui, Icon::Key, 15.0, p.accent);
-                                    ui.label(
-                                        RichText::new(s.onboarding_title)
-                                            .size(13.0)
-                                            .strong()
-                                            .color(p.text_primary),
-                                    );
-                                });
-                                ui.add_space(4.0);
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(s.onboarding_desc)
-                                            .size(12.0)
-                                            .color(p.text_secondary),
-                                    )
-                                    .wrap(),
-                                );
-                                ui.add_space(8.0);
-
-                                // Recessed install command well + 1-click Copy
-                                Frame::none()
-                                    .fill(p.bg_code_body)
-                                    .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                                    .rounding(Rounding::same(RADIUS_BTN))
-                                    .inner_margin(Margin::symmetric(10.0, 6.0))
-                                    .show(ui, |ui| {
-                                        ui.horizontal(|ui| {
-                                            ui.label(
-                                                RichText::new(GEMINI_CLI_INSTALL_CMD)
-                                                    .monospace()
-                                                    .size(FONT_CODE)
-                                                    .color(p.text_primary),
-                                            );
-                                            ui.with_layout(
-                                                Layout::right_to_left(Align::Center),
-                                                |ui| {
-                                                    if secondary_btn(ui, s.copy_btn, p).clicked() {
-                                                        ctx.copy_text(
-                                                            GEMINI_CLI_INSTALL_CMD.to_string(),
-                                                        );
-                                                        self.set_toast(s.toast_install_cmd_copied);
-                                                    }
-                                                },
-                                            );
-                                        });
+                                ui.vertical(|ui| {
+                                    ui.set_width((content_w - 28.0).max(200.0));
+                                    ui.horizontal(|ui| {
+                                        paint_inline_icon(ui, Icon::Key, 15.0, p.accent);
+                                        ui.label(
+                                            RichText::new(s.onboarding_title)
+                                                .size(13.0)
+                                                .strong()
+                                                .color(p.text_primary),
+                                        );
                                     });
+                                    ui.add_space(4.0);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(s.onboarding_desc)
+                                                .size(12.0)
+                                                .color(p.text_secondary),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.add_space(8.0);
 
-                                ui.add_space(10.0);
-                                ui.horizontal_wrapped(|ui| {
-                                    if primary_btn(ui, s.login_official_signin_btn, p).clicked() {
-                                        self.launch_official_gemini_signin();
-                                    }
-                                    if secondary_btn(ui, s.refresh_btn, p).clicked() {
-                                        self.gemini_cli_ok =
-                                            GeminiCliBackend::default().resolve_binary().is_ok();
-                                        self.agy_cli_ok = AntigravityCliBackend::default()
-                                            .resolve_binary()
-                                            .is_ok();
-                                    }
-                                    if secondary_btn(ui, s.onboarding_use_local, p).clicked() {
-                                        self.set_backend(BackendKind::LocalOpenAi);
-                                        self.overlay = OverlayKind::Login;
-                                    }
+                                    // Recessed install command well + 1-click Copy
+                                    Frame::none()
+                                        .fill(p.bg_code_body)
+                                        .stroke(Stroke::new(1.0_f32, p.border_subtle))
+                                        .rounding(Rounding::same(RADIUS_BTN))
+                                        .inner_margin(Margin::symmetric(10.0, 6.0))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    RichText::new(GEMINI_CLI_INSTALL_CMD)
+                                                        .monospace()
+                                                        .size(FONT_CODE)
+                                                        .color(p.text_primary),
+                                                );
+                                                ui.with_layout(
+                                                    Layout::right_to_left(Align::Center),
+                                                    |ui| {
+                                                        if secondary_btn(ui, s.copy_btn, p)
+                                                            .clicked()
+                                                        {
+                                                            ctx.copy_text(
+                                                                GEMINI_CLI_INSTALL_CMD.to_string(),
+                                                            );
+                                                            self.set_toast(
+                                                                s.toast_install_cmd_copied,
+                                                            );
+                                                        }
+                                                    },
+                                                );
+                                            });
+                                        });
+
+                                    ui.add_space(10.0);
+                                    ui.horizontal_wrapped(|ui| {
+                                        let signin =
+                                            primary_btn(ui, s.login_official_signin_btn, p);
+                                        if signin.clicked() {
+                                            self.launch_official_gemini_signin();
+                                        }
+                                        if secondary_btn(ui, s.refresh_btn, p).clicked() {
+                                            self.gemini_cli_ok = GeminiCliBackend::default()
+                                                .resolve_binary()
+                                                .is_ok();
+                                            self.agy_cli_ok = AntigravityCliBackend::default()
+                                                .resolve_binary()
+                                                .is_ok();
+                                        }
+                                        if secondary_btn(ui, s.onboarding_use_local, p).clicked() {
+                                            self.set_backend(BackendKind::LocalOpenAi);
+                                            self.overlay = OverlayKind::Login;
+                                        }
+                                    });
                                 });
                             });
                     });
@@ -2885,36 +2896,38 @@ impl GeminiDockApp {
                     .rounding(Rounding::same(10.0))
                     .inner_margin(Margin::symmetric(12.0, 8.0))
                     .show(ui, |ui| {
-                        ui.set_width((content_w - 24.0).max(180.0));
-                        ui.horizontal_wrapped(|ui| {
-                            paint_inline_icon(ui, Icon::Shield, 15.0, p.amber);
-                            ui.label(
-                                RichText::new(format!(
-                                    "{}: {}",
-                                    s.secret_guard_title,
-                                    kinds.join(", ")
-                                ))
-                                .size(12.0)
-                                .strong()
-                                .color(p.amber),
-                            );
-                            if primary_btn(ui, s.secret_mask_send, p).clicked() {
-                                if let Some(prompt) = self.pending_secret_prompt.take() {
-                                    let masked_prompt = SecurityGuard::mask_secrets(&prompt);
-                                    for chip in &mut self.chips {
-                                        if let Some(ref mut inline) = chip.inline_text {
-                                            *inline = SecurityGuard::mask_secrets(inline);
+                        ui.vertical(|ui| {
+                            ui.set_width((content_w - 24.0).max(180.0));
+                            ui.horizontal_wrapped(|ui| {
+                                paint_inline_icon(ui, Icon::Shield, 15.0, p.amber);
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{}: {}",
+                                        s.secret_guard_title,
+                                        kinds.join(", ")
+                                    ))
+                                    .size(12.0)
+                                    .strong()
+                                    .color(p.amber),
+                                );
+                                if primary_btn(ui, s.secret_mask_send, p).clicked() {
+                                    if let Some(prompt) = self.pending_secret_prompt.take() {
+                                        let masked_prompt = SecurityGuard::mask_secrets(&prompt);
+                                        for chip in &mut self.chips {
+                                            if let Some(ref mut inline) = chip.inline_text {
+                                                *inline = SecurityGuard::mask_secrets(inline);
+                                            }
                                         }
+                                        self.pending_secret_hits.clear();
+                                        self.input.clear();
+                                        self.dispatch_prompt(masked_prompt, false);
                                     }
-                                    self.pending_secret_hits.clear();
-                                    self.input.clear();
-                                    self.dispatch_prompt(masked_prompt, false);
                                 }
-                            }
-                            if secondary_btn(ui, s.secret_cancel, p).clicked() {
-                                self.pending_secret_hits.clear();
-                                self.pending_secret_prompt = None;
-                            }
+                                if secondary_btn(ui, s.secret_cancel, p).clicked() {
+                                    self.pending_secret_hits.clear();
+                                    self.pending_secret_prompt = None;
+                                }
+                            });
                         });
                     });
             });
@@ -2959,141 +2972,145 @@ impl GeminiDockApp {
 
         ui.horizontal(|ui| {
             ui.add_space(side_pad);
+            let inner_w = (content_w - 24.0).max(180.0);
             let frame_resp = Frame::none()
                 .fill(p.bg_surface)
                 .stroke(Stroke::new(1.0_f32, border_col))
                 .rounding(Rounding::same(RADIUS_COMPOSER))
                 .inner_margin(Margin::symmetric(12.0, 10.0))
                 .show(ui, |ui| {
-                    ui.set_width((content_w - 24.0).max(180.0));
+                    ui.vertical(|ui| {
+                        ui.set_width(inner_w);
 
-                    // Removable Attachment & Thumbnail Chips inside top of composer card
-                    if !self.chips.is_empty() {
-                        let mut remove_idx: Option<usize> = None;
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                            for (idx, chip) in self.chips.iter().enumerate() {
-                                Frame::none()
-                                    .fill(p.bg_surface_elevated)
-                                    .stroke(Stroke::new(1.0_f32, p.border_subtle))
-                                    .rounding(Rounding::same(RADIUS_BTN))
-                                    .inner_margin(Margin::symmetric(7.0, 3.0))
-                                    .show(ui, |ui| {
-                                        ui.horizontal(|ui| {
-                                            ui.spacing_mut().item_spacing.x = 5.0;
-                                            if let Some(ref tex) = chip.texture {
-                                                ui.image((tex.id(), Vec2::new(22.0, 18.0)));
-                                            }
-                                            ui.label(
-                                                RichText::new(&chip.label)
-                                                    .size(11.5)
-                                                    .color(p.text_primary),
-                                            );
-                                            if icons::ghost_icon_button(
-                                                ui,
-                                                Icon::Close,
-                                                16.0,
-                                                false,
-                                                false,
-                                                "",
-                                            )
-                                            .clicked()
-                                            {
-                                                remove_idx = Some(idx);
-                                            }
+                        // Removable Attachment & Thumbnail Chips inside top of composer card
+                        if !self.chips.is_empty() {
+                            let mut remove_idx: Option<usize> = None;
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                                for (idx, chip) in self.chips.iter().enumerate() {
+                                    Frame::none()
+                                        .fill(p.bg_surface_elevated)
+                                        .stroke(Stroke::new(1.0_f32, p.border_subtle))
+                                        .rounding(Rounding::same(RADIUS_BTN))
+                                        .inner_margin(Margin::symmetric(7.0, 3.0))
+                                        .show(ui, |ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.spacing_mut().item_spacing.x = 5.0;
+                                                if let Some(ref tex) = chip.texture {
+                                                    ui.image((tex.id(), Vec2::new(22.0, 18.0)));
+                                                }
+                                                ui.label(
+                                                    RichText::new(&chip.label)
+                                                        .size(11.5)
+                                                        .color(p.text_primary),
+                                                );
+                                                if icons::ghost_icon_button(
+                                                    ui,
+                                                    Icon::Close,
+                                                    16.0,
+                                                    false,
+                                                    false,
+                                                    "",
+                                                )
+                                                .clicked()
+                                                {
+                                                    remove_idx = Some(idx);
+                                                }
+                                            });
                                         });
-                                    });
-                            }
-                        });
-                        if let Some(i) = remove_idx {
-                            let removed = self.chips.remove(i);
-                            if removed.is_temp_clipboard {
-                                if let Some(path) = removed.path {
-                                    let _ = std::fs::remove_file(&path);
-                                    self.temp_clipboard_files.retain(|tp| tp != &path);
-                                }
-                            }
-                        }
-                        ui.add_space(6.0);
-                    }
-
-                    let resp = ui.add(
-                        egui::TextEdit::multiline(&mut self.input)
-                            .id(Id::new("composer_input"))
-                            .hint_text(RichText::new(s.input_placeholder).color(p.text_muted))
-                            .font(FontId::proportional(FONT_CHAT))
-                            .desired_rows(2)
-                            .desired_width(f32::INFINITY)
-                            .frame(false),
-                    );
-                    self.composer_focused_last_frame = resp.has_focus();
-
-                    ui.add_space(6.0);
-
-                    // Serene minimal bottom bar: `+` attach/snap · synced Model Pill · cobalt Send
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-
-                        if icons::ghost_icon_button(
-                            ui,
-                            Icon::Attach,
-                            28.0,
-                            false,
-                            false,
-                            s.error_snap_btn,
-                        )
-                        .clicked()
-                        {
-                            self.trigger_error_1s_snap();
-                        }
-
-                        // Synced Model Selector Pill
-                        let current_label = MODEL_PRESETS
-                            .iter()
-                            .find(|(_, id, _)| *id == self.model_id)
-                            .map(|(l, _, _)| *l)
-                            .unwrap_or("Gemini 2.5 Pro");
-                        let mut picked_model: Option<&str> = None;
-                        egui::ComboBox::from_id_salt("composer_model_pill")
-                            .selected_text(
-                                RichText::new(current_label)
-                                    .size(FONT_CONTROL)
-                                    .color(p.text_secondary),
-                            )
-                            .show_ui(ui, |ui| {
-                                for (lbl, id, _) in MODEL_PRESETS {
-                                    if ui.selectable_label(self.model_id == id, lbl).clicked() {
-                                        picked_model = Some(id);
-                                    }
                                 }
                             });
-                        if let Some(m) = picked_model {
-                            self.set_model(m);
+                            if let Some(i) = remove_idx {
+                                let removed = self.chips.remove(i);
+                                if removed.is_temp_clipboard {
+                                    if let Some(path) = removed.path {
+                                        let _ = std::fs::remove_file(&path);
+                                        self.temp_clipboard_files.retain(|tp| tp != &path);
+                                    }
+                                }
+                            }
+                            ui.add_space(6.0);
                         }
 
-                        // Right-aligned 28x28 circular cobalt Send / Steer button (+ Stop)
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let is_running =
-                                self.swarm.active_worker().status == WorkerStatus::Running;
-                            let tip = if is_running { s.steer_send } else { s.send };
-                            let can_send = !self.input.trim().is_empty() || !self.chips.is_empty();
-                            if send_circle_btn(ui, can_send || is_running, tip, p).clicked() {
-                                send_triggered = true;
-                            }
-                            if is_running
-                                && icons::ghost_icon_button(
-                                    ui,
-                                    Icon::Stop,
-                                    26.0,
-                                    false,
-                                    true,
-                                    s.stop,
-                                )
-                                .clicked()
+                        let resp = ui.add(
+                            egui::TextEdit::multiline(&mut self.input)
+                                .id(Id::new("composer_input"))
+                                .hint_text(RichText::new(s.input_placeholder).color(p.text_muted))
+                                .font(FontId::proportional(FONT_CHAT))
+                                .desired_rows(2)
+                                .desired_width(inner_w)
+                                .frame(false),
+                        );
+                        self.composer_focused_last_frame = resp.has_focus();
+
+                        ui.add_space(6.0);
+
+                        // Serene minimal bottom bar: `+` · synced Model Pill · cobalt Send
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+
+                            if icons::ghost_icon_button(
+                                ui,
+                                Icon::Attach,
+                                28.0,
+                                false,
+                                false,
+                                s.error_snap_btn,
+                            )
+                            .clicked()
                             {
-                                self.swarm.stop_active();
-                                self.set_toast(s.toast_stopped);
+                                self.trigger_error_1s_snap();
                             }
+
+                            // Synced Model Selector Pill
+                            let current_label = MODEL_PRESETS
+                                .iter()
+                                .find(|(_, id, _)| *id == self.model_id)
+                                .map(|(l, _, _)| *l)
+                                .unwrap_or("Gemini 2.5 Pro");
+                            let mut picked_model: Option<&str> = None;
+                            egui::ComboBox::from_id_salt("composer_model_pill")
+                                .selected_text(
+                                    RichText::new(current_label)
+                                        .size(FONT_CONTROL)
+                                        .color(p.text_secondary),
+                                )
+                                .show_ui(ui, |ui| {
+                                    for (lbl, id, _) in MODEL_PRESETS {
+                                        if ui.selectable_label(self.model_id == id, lbl).clicked() {
+                                            picked_model = Some(id);
+                                        }
+                                    }
+                                });
+                            if let Some(m) = picked_model {
+                                self.set_model(m);
+                            }
+
+                            // Right-aligned 28x28 circular cobalt Send / Steer button (+ Stop)
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let is_running =
+                                    self.swarm.active_worker().status == WorkerStatus::Running;
+                                let tip = if is_running { s.steer_send } else { s.send };
+                                let can_send =
+                                    !self.input.trim().is_empty() || !self.chips.is_empty();
+                                if send_circle_btn(ui, can_send || is_running, tip, p).clicked() {
+                                    send_triggered = true;
+                                }
+                                if is_running
+                                    && icons::ghost_icon_button(
+                                        ui,
+                                        Icon::Stop,
+                                        26.0,
+                                        false,
+                                        true,
+                                        s.stop,
+                                    )
+                                    .clicked()
+                                {
+                                    self.swarm.stop_active();
+                                    self.set_toast(s.toast_stopped);
+                                }
+                            });
                         });
                     });
                 });
@@ -3107,8 +3124,9 @@ impl GeminiDockApp {
         // Floating `@` / `/` Autocomplete Area ABOVE composer (never pushes composer off-screen!)
         if !popup_items.is_empty() && !popup_applied && composer_rect != Rect::NOTHING {
             let popup_w = composer_rect.width().min(480.0);
-            let max_h = 228.0_f32;
-            let est_h = (32.0 + (popup_items.len().min(7) as f32) * 28.0).min(max_h);
+            let max_h = 308.0_f32;
+            let visible_rows = popup_items.len().min(9) as f32;
+            let est_h = (38.0 + visible_rows * 29.0).min(max_h);
             let anchor_y = (composer_rect.top() - est_h - 8.0).max(42.0);
             let anchor_pos = Pos2::new(composer_rect.left(), anchor_y);
 
@@ -3139,6 +3157,7 @@ impl GeminiDockApp {
                                 .id_salt("autocomplete_scroll")
                                 .max_height(max_h - 36.0)
                                 .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.y = 3.0;
                                     for (idx, item) in popup_items.iter().enumerate() {
                                         let selected = idx == self.popup_selected;
                                         let resp = draw_popup_row(ui, item, selected, p);
@@ -3188,7 +3207,7 @@ impl GeminiDockApp {
             _ => 520.0,
         };
         let sheet_w = (screen.width() - 28.0).min(max_w).max(280.0);
-        let sheet_max_h = (screen.height() - 80.0).max(260.0);
+        let sheet_max_h = (screen.height() - 48.0).max(260.0);
         let (anchor, offset) = if self.overlay == OverlayKind::Search {
             (Align2::CENTER_TOP, Vec2::new(0.0, 56.0))
         } else {
@@ -3747,7 +3766,7 @@ impl GeminiDockApp {
         self.draw_sheet_header(ui, Icon::Key, s.login_modal_title, p);
         ScrollArea::vertical()
             .id_salt("login_sheet_scroll")
-            .max_height(460.0)
+            .max_height(540.0)
             .show(ui, |ui| {
                 self.draw_account_backends_body(ui, ctx, p);
             });
@@ -3761,7 +3780,7 @@ impl GeminiDockApp {
             .fill(p.accent_tint)
             .stroke(Stroke::new(1.0_f32, p.border_default))
             .rounding(Rounding::same(RADIUS_BTN))
-            .inner_margin(Margin::same(10.0))
+            .inner_margin(Margin::same(8.0))
             .show(ui, |ui| {
                 ui.horizontal_top(|ui| {
                     paint_inline_icon(ui, Icon::Shield, 15.0, p.accent);
@@ -3775,14 +3794,14 @@ impl GeminiDockApp {
                     );
                 });
             });
-        ui.add_space(10.0);
+        ui.add_space(6.0);
         ui.label(
             RichText::new(s.settings_cli_status)
                 .size(11.5)
                 .strong()
                 .color(p.text_muted),
         );
-        ui.add_space(6.0);
+        ui.add_space(4.0);
 
         // Card 1: Official Gemini CLI
         let gemini_active = self.backend_kind == BackendKind::GeminiCli;
@@ -3797,7 +3816,7 @@ impl GeminiDockApp {
                 },
             ))
             .rounding(Rounding::same(10.0))
-            .inner_margin(Margin::same(12.0))
+            .inner_margin(Margin::same(10.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -3860,7 +3879,7 @@ impl GeminiDockApp {
                 });
             });
 
-        ui.add_space(8.0);
+        ui.add_space(6.0);
 
         // Card 2: Antigravity CLI (agy)
         let agy_active = self.backend_kind == BackendKind::AntigravityCli;
@@ -3875,7 +3894,7 @@ impl GeminiDockApp {
                 },
             ))
             .rounding(Rounding::same(10.0))
-            .inner_margin(Margin::same(12.0))
+            .inner_margin(Margin::same(10.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -3911,7 +3930,7 @@ impl GeminiDockApp {
                 });
             });
 
-        ui.add_space(8.0);
+        ui.add_space(6.0);
 
         // Card 3: Local / OpenAI-Compatible AI
         let local_active = self.backend_kind == BackendKind::LocalOpenAi;
@@ -3926,7 +3945,7 @@ impl GeminiDockApp {
                 },
             ))
             .rounding(Rounding::same(10.0))
-            .inner_margin(Margin::same(12.0))
+            .inner_margin(Margin::same(10.0))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -3980,7 +3999,7 @@ impl GeminiDockApp {
                             .desired_width(160.0),
                     );
                 });
-                ui.add_space(8.0);
+                ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
                     if primary_btn(ui, s.save_btn, p).clicked() {
                         let key = self.local_api_key_input.trim();

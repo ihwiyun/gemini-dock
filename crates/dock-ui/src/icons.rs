@@ -261,12 +261,12 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         }
 
         Icon::Settings => {
-            // 3 modern horizontal equalizer sliders
-            let knob_r = (side * 0.085).max(1.5);
-            let rows = [(0.24, 0.34), (0.50, 0.68), (0.76, 0.42)];
+            // 2 spacious horizontal sliders (stays razor-crisp at 14-18px)
+            let knob_r = (side * 0.105).max(1.8);
+            let rows = [(0.32, 0.36), (0.68, 0.64)];
             for (y, kx) in rows {
-                painter.line_segment([pt(0.14, y), pt(kx - 0.10, y)], stroke);
-                painter.line_segment([pt(kx + 0.10, y), pt(0.86, y)], stroke);
+                painter.line_segment([pt(0.14, y), pt(kx - 0.12, y)], stroke);
+                painter.line_segment([pt(kx + 0.12, y), pt(0.86, y)], stroke);
                 painter.circle_stroke(pt(kx, y), knob_r, stroke);
             }
         }
@@ -558,11 +558,11 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         }
 
         Icon::Moon => {
-            // Mathematically joined crescent moon (exact circle-circle intersection)
-            let mut pts = sample_arc(pt(0.50, 0.50), side * 0.34, 0.245, 4.60, 16);
+            // Two separate open arcs avoid acute miter spikes at the crescent tips
+            let outer = sample_arc(pt(0.50, 0.50), side * 0.34, 0.245, 4.60, 16);
             let inner = sample_arc(pt(0.66, 0.36), side * 0.28, 3.93, 0.91, 12);
-            pts.extend(inner);
-            painter.add(Shape::closed_line(pts, stroke));
+            painter.add(Shape::line(outer, stroke));
+            painter.add(Shape::line(inner, stroke));
         }
 
         Icon::Key => {

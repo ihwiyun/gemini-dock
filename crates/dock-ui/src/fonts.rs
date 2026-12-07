@@ -62,6 +62,14 @@ fn windows_user_fonts_dir() -> Option<PathBuf> {
     })
 }
 
+/// Returns true when `path` is Windows Yu Gothic, whose tall ascender box benefits from
+/// a subtle downward baseline tweak to align cleanly with Segoe UI Latin glyphs.
+fn is_yugothic_font(path: &std::path::Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.to_ascii_lowercase().starts_with("yugoth"))
+}
+
 /// Attempts to read the first existing font file from `candidates` and inserts it into `fonts`.
 fn load_first_available(
     fonts: &mut FontDefinitions,
@@ -74,6 +82,9 @@ fn load_first_available(
             if let Ok(bytes) = std::fs::read(path) {
                 let mut data = FontData::from_owned(bytes);
                 data.index = ttc_index;
+                if is_yugothic_font(path) {
+                    data.tweak.y_offset_factor = 0.14;
+                }
                 fonts.font_data.insert(key.to_string(), data);
                 return Some(key.to_string());
             }
@@ -118,17 +129,18 @@ pub fn configure_fonts(ctx: &egui::Context, lang_code: &str) {
             mono_prefix.push(name);
         }
 
-        // 3. Single locale-prioritized CJK font (saves ~27-34 MB vs eager all-CJK loading
-        //    and eliminates Korean Han-unification glyph bleed in Japanese / Chinese).
-        let cjk_candidates: Vec<PathBuf> = match bucket {
+        // 3. Locale-primary CJK font first (prevents Han-unification glyph bleed), followed
+        //    by minimal secondary CJK fallback(s) so mixed-script UI labels (e.g. "简体中文",
+        //    "한국어", "日本語" in Settings) never render tofu (`□`) in any locale.
+        let primary_cjk: Vec<PathBuf> = match bucket {
             LocaleBucket::Korean | LocaleBucket::Latin => vec![
                 sys_fonts.join("malgun.ttf"),
-                sys_fonts.join("YuGothR.ttc"),
                 sys_fonts.join("msyh.ttc"),
+                sys_fonts.join("YuGothR.ttc"),
             ],
             LocaleBucket::Japanese => vec![
-                sys_fonts.join("YuGothR.ttc"),
                 sys_fonts.join("meiryo.ttc"),
+                sys_fonts.join("YuGothR.ttc"),
                 sys_fonts.join("msyh.ttc"),
             ],
             LocaleBucket::SimplifiedChinese => vec![
@@ -137,8 +149,29 @@ pub fn configure_fonts(ctx: &egui::Context, lang_code: &str) {
                 sys_fonts.join("YuGothR.ttc"),
             ],
         };
-        if let Some(name) = load_first_available(&mut fonts, "os_cjk_primary", &cjk_candidates, 0) {
+        if let Some(name) = load_first_available(&mut fonts, "os_cjk_primary", &primary_cjk, 0) {
             prop_prefix.push(name);
+        }
+
+        let fallback_cjk: Vec<PathBuf> = match bucket {
+            LocaleBucket::Korean | LocaleBucket::Latin => {
+                vec![sys_fonts.join("msyh.ttc"), sys_fonts.join("simhei.ttf")]
+            }
+            LocaleBucket::Japanese | LocaleBucket::SimplifiedChinese => {
+                vec![sys_fonts.join("malgun.ttf")]
+            }
+        };
+        if let Some(name) = load_first_available(&mut fonts, "os_cjk_fallback", &fallback_cjk, 0) {
+            prop_prefix.push(name);
+        }
+
+        // Japanese primary (YuGothR/Meiryo) + Korean fallback still lacks Simplified Chinese
+        // glyphs like `简` (U+7B80) shown in the Settings language switcher.
+        if bucket == LocaleBucket::Japanese {
+            let sc = [sys_fonts.join("msyh.ttc"), sys_fonts.join("simhei.ttf")];
+            if let Some(name) = load_first_available(&mut fonts, "os_cjk_sc", &sc, 0) {
+                prop_prefix.push(name);
+            }
         }
     } else if cfg!(target_os = "macos") {
         if let Some(name) = load_first_available(

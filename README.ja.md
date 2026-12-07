@@ -35,6 +35,19 @@
 
 </details>
 
+<details>
+<summary><strong>ライトテーマ・コンパクトサイドバー・設定・ガイド付きログインを見る</strong></summary>
+
+| ライトテーマ | コンパクト右サイドバー |
+| :---: | :---: |
+| <img src="docs/screenshots/preview-light.png" alt="ライトテーマ" width="440" /> | <img src="docs/screenshots/preview-sidebar.png" alt="コンパクト右サイドバー" width="260" /> |
+
+| タブ式設定画面 | ガイド付き公式 CLI サインイン |
+| :---: | :---: |
+| <img src="docs/screenshots/preview-settings.png" alt="タブ式設定画面" width="440" /> | <img src="docs/screenshots/preview-login.png" alt="ガイド付き公式 CLI サインイン" width="440" /> |
+
+</details>
+
 ---
 
 ## なぜ `gemini-dock` なのか？
@@ -43,7 +56,7 @@
 
 | 比較項目 | `gemini-dock` | 通常のターミナル CLI | ブラウザ版 Gemini | Electron / IDE 専用サイドバー |
 | :--- | :--- | :--- | :--- | :--- |
-| **サイズとメモリ** | 小さな単一ポータブルバイナリ＆軽量ネイティブメモリ | 軽量だがターミナル限定 | ブラウザタブの負荷あり | 重い同梱ブラウザ＆高いメモリ消費 |
+| **サイズとメモリ** | 約 11 MB の単一ポータブルバイナリ＆軽量ネイティブメモリ | 軽量だがターミナル限定 | ブラウザタブの負荷あり | 重い同梱ブラウザ＆高いメモリ消費 |
 | **対応エディタ** | JetBrains、Neovim、VS Code、Unity、ターミナルなど自由 | ターミナルのみ | 別ブラウザへ頻繁に切替 | 単一 IDE に固定 |
 | **画像＆エラースナップ** | `Ctrl+V` スクショ貼付＆`Ctrl+Shift+E` 1秒エラー+diff 添付 | テキスト中心 | 手動アップロード＆コピペ | プラグイン依存 |
 | **コードカード＆引き継ぎ** | シンタックス色分けカード、ワンクリック Copy＆**Copy Handoff** | 素のテキスト出力 | ワークスペース文脈なし | エディタ内に限定 |

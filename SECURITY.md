@@ -20,8 +20,7 @@ Security, privacy, and strict respect for third-party Terms of Service are found
 
 | Version | Supported |
 | :--- | :---: |
-| Latest release (`0.2.x`) | :white_check_mark: |
-| Older tags (`0.1.x`) | :x: |
+| Latest release (`0.1.x`) | :white_check_mark: |
 
 ## Reporting a Vulnerability
 

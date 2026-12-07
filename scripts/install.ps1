@@ -2,7 +2,7 @@
 # Usage:
 #   irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
 # Optional version pin:
-#   $env:GEMINI_DOCK_VERSION = "v0.2.0"; irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
+#   $env:GEMINI_DOCK_VERSION = "v0.1.0"; irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
 
 $ErrorActionPreference = "Stop"
 

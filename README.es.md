@@ -35,6 +35,19 @@
 
 </details>
 
+<details>
+<summary><strong>Ver Tema Claro, Barra Lateral Compacta, Ajustes e Inicio de Sesión Guiado</strong></summary>
+
+| Tema Claro | Barra Lateral Compacta |
+| :---: | :---: |
+| <img src="docs/screenshots/preview-light.png" alt="Tema claro" width="440" /> | <img src="docs/screenshots/preview-sidebar.png" alt="Barra lateral compacta" width="260" /> |
+
+| Ajustes por Pestañas | Inicio de Sesión Guiado (CLI Oficial) |
+| :---: | :---: |
+| <img src="docs/screenshots/preview-settings.png" alt="Ajustes por pestañas" width="440" /> | <img src="docs/screenshots/preview-login.png" alt="Inicio de sesión guiado" width="440" /> |
+
+</details>
+
 ---
 
 ## ¿Por qué elegir `gemini-dock`?
@@ -43,7 +56,7 @@ La mayoría de las aplicaciones de escritorio de IA empaquetan un navegador web 
 
 | Capacidad | `gemini-dock` | CLI en Terminal | Gemini en el Navegador | Barras Laterales Electron / por IDE |
 | :--- | :--- | :--- | :--- | :--- |
-| **Tamaño y Memoria** | Pequeño binario portátil único y memoria nativa ligera | Ligero, pero solo texto | Carga adicional de pestañas | Motor de navegador pesado y alto consumo |
+| **Tamaño y Memoria** | Binario portátil único de ~11 MB y memoria nativa ligera | Ligero, pero solo texto | Carga adicional de pestañas | Motor de navegador pesado y alto consumo |
 | **Compatible con Todo** | JetBrains, Neovim, VS Code, Unity, terminales y más | Solo dentro de la terminal | Ventana aparte con cambio constante | Atado a un solo editor |
 | **Capturas y Errores** | `Ctrl+V` para capturas y `Ctrl+Shift+E` (error + diff en 1 seg) | Flujo basado solo en texto | Subida manual y copiar/pegar | Varía según el complemento |
 | **Código y Traspaso** | Tarjetas con resaltado, Copiar en 1 clic y **Copy Handoff** | Texto plano en terminal | Copiado manual sin contexto local | Fragmentos limitados al editor |

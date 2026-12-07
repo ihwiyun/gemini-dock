@@ -35,6 +35,19 @@
 
 </details>
 
+<details>
+<summary><strong>라이트 테마, 컴팩트 사이드바, 설정 및 공식 CLI 로그인 화면 보기</strong></summary>
+
+| 라이트 테마 | 컴팩트 우측 사이드바 |
+| :---: | :---: |
+| <img src="docs/screenshots/preview-light.png" alt="라이트 테마 화면" width="440" /> | <img src="docs/screenshots/preview-sidebar.png" alt="컴팩트 우측 사이드바" width="260" /> |
+
+| 탭형 설정 화면 | 가이드 공식 CLI 로그인 |
+| :---: | :---: |
+| <img src="docs/screenshots/preview-settings.png" alt="탭형 설정 화면" width="440" /> | <img src="docs/screenshots/preview-login.png" alt="가이드 공식 CLI 로그인" width="440" /> |
+
+</details>
+
 ---
 
 ## 왜 `gemini-dock`인가요?
@@ -43,7 +56,7 @@
 
 | 항목 | `gemini-dock` | 일반 터미널 CLI | 브라우저 Gemini | Electron / IDE 전용 사이드바 |
 | :--- | :--- | :--- | :--- | :--- |
-| **용량 및 메모리** | 가벼운 단일 포터블 바이너리 & 낮은 네이티브 메모리 | 가볍지만 터미널 전용 | 브라우저 탭 리소스 소모 | 무거운 내장 브라우저 엔진 & 높은 메모리 점유 |
+| **용량 및 메모리** | 약 11 MB 단일 포터블 바이너리 & 낮은 네이티브 메모리 | 가볍지만 터미널 전용 | 브라우저 탭 리소스 소모 | 무거운 내장 브라우저 엔진 & 높은 메모리 점유 |
 | **에디터 호환성** | JetBrains, Neovim, VS Code, Unity, 터미널 어디서나 | 터미널 창에 한정 | 별도 브라우저 창 전환 필요 | 특정 IDE 한 곳에 종속 |
 | **스크린샷 & 에러 스냅** | `Ctrl+V` 이미지 붙여넣기 & `Ctrl+Shift+E` 1초 에러+diff 스냅 | 텍스트 중심 | 수동 파일 첨부 및 복사/붙여넣기 | 플러그인마다 상이 |
 | **코드 카드 & 핸드오프** | 구문 강조 코드 카드, 원클릭 복사 & **핸드오프 복사** | 일반 터미널 텍스트 | 워크스페이스 맥락 없는 수동 복사 | 특정 에디터 내부로 제한 |
