@@ -9,7 +9,7 @@
 [![CI Build](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/ihwiyun/gemini-dock?display_name=tag)](https://github.com/ihwiyun/gemini-dock/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Google ToS Compliant](https://img.shields.io/badge/Google%20ToS-100%25%20Compliant-2ea44f.svg)](#구글-약관-준수-및-프롬프트-인젝션-방어)
+[![Google ToS](https://img.shields.io/badge/Google%20ToS-Reviewed%202026--12--07-2ea44f.svg)](#구글-약관-준수-및-프롬프트-인젝션-방어)
 
 </div>
 
@@ -65,7 +65,8 @@ cargo build --release
 
 ## 구글 약관 준수 및 프롬프트 인젝션 방어
 
-- **구글 약관 100% 준수**: 비공식 OAuth 토큰 추출, 비공개 API 리버스 엔지니어링, Antigravity/IDE 후킹 코드는 **단 1줄도 포함하지 않습니다.** 오직 구글 공식 오픈소스 [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli)(Apache-2.0) 프로세스 실행 또는 사용자가 직접 띄운 로컬 OpenAI 호환 서버(`/v1/chat/completions`, 예: `Rust_NoHalf`) 연결만 지원합니다.
+- **구글 약관 준수 설계 (2026년 12월 7일 기준 검토)**: 비공식 OAuth 토큰 추출, 비공개 API 리버스 엔지니어링, Antigravity/IDE 후킹 코드는 **단 1줄도 포함하지 않습니다.** 오직 구글 공식 오픈소스 [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli)(Apache-2.0) 프로세스 실행 또는 사용자가 직접 띄운 로컬 OpenAI 호환 서버(`/v1/chat/completions`, 예: `Rust_NoHalf`) 연결만 지원합니다.
+  > **유의사항**: 본 프로젝트는 **2026년 12월 7일 기준** 구글 서비스 약관 및 정책을 준수하도록 설계되었으나, 외부 정책은 예고 없이 변경될 수 있으므로 향후에도 완벽하고 절대적인 약관 준수를 보장하지는 않습니다. 사용자는 최신 정책 준수 여부를 스스로 확인하고 사용할 책임이 있습니다.
 - **프라이버시/텔레메트리 0줄**: 외부 서버로 분석 데이터나 로그를 전송하지 않습니다.
 - **프롬프트 인젝션 및 위험 명령 다층 방어**:
 

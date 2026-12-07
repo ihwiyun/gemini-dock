@@ -9,7 +9,7 @@
 [![CI Build](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/ihwiyun/gemini-dock?display_name=tag)](https://github.com/ihwiyun/gemini-dock/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
-[![Google ToS Compliant](https://img.shields.io/badge/Google%20ToS-100%25%20Compliant-2ea44f.svg)](#google-tos-compliance--prompt-injection-guard)
+[![Google ToS](https://img.shields.io/badge/Google%20ToS-Reviewed%202026--12--07-2ea44f.svg)](#google-tos-compliance--prompt-injection-guard)
 
 </div>
 
@@ -74,7 +74,8 @@ cargo build --release
 
 ## Google ToS Compliance & Prompt Injection Guard
 
-- **100% Google Terms of Service Compliant**: `gemini-dock` contains **zero lines** of unofficial OAuth token extraction, private API reverse engineering, or IDE client hooking. It solely executes the official open-source [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) (Apache-2.0) CLI or connects to your own local OpenAI-compatible server.
+- **Designed for Google Terms of Service Compliance (Reviewed Dec 7, 2026)**: `gemini-dock` contains **zero lines** of unofficial OAuth token extraction, private API reverse engineering, or IDE client hooking. It solely executes the official open-source [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) (Apache-2.0) CLI or connects to your own local OpenAI-compatible server.
+  > **Disclaimer**: While this project was built to align with Google's Terms of Service as of **December 7, 2026**, third-party policies may change over time. Absolute or perpetual compliance cannot be guaranteed, and users remain responsible for ensuring their usage complies with the latest applicable terms.
 - **Zero Telemetry**: No analytics, crash reporting, or external logging.
 - **Defense-in-Depth Prompt Injection Guard**:
 
