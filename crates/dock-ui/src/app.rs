@@ -1582,9 +1582,8 @@ impl GeminiDockApp {
             {
                 let sh_single = bin_str.replace('\'', "'\\''");
                 let apple_escaped = sh_single.replace('\\', "\\\\").replace('"', "\\\"");
-                let apple = format!(
-                    "tell application \"Terminal\" to do script \"'{apple_escaped}'\""
-                );
+                let apple =
+                    format!("tell application \"Terminal\" to do script \"'{apple_escaped}'\"");
                 Command::new("osascript")
                     .args(["-e", &apple])
                     .spawn()
@@ -2474,9 +2473,8 @@ impl GeminiDockApp {
                             if self.docked_right {
                                 self.is_maximized = false;
                                 ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
-                                let mon = ctx.input(|i| {
-                                    i.viewport().monitor_size.map(|m| (m.x, m.y))
-                                });
+                                let mon =
+                                    ctx.input(|i| i.viewport().monitor_size.map(|m| (m.x, m.y)));
                                 let r = right_dock_rect_for_monitor(
                                     SIDEBAR_DOCK_WIDTH,
                                     true,
@@ -4189,8 +4187,7 @@ impl GeminiDockApp {
                                 .find(|(_, id, _)| *id == self.model_id)
                                 .map(|(l, _, _)| *l)
                                 .unwrap_or("Gemini 2.5 Pro");
-                            if let Some(m) =
-                                model_picker_pill(ui, current_label, &self.model_id, p)
+                            if let Some(m) = model_picker_pill(ui, current_label, &self.model_id, p)
                             {
                                 self.set_model(m);
                             }
@@ -5022,9 +5019,7 @@ impl GeminiDockApp {
                         bottom: 24.0,
                     })
                     .show(ui, |ui| {
-                        ui.set_width(
-                            (detail_w - h_pad - MODAL_SCROLL_RIGHT_PAD - 4.0).max(160.0),
-                        );
+                        ui.set_width((detail_w - h_pad - MODAL_SCROLL_RIGHT_PAD - 4.0).max(160.0));
                         match active_tab {
                             SettingsTab::General => self.draw_settings_general(ui, ctx, p),
                             SettingsTab::Appearance => self.draw_settings_appearance(ui, ctx, p),
@@ -5081,11 +5076,17 @@ impl GeminiDockApp {
 
             // Row 2: Workspace Folder + 1-click Native Browse
             ui.add_space(10.0);
-            settings_split_row(ui, s.settings_workspace, s.settings_workspace_desc, p, |ui| {
-                if theme::secondary_button(ui, s.browse_folder_btn, &p).clicked() {
-                    self.trigger_folder_picker(FolderPickTarget::Workspace);
-                }
-            });
+            settings_split_row(
+                ui,
+                s.settings_workspace,
+                s.settings_workspace_desc,
+                p,
+                |ui| {
+                    if theme::secondary_button(ui, s.browse_folder_btn, &p).clicked() {
+                        self.trigger_folder_picker(FolderPickTarget::Workspace);
+                    }
+                },
+            );
             ui.add_space(8.0);
             ui.allocate_ui_with_layout(
                 Vec2::new(inner_w, CONTROL_HEIGHT),
@@ -5191,13 +5192,7 @@ impl GeminiDockApp {
             ui.add_space(8.0);
 
             let mut allow_ext = self.allow_explicit_external_files;
-            settings_toggle_row(
-                ui,
-                s.settings_allow_external_files,
-                None,
-                &mut allow_ext,
-                p,
-            );
+            settings_toggle_row(ui, s.settings_allow_external_files, None, &mut allow_ext, p);
             if allow_ext != self.allow_explicit_external_files {
                 self.allow_explicit_external_files = allow_ext;
                 self.sync_security_guard();
@@ -5306,13 +5301,7 @@ impl GeminiDockApp {
             ui.add_space(8.0);
 
             let prev_enter = self.enter_to_send;
-            settings_toggle_row(
-                ui,
-                s.settings_enter_send,
-                None,
-                &mut self.enter_to_send,
-                p,
-            );
+            settings_toggle_row(ui, s.settings_enter_send, None, &mut self.enter_to_send, p);
             if self.enter_to_send != prev_enter {
                 self.persist_settings();
             }
@@ -6811,8 +6800,11 @@ fn settings_nav_item(
         fg,
     );
     if let Some(dot_col) = dot {
-        ui.painter()
-            .circle_filled(Pos2::new(rect.right() - 10.0, rect.center().y), 3.0, dot_col);
+        ui.painter().circle_filled(
+            Pos2::new(rect.right() - 10.0, rect.center().y),
+            3.0,
+            dot_col,
+        );
     }
     resp
 }
@@ -7544,12 +7536,7 @@ fn active_tag(ui: &mut egui::Ui, label: &str, p: Palette) {
         });
 }
 
-fn draw_conn_test_state_block(
-    ui: &mut egui::Ui,
-    state: &ConnTestState,
-    s: &Strings,
-    p: Palette,
-) {
+fn draw_conn_test_state_block(ui: &mut egui::Ui, state: &ConnTestState, s: &Strings, p: Palette) {
     let (msg, col) = match state {
         ConnTestState::Idle => return,
         ConnTestState::Testing => (s.login_testing.to_string(), p.accent_soft),

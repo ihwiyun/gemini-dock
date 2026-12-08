@@ -438,8 +438,7 @@ fn spawn_linux_guarded(
                 rlim_cur: 0,
                 rlim_max: 0,
             };
-            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut cur_nofile) == 0
-                && cur_nofile.rlim_max > 0
+            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut cur_nofile) == 0 && cur_nofile.rlim_max > 0
             {
                 let cap_fd = 1024u64.min(cur_nofile.rlim_max);
                 let fd_lim = libc::rlimit {

@@ -558,7 +558,12 @@ pub fn segmented_control(
         let is_active = idx == selected;
         let resp = ui.interact(seg_rect, base_id.with(idx), Sense::click());
         resp.widget_info(|| {
-            WidgetInfo::selected(WidgetType::SelectableLabel, ui.is_enabled(), is_active, label)
+            WidgetInfo::selected(
+                WidgetType::SelectableLabel,
+                ui.is_enabled(),
+                is_active,
+                label,
+            )
         });
 
         if visible {

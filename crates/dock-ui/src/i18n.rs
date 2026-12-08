@@ -841,7 +841,8 @@ static KO: Strings = Strings {
     settings_allowed_folders_desc: "다른 드라이브나 폴더를 워크스페이스와 함께 허용합니다.",
     add_folder_btn: "+ 폴더 추가…",
     settings_no_extra_folders: "추가된 허용 폴더가 없습니다.",
-    settings_allow_external_files: "외부 드라이브 첨부 파일 자동 허용 (예: E: 작업 중 C: 파일 불러오기)",
+    settings_allow_external_files:
+        "외부 드라이브 첨부 파일 자동 허용 (예: E: 작업 중 C: 파일 불러오기)",
     settings_theme_desc: "창 테두리, 모달, 코드 블록에 테마가 즉시 적용됩니다.",
     settings_hotkey_desc: "어느 앱을 쓰든 단축키로 gemini-dock을 즉시 열고 숨깁니다.",
     settings_auto_edit_title: "자동 편집 모드",
@@ -862,7 +863,8 @@ static KO: Strings = Strings {
         "로그인 후 '연결 테스트'를 눌러주세요."
     ),
     login_gemini_api_key_label: "공식 GEMINI_API_KEY (Google AI Studio — 터미널 창 없이 바로 사용)",
-    login_gemini_api_key_hint: "공식 gemini CLI 프로세스의 GEMINI_API_KEY 환경 변수로만 전달됩니다.",
+    login_gemini_api_key_hint:
+        "공식 gemini CLI 프로세스의 GEMINI_API_KEY 환경 변수로만 전달됩니다.",
     clear_btn: "지우기",
     login_test_btn: "연결 테스트",
     login_testing: "확인 중…",
@@ -1405,8 +1407,7 @@ static ZH_CN: Strings = Strings {
     settings_allowed_folders_desc: "允许与工作区一起访问其他磁盘中的指定目录。",
     add_folder_btn: "+ 添加文件夹…",
     settings_no_extra_folders: "尚未添加额外允许的文件夹。",
-    settings_allow_external_files:
-        "自动允许跨盘符附件（例如在 E: 工作时附加 C: 中的文件）",
+    settings_allow_external_files: "自动允许跨盘符附件（例如在 E: 工作时附加 C: 中的文件）",
     settings_theme_desc: "立即应用于窗口边框、浮层卡片与代码块。",
     settings_hotkey_desc: "在任意桌面应用中快速唤出或隐藏 gemini-dock。",
     settings_auto_edit_title: "自动编辑模式",
