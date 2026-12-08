@@ -358,6 +358,15 @@ enum SearchTab {
     SkillsWorkflows,
 }
 
+enum SearchSkillWfMatch {
+    Workflow(WorkflowKind),
+    Skill {
+        key: String,
+        name: String,
+        desc: String,
+    },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum WorkflowKind {
     Goal,
@@ -4734,7 +4743,7 @@ impl GeminiDockApp {
         let query_trimmed = self.search_query.trim().to_string();
         let query_low = query_trimmed.to_ascii_lowercase();
 
-        let skill_wf_matches: Vec<(Option<WorkflowKind>, Option<(String, String, String)>)> =
+        let skill_wf_matches: Vec<SearchSkillWfMatch> =
             if self.search_tab == SearchTab::SkillsWorkflows {
                 let mut rows = Vec::new();
                 for wf in WorkflowKind::ALL {
@@ -4743,7 +4752,7 @@ impl GeminiDockApp {
                         || wf.cmd().contains(&query_low)
                         || desc.to_ascii_lowercase().contains(&query_low)
                     {
-                        rows.push((Some(wf), None));
+                        rows.push(SearchSkillWfMatch::Workflow(wf));
                     }
                 }
                 for sk in self.skills.skills() {
@@ -4751,10 +4760,11 @@ impl GeminiDockApp {
                         || sk.name.to_ascii_lowercase().contains(&query_low)
                         || sk.description.to_ascii_lowercase().contains(&query_low)
                     {
-                        rows.push((
-                            None,
-                            Some((skill_pin_key(sk), sk.name.clone(), sk.description.clone())),
-                        ));
+                        rows.push(SearchSkillWfMatch::Skill {
+                            key: skill_pin_key(sk),
+                            name: sk.name.clone(),
+                            desc: sk.description.clone(),
+                        });
                     }
                 }
                 rows
@@ -4899,30 +4909,39 @@ impl GeminiDockApp {
                                         .color(p.text_muted),
                                 );
                             } else {
-                                for (idx, (wf_opt, sk_opt)) in skill_wf_matches.iter().enumerate() {
+                                for (idx, item) in skill_wf_matches.iter().enumerate() {
                                     let is_sel = idx == self.search_selected;
-                                    if let Some(wf) = wf_opt {
-                                        let active = self.active_workflows.contains(wf);
-                                        let title = if active {
-                                            format!("{}  ✓", wf.cmd())
-                                        } else {
-                                            wf.cmd().to_string()
-                                        };
-                                        let row =
-                                            search_result_row(ui, &title, wf.desc(s), is_sel, p);
-                                        if row.clicked() || (enter_open && is_sel) {
-                                            toggle_wf = Some(*wf);
+                                    match item {
+                                        SearchSkillWfMatch::Workflow(wf) => {
+                                            let active = self.active_workflows.contains(wf);
+                                            let title = if active {
+                                                format!("{}  ✓", wf.cmd())
+                                            } else {
+                                                wf.cmd().to_string()
+                                            };
+                                            let row = search_result_row(
+                                                ui,
+                                                &title,
+                                                wf.desc(s),
+                                                is_sel,
+                                                p,
+                                            );
+                                            if row.clicked() || (enter_open && is_sel) {
+                                                toggle_wf = Some(*wf);
+                                            }
                                         }
-                                    } else if let Some((key, name, desc)) = sk_opt {
-                                        let pinned = self.pinned_skills.iter().any(|k| k == key);
-                                        let title = if pinned {
-                                            format!("/{name}  ✓")
-                                        } else {
-                                            format!("/{name}")
-                                        };
-                                        let row = search_result_row(ui, &title, desc, is_sel, p);
-                                        if row.clicked() || (enter_open && is_sel) {
-                                            toggle_skill_key = Some(key.clone());
+                                        SearchSkillWfMatch::Skill { key, name, desc } => {
+                                            let pinned = self.pinned_skills.contains(key);
+                                            let title = if pinned {
+                                                format!("/{name}  ✓")
+                                            } else {
+                                                format!("/{name}")
+                                            };
+                                            let row =
+                                                search_result_row(ui, &title, desc, is_sel, p);
+                                            if row.clicked() || (enter_open && is_sel) {
+                                                toggle_skill_key = Some(key.clone());
+                                            }
                                         }
                                     }
                                     ui.add_space(4.0);
@@ -8433,7 +8452,7 @@ mod tests {
             .as_ref()
             .and_then(|s| s.list_recent_sessions(40).ok())
             .unwrap_or_default();
-        let security_guard = SecurityGuard::new(workspace_root.clone());
+        let security_guard = SecurityGuard::with_allowed_roots(workspace_root.clone(), Vec::new());
         let (event_tx, event_rx) = SwarmOrchestrator::event_channel();
         let (bg_tx, bg_rx) = std_mpsc::channel();
         GeminiDockApp {
