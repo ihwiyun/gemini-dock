@@ -8638,30 +8638,30 @@ fn settings_split_row(
         return;
     }
 
-    // Dynamic height row: right_to_left top-aligned so wrapped multi-line descriptions never clip.
-    ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
-        ui.set_min_width(avail);
+    // Dynamic height left-to-right split row with explicit left column & right-aligned control.
+    let right_min_w = 228.0_f32.min(avail * 0.48);
+    let left_w = (avail - right_min_w - SPACE_CARD_GAP).max(140.0);
+    ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_CARD_GAP;
-        right_widget(ui);
-        let left_w = ui.available_width().max(120.0);
-        ui.vertical(|ui| {
-            ui.set_width(left_w);
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.add(
-                egui::Label::new(
-                    RichText::new(title)
-                        .size(FONT_CONTROL)
-                        .strong()
-                        .color(p.text_primary),
-                )
-                .wrap(),
-            );
-            if !desc.is_empty() {
-                ui.add(
-                    egui::Label::new(RichText::new(desc).size(FONT_META).color(p.text_muted))
-                        .wrap(),
-                );
-            }
+        ui.allocate_ui_with_layout(
+            Vec2::new(left_w, 0.0),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.set_width(left_w);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                let title_rt = RichText::new(title)
+                    .size(FONT_CONTROL)
+                    .strong()
+                    .color(p.text_primary);
+                ui.add(egui::Label::new(title_rt).wrap());
+                if !desc.is_empty() {
+                    let desc_rt = RichText::new(desc).size(FONT_META).color(p.text_muted);
+                    ui.add(egui::Label::new(desc_rt).wrap());
+                }
+            },
+        );
+        ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
+            right_widget(ui);
         });
     });
 }
@@ -8673,35 +8673,37 @@ fn settings_toggle_row(
     value: &mut bool,
     p: Palette,
 ) {
+    const TOGGLE_W: f32 = 36.0;
     let avail = ui.available_width();
+    let left_w = (avail - TOGGLE_W - SPACE_CARD_GAP).max(120.0);
     // Dynamic height toggle row so wrapped labels in ES/EN/JA/ZH/KO never collide with dividers.
-    ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
-        ui.set_min_width(avail);
+    ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = SPACE_CARD_GAP;
-        ui.vertical(|ui| {
-            ui.add_space(2.0);
-            theme::toggle_switch(ui, value, &p);
-        });
-        let left_w = ui.available_width().max(120.0);
-        ui.vertical(|ui| {
-            ui.set_width(left_w);
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.add(
-                egui::Label::new(
-                    RichText::new(title)
-                        .size(FONT_CONTROL)
-                        .strong()
-                        .color(p.text_primary),
-                )
-                .wrap(),
-            );
-            if let Some(sub) = desc {
-                ui.add(
-                    egui::Label::new(RichText::new(sub).size(FONT_META).color(p.text_secondary))
-                        .wrap(),
-                );
-            }
-        });
+        ui.allocate_ui_with_layout(
+            Vec2::new(left_w, 0.0),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.set_width(left_w);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                let title_rt = RichText::new(title)
+                    .size(FONT_CONTROL)
+                    .strong()
+                    .color(p.text_primary);
+                ui.add(egui::Label::new(title_rt).wrap());
+                if let Some(sub) = desc {
+                    let sub_rt = RichText::new(sub).size(FONT_META).color(p.text_secondary);
+                    ui.add(egui::Label::new(sub_rt).wrap());
+                }
+            },
+        );
+        ui.allocate_ui_with_layout(
+            Vec2::new(TOGGLE_W, 24.0),
+            Layout::top_down(Align::Max),
+            |ui| {
+                ui.add_space(2.0);
+                theme::toggle_switch(ui, value, &p);
+            },
+        );
     });
 }
 
