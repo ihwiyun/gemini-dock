@@ -333,11 +333,12 @@ impl SessionStore {
 }
 
 fn ensure_workspace_root_column(conn: &Connection) -> Result<(), rusqlite::Error> {
-    let has_workspace_root = {
+    let has_workspace_root;
+    {
         let mut stmt = conn.prepare("PRAGMA table_info(sessions)")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(1))?;
-        rows.flatten().any(|col| col == "workspace_root")
-    };
+        has_workspace_root = rows.flatten().any(|col| col == "workspace_root");
+    }
     if !has_workspace_root {
         conn.execute(
             "ALTER TABLE sessions ADD COLUMN workspace_root TEXT NOT NULL DEFAULT ''",
