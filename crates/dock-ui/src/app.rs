@@ -4330,8 +4330,8 @@ impl GeminiDockApp {
             });
 
         if let OverlayKind::Settings(tab) = self.overlay {
-            let dialog_w = (screen.width() - 32.0).min(SETTINGS_MODAL_W).max(340.0);
-            let dialog_h = (screen.height() - 48.0).min(SETTINGS_MODAL_H).max(340.0);
+            let dialog_w = (screen.width() - 32.0).clamp(340.0, SETTINGS_MODAL_W);
+            let dialog_h = (screen.height() - 48.0).clamp(340.0, SETTINGS_MODAL_H);
             let detail_bg = if self.theme_mode.is_dark() {
                 p.bg_canvas
             } else {

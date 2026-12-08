@@ -876,12 +876,9 @@ static KO: Strings = Strings {
     login_local_api_key: "API 키 (선택)",
     login_use_backend_btn: "사용",
     login_active_badge: "사용 중",
-    privacy_secret_guard_desc: concat!(
-        "프롬프트와 클립보드 첨부의 API 키·토큰을 외부 전송 전에 자동 감지·차단합니다."
-    ),
-    privacy_fullscreen_desc: concat!(
-        "전체화면 앱이나 게임 실행 시 항상 위 고정을 잠시 해제합니다."
-    ),
+    privacy_secret_guard_desc:
+        "프롬프트와 클립보드 첨부의 API 키·토큰을 외부 전송 전에 자동 감지·차단합니다.",
+    privacy_fullscreen_desc: "전체화면 앱이나 게임 실행 시 항상 위 고정을 잠시 해제합니다.",
 
     toast_image_attached: "클립보드 이미지가 첨부되었습니다",
     toast_error_snap_attached: "에러 스냅이 첨부되었습니다",
