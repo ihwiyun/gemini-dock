@@ -53,7 +53,7 @@ const COPY_BADGE_SECS: f64 = 1.6;
 const MAX_THUMBNAIL_PX: u32 = 96;
 const MODAL_SCROLL_RIGHT_PAD: f32 = 16.0;
 const SETTINGS_MODAL_W: f32 = 820.0;
-const SETTINGS_MODAL_H: f32 = 580.0;
+const OVERLAY_MODAL_MAX_H: f32 = 560.0;
 const SETTINGS_RAIL_W: f32 = 204.0;
 
 const MODEL_PRESETS: [(&str, &str, BackendKind); 4] = [
@@ -348,8 +348,109 @@ enum OverlayKind {
     None,
     Search,
     SkillsMcp,
-    History,
     Settings(SettingsTab),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SearchTab {
+    Conversations,
+    Files,
+    SkillsWorkflows,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum WorkflowKind {
+    Goal,
+    Swarm,
+    Boost,
+    Plan,
+    GrillMe,
+    Review,
+    Fix,
+}
+
+impl WorkflowKind {
+    const ALL: [WorkflowKind; 7] = [
+        WorkflowKind::Goal,
+        WorkflowKind::Swarm,
+        WorkflowKind::Boost,
+        WorkflowKind::Plan,
+        WorkflowKind::GrillMe,
+        WorkflowKind::Review,
+        WorkflowKind::Fix,
+    ];
+
+    const fn cmd(self) -> &'static str {
+        match self {
+            WorkflowKind::Goal => "/goal",
+            WorkflowKind::Swarm => "/swarm",
+            WorkflowKind::Boost => "/boost",
+            WorkflowKind::Plan => "/plan",
+            WorkflowKind::GrillMe => "/grill-me",
+            WorkflowKind::Review => "/review",
+            WorkflowKind::Fix => "/fix",
+        }
+    }
+
+    fn from_cmd(token: &str) -> Option<Self> {
+        match token {
+            "/goal" => Some(WorkflowKind::Goal),
+            "/swarm" => Some(WorkflowKind::Swarm),
+            "/boost" => Some(WorkflowKind::Boost),
+            "/plan" => Some(WorkflowKind::Plan),
+            "/grill-me" => Some(WorkflowKind::GrillMe),
+            "/review" => Some(WorkflowKind::Review),
+            "/fix" => Some(WorkflowKind::Fix),
+            _ => None,
+        }
+    }
+
+    fn desc(self, s: &Strings) -> &'static str {
+        match self {
+            WorkflowKind::Goal => s.slash_goal_desc,
+            WorkflowKind::Swarm => s.slash_swarm_desc,
+            WorkflowKind::Boost => s.slash_boost_desc,
+            WorkflowKind::Plan => s.slash_plan_desc,
+            WorkflowKind::GrillMe => s.slash_grill_desc,
+            WorkflowKind::Review => s.slash_review_desc,
+            WorkflowKind::Fix => s.slash_fix_desc,
+        }
+    }
+
+    const fn directive(self) -> &'static str {
+        match self {
+            WorkflowKind::Goal => concat!(
+                "Work thoroughly end-to-end until the full goal is completely achieved ",
+                "and verified with concrete checks before stopping."
+            ),
+            WorkflowKind::Swarm => "Split the task into dynamic parallel subtasks.",
+            WorkflowKind::Boost => concat!(
+                "Think systematically through architecture, invariants, edge cases, ",
+                "and verification before giving a concise, concrete answer."
+            ),
+            WorkflowKind::Plan => concat!(
+                "Draft a clear, step-by-step implementation and verification plan ",
+                "before editing any files. Highlight risks and affected files."
+            ),
+            WorkflowKind::GrillMe => concat!(
+                "Ask sharp, clarifying design questions ONE AT A TIME to stress-test ",
+                "requirements, edge cases, and trade-offs. Wait for my answer after each."
+            ),
+            WorkflowKind::Review => concat!(
+                "Review the attached git diff and workspace changes for bugs, security ",
+                "issues, regressions, and maintainability improvements."
+            ),
+            WorkflowKind::Fix => concat!(
+                "Diagnose the root cause from the attached error logs and diff, ",
+                "and propose a minimal, verified patch."
+            ),
+        }
+    }
+}
+
+enum ModelPickerAction {
+    SelectModel(&'static str),
+    OpenBackendSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -421,6 +522,7 @@ enum BgResult {
     },
     WorkflowDispatchDone {
         prompt: String,
+        workflows: Vec<WorkflowKind>,
         chip_label: Option<String>,
         chip_text: Option<String>,
     },
@@ -509,7 +611,8 @@ pub struct GeminiDockApp {
     tools: Option<Arc<ToolRegistry>>,
     agent_rules: Vec<AgentRuleEntry>,
     enabled_rule_paths: HashSet<PathBuf>,
-    pinned_skill_names: HashSet<String>,
+    pinned_skills: Vec<String>,
+    active_workflows: Vec<WorkflowKind>,
     skills: SkillLoader,
     mcp: McpRegistry,
     store: Option<SessionStore>,
@@ -550,6 +653,7 @@ pub struct GeminiDockApp {
     pending_secret_hits: Vec<SecretMatch>,
     pending_secret_prompt: Option<String>,
 
+    search_tab: SearchTab,
     search_query: String,
     search_needs_focus: bool,
     search_selected: usize,
@@ -558,6 +662,7 @@ pub struct GeminiDockApp {
     search_cancel: Arc<AtomicBool>,
     search_history_hits: Vec<HistoryHit>,
     search_file_hits: Vec<FileHit>,
+    last_overlay_sheet_rect: Rect,
 
     copied_msg_idx: Option<(usize, f64)>,
     toast: Option<(String, Instant)>,
@@ -628,7 +733,7 @@ impl GeminiDockApp {
         let store = SessionStore::open_default().ok();
         let saved_sessions = store
             .as_ref()
-            .and_then(|s| s.list_sessions(&workspace_root, 20).ok())
+            .and_then(|s| s.list_recent_sessions(40).ok())
             .unwrap_or_default();
         let workspace_entries = list_workspace_entries(&workspace_root, 250);
 
@@ -724,7 +829,8 @@ impl GeminiDockApp {
             tools,
             agent_rules,
             enabled_rule_paths,
-            pinned_skill_names: HashSet::new(),
+            pinned_skills: Vec::new(),
+            active_workflows: Vec::new(),
             skills,
             mcp,
             store,
@@ -759,6 +865,7 @@ impl GeminiDockApp {
             last_popup_query: String::new(),
             pending_secret_hits: Vec::new(),
             pending_secret_prompt: None,
+            search_tab: SearchTab::Conversations,
             search_query: String::new(),
             search_needs_focus: false,
             search_selected: 0,
@@ -767,6 +874,7 @@ impl GeminiDockApp {
             search_cancel: Arc::new(AtomicBool::new(false)),
             search_history_hits: Vec::new(),
             search_file_hits: Vec::new(),
+            last_overlay_sheet_rect: Rect::NOTHING,
             copied_msg_idx: None,
             toast: None,
             screenshot_out: opts.screenshot_out,
@@ -1058,14 +1166,57 @@ impl GeminiDockApp {
         self.sync_security_guard();
         self.refresh_rules_and_skills();
         self.workspace_entries = list_workspace_entries(&self.workspace_root, 250);
-        self.saved_sessions = self
-            .store
-            .as_ref()
-            .and_then(|s| s.list_sessions(&self.workspace_root, 20).ok())
-            .unwrap_or_default();
+        self.refresh_saved_sessions();
         if !self.show_onboarding {
             self.persist_settings();
         }
+    }
+
+    fn refresh_saved_sessions(&mut self) {
+        self.saved_sessions = self
+            .store
+            .as_ref()
+            .and_then(|s| s.list_recent_sessions(40).ok())
+            .unwrap_or_default();
+    }
+
+    fn delete_saved_session(&mut self, session_id: i64) {
+        if let Some(ref store) = self.store {
+            let _ = store.delete_session(session_id);
+        }
+        if self.swarm.active_worker().session_db_id == Some(session_id) {
+            self.start_new_chat();
+        }
+        self.refresh_saved_sessions();
+    }
+
+    fn is_skill_pinned(&self, sk: &SkillEntry) -> bool {
+        let key = skill_pin_key(sk);
+        self.pinned_skills.iter().any(|k| k == &key)
+    }
+
+    fn toggle_pinned_skill(&mut self, key: &str) {
+        if let Some(pos) = self.pinned_skills.iter().position(|k| k == key) {
+            self.pinned_skills.remove(pos);
+        } else {
+            self.pinned_skills.push(key.to_string());
+        }
+    }
+
+    fn toggle_workflow(&mut self, wf: WorkflowKind) {
+        if let Some(pos) = self.active_workflows.iter().position(|w| *w == wf) {
+            self.active_workflows.remove(pos);
+        } else {
+            self.active_workflows.push(wf);
+        }
+    }
+
+    fn pinned_skill_count(&self) -> usize {
+        self.skills
+            .skills()
+            .iter()
+            .filter(|sk| self.is_skill_pinned(sk))
+            .count()
     }
 
     fn build_active_context_block(&self, prompt: &str) -> String {
@@ -1083,50 +1234,11 @@ impl GeminiDockApp {
             .filter(|sk| {
                 let at_tok = format!("@{}", sk.name);
                 let slash_tok = format!("/{}", sk.name);
-                self.pinned_skill_names.contains(&sk.name)
-                    || prompt.contains(&at_tok)
-                    || prompt.contains(&slash_tok)
+                self.is_skill_pinned(sk) || prompt.contains(&at_tok) || prompt.contains(&slash_tok)
             })
             .collect();
 
         format_active_context(&enabled_rules, &active_skills)
-    }
-
-    fn active_context_summary(&self, s: &Strings) -> Option<String> {
-        let enabled_rules: Vec<&AgentRuleEntry> = self
-            .agent_rules
-            .iter()
-            .filter(|r| self.enabled_rule_paths.contains(&r.path))
-            .collect();
-        let skill_count = self
-            .skills
-            .skills()
-            .iter()
-            .filter(|sk| self.pinned_skill_names.contains(&sk.name))
-            .count();
-
-        if enabled_rules.is_empty() && skill_count == 0 {
-            return None;
-        }
-
-        let mut parts: Vec<String> = Vec::new();
-        if !enabled_rules.is_empty() {
-            if enabled_rules.len() <= 2 {
-                let names: Vec<&str> = enabled_rules.iter().map(|r| r.filename.as_str()).collect();
-                parts.push(names.join(", "));
-            } else {
-                parts.push(format!(
-                    "{} (+{} {})",
-                    enabled_rules[0].filename,
-                    enabled_rules.len() - 1,
-                    s.context_rules_label
-                ));
-            }
-        }
-        if skill_count > 0 {
-            parts.push(format!("{skill_count} {}", s.context_skills_label));
-        }
-        Some(parts.join(" · "))
     }
 
     fn drain_worker_events(&mut self) {
@@ -1148,6 +1260,9 @@ impl GeminiDockApp {
                         next_steer = Some(w.steer_queue.remove(0));
                     }
                 }
+            }
+            if persist_assistant {
+                self.refresh_saved_sessions();
             }
             if persist_assistant && self.auto_edit {
                 self.trigger_auto_edit_diff_refresh(worker_id);
@@ -1203,6 +1318,7 @@ impl GeminiDockApp {
                 }
                 BgResult::WorkflowDispatchDone {
                     prompt,
+                    workflows,
                     chip_label,
                     chip_text,
                 } => {
@@ -1215,7 +1331,7 @@ impl GeminiDockApp {
                             is_temp_clipboard: false,
                         });
                     }
-                    self.dispatch_prompt(prompt, false);
+                    self.dispatch_composed_workflows(&workflows, prompt);
                 }
                 BgResult::ErrorSnapDone { bundle, is_empty } => {
                     if is_empty {
@@ -1701,7 +1817,7 @@ impl GeminiDockApp {
         self.set_toast(tr(self.lang).toast_image_attached);
     }
 
-    fn execute_slash_command(&mut self, ctx: &egui::Context, cmd: &str) -> bool {
+    fn execute_utility_slash_command(&mut self, ctx: &egui::Context, cmd: &str) -> bool {
         let s = tr(self.lang);
         let trimmed = cmd.trim();
         let (head, rest) = match trimmed.split_once(char::is_whitespace) {
@@ -1710,135 +1826,6 @@ impl GeminiDockApp {
         };
 
         match head {
-            "/swarm" => {
-                if rest.is_empty() {
-                    self.set_toast(s.toast_workflow_usage);
-                    return true;
-                }
-                let tasks = SwarmOrchestrator::plan_dynamic_subtasks(rest);
-                let count = tasks.len();
-                self.swarm.reset_dynamic(&tasks);
-                self.swarm_active_session = count > 1;
-                if self.auto_edit {
-                    self.create_auto_edit_checkpoint("swarm_auto_edit");
-                }
-                for (worker_id, (_, subtask_prompt)) in tasks.into_iter().enumerate() {
-                    self.dispatch_to_worker(worker_id, subtask_prompt, Vec::new());
-                }
-                self.set_toast(format!("{} ({count})", s.toast_swarm_launched));
-                true
-            }
-            "/boost" => {
-                if rest.is_empty() {
-                    self.set_toast(s.toast_workflow_usage);
-                    return true;
-                }
-                let prompt = format!(
-                    "[Workflow: Deep Reasoning (/boost)]\n\
-                     Think systematically through architecture, invariants, edge cases, \
-                     and verification before giving a concise, concrete answer.\n\n\
-                     Task:\n{rest}"
-                );
-                self.dispatch_prompt(prompt, false);
-                true
-            }
-            "/plan" => {
-                if rest.is_empty() {
-                    self.set_toast(s.toast_workflow_usage);
-                    return true;
-                }
-                let prompt = format!(
-                    "[Workflow: Structured Plan (/plan)]\n\
-                     Draft a clear, step-by-step implementation and verification plan \
-                     before editing any files. Highlight risks and affected files.\n\n\
-                     Goal:\n{rest}"
-                );
-                self.dispatch_prompt(prompt, false);
-                true
-            }
-            "/grill-me" => {
-                if rest.is_empty() {
-                    self.set_toast(s.toast_workflow_usage);
-                    return true;
-                }
-                let prompt = format!(
-                    "[Workflow: Interactive Design Interview (/grill-me)]\n\
-                     Ask sharp, clarifying design questions ONE AT A TIME to stress-test \
-                     requirements, edge cases, and trade-offs. Wait for my answer after each \
-                     question before moving to the next.\n\n\
-                     Idea:\n{rest}"
-                );
-                self.dispatch_prompt(prompt, false);
-                true
-            }
-            "/review" => {
-                let extra = if rest.is_empty() {
-                    String::new()
-                } else {
-                    format!("\n\nFocus area: {rest}")
-                };
-                let prompt = format!(
-                    "[Workflow: Code Review (/review)]\n\
-                     Review the attached git diff and workspace changes for bugs, security \
-                     issues, regressions, and maintainability improvements.{extra}"
-                );
-                let root = self.workspace_root.clone();
-                let tx = self.bg_tx.clone();
-                let egui_ctx = self.egui_ctx.clone();
-                self.rt.spawn_blocking(move || {
-                    let diff = collect_git_diff(&root, 12_000);
-                    let (chip_label, chip_text) = if diff.trim().is_empty() {
-                        (None, None)
-                    } else {
-                        (
-                            Some("@git_diff".to_string()),
-                            Some(format!("### git diff\n```diff\n{diff}\n```")),
-                        )
-                    };
-                    let _ = tx.send(BgResult::WorkflowDispatchDone {
-                        prompt,
-                        chip_label,
-                        chip_text,
-                    });
-                    egui_ctx.request_repaint();
-                });
-                true
-            }
-            "/fix" => {
-                let clip_text = arboard::Clipboard::new()
-                    .ok()
-                    .and_then(|mut cb| cb.get_text().ok())
-                    .map(|t| t.trim().to_string())
-                    .filter(|t| !t.is_empty());
-                let extra = if rest.is_empty() {
-                    String::new()
-                } else {
-                    format!("\n\nContext: {rest}")
-                };
-                let prompt = format!(
-                    "[Workflow: Root-Cause Fix (/fix)]\n\
-                     Diagnose the root cause from the attached error logs and diff, \
-                     and propose a minimal, verified patch.{extra}"
-                );
-                let root = self.workspace_root.clone();
-                let tx = self.bg_tx.clone();
-                let egui_ctx = self.egui_ctx.clone();
-                self.rt.spawn_blocking(move || {
-                    let bundle = build_error_snap_bundle(&root, clip_text.as_deref());
-                    let (chip_label, chip_text) = if bundle.trim().is_empty() {
-                        (None, None)
-                    } else {
-                        (Some("@error_snap".to_string()), Some(bundle))
-                    };
-                    let _ = tx.send(BgResult::WorkflowDispatchDone {
-                        prompt,
-                        chip_label,
-                        chip_text,
-                    });
-                    egui_ctx.request_repaint();
-                });
-                true
-            }
             "/find" => {
                 self.overlay = OverlayKind::Search;
                 self.search_needs_focus = true;
@@ -1899,6 +1886,103 @@ impl GeminiDockApp {
         }
     }
 
+    fn dispatch_composed_workflows(&mut self, workflows: &[WorkflowKind], task: String) {
+        let s = tr(self.lang);
+        let use_swarm = workflows.contains(&WorkflowKind::Swarm);
+        if use_swarm {
+            let subtasks = SwarmOrchestrator::plan_dynamic_subtasks(&task);
+            let count = subtasks.len();
+            self.swarm.reset_dynamic(&subtasks);
+            self.swarm_active_session = count > 1;
+            if self.auto_edit {
+                self.create_auto_edit_checkpoint("swarm_auto_edit");
+            }
+            let shared_chips = std::mem::take(&mut self.chips);
+            let mut attach_prefix = String::new();
+            let mut attach_paths = Vec::new();
+            for chip in shared_chips {
+                if let Some(p) = chip.path {
+                    attach_prefix.push_str(&format!("[Attached: {}]\n", p.display()));
+                    attach_paths.push(p);
+                } else if let Some(txt) = chip.inline_text {
+                    attach_prefix.push_str(&txt);
+                    attach_prefix.push('\n');
+                }
+            }
+            for (worker_id, (_, subtask_prompt)) in subtasks.into_iter().enumerate() {
+                let composed = compose_workflow_prompt(workflows, &subtask_prompt);
+                let mut full = attach_prefix.clone();
+                full.push_str(&composed);
+                self.dispatch_to_worker(worker_id, full, attach_paths.clone());
+            }
+            self.set_toast(format!("{} ({count})", s.toast_swarm_launched));
+        } else {
+            let composed = compose_workflow_prompt(workflows, &task);
+            self.dispatch_prompt(composed, false);
+        }
+    }
+
+    fn dispatch_with_workflows(&mut self, workflows: Vec<WorkflowKind>, task: String) {
+        let s = tr(self.lang);
+        let needs_review = workflows.contains(&WorkflowKind::Review);
+        let needs_fix = workflows.contains(&WorkflowKind::Fix);
+        if task.trim().is_empty() && !needs_review && !needs_fix && self.chips.is_empty() {
+            self.set_toast(s.toast_workflow_usage);
+            return;
+        }
+        if needs_fix {
+            let clip_text = arboard::Clipboard::new()
+                .ok()
+                .and_then(|mut cb| cb.get_text().ok())
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty());
+            let root = self.workspace_root.clone();
+            let tx = self.bg_tx.clone();
+            let egui_ctx = self.egui_ctx.clone();
+            self.rt.spawn_blocking(move || {
+                let bundle = build_error_snap_bundle(&root, clip_text.as_deref());
+                let (chip_label, chip_text) = if bundle.trim().is_empty() {
+                    (None, None)
+                } else {
+                    (Some("@error_snap".to_string()), Some(bundle))
+                };
+                let _ = tx.send(BgResult::WorkflowDispatchDone {
+                    prompt: task,
+                    workflows,
+                    chip_label,
+                    chip_text,
+                });
+                egui_ctx.request_repaint();
+            });
+            return;
+        }
+        if needs_review {
+            let root = self.workspace_root.clone();
+            let tx = self.bg_tx.clone();
+            let egui_ctx = self.egui_ctx.clone();
+            self.rt.spawn_blocking(move || {
+                let diff = collect_git_diff(&root, 12_000);
+                let (chip_label, chip_text) = if diff.trim().is_empty() {
+                    (None, None)
+                } else {
+                    (
+                        Some("@git_diff".to_string()),
+                        Some(format!("### git diff\n```diff\n{diff}\n```")),
+                    )
+                };
+                let _ = tx.send(BgResult::WorkflowDispatchDone {
+                    prompt: task,
+                    workflows,
+                    chip_label,
+                    chip_text,
+                });
+                egui_ctx.request_repaint();
+            });
+            return;
+        }
+        self.dispatch_composed_workflows(&workflows, task);
+    }
+
     fn create_auto_edit_checkpoint(&self, label: &str) {
         let Some(ref tools) = self.tools else {
             return;
@@ -1950,17 +2034,25 @@ impl GeminiDockApp {
     fn try_send_input(&mut self, ctx: &egui::Context, override_prompt: Option<String>) {
         let raw = override_prompt.unwrap_or_else(|| self.input.clone());
         let trimmed = raw.trim().to_string();
-        if trimmed.is_empty() && self.chips.is_empty() {
+        let has_auto_workflow = self
+            .active_workflows
+            .iter()
+            .any(|w| matches!(w, WorkflowKind::Review | WorkflowKind::Fix));
+        if trimmed.is_empty() && self.chips.is_empty() && !has_auto_workflow {
             return;
         }
 
-        if trimmed.starts_with('/') && self.execute_slash_command(ctx, &trimmed) {
+        if trimmed.starts_with('/') && self.execute_utility_slash_command(ctx, &trimmed) {
             self.input.clear();
             return;
         }
 
+        let (inline_wfs, remainder) = extract_leading_workflows(&trimmed);
+        let merged_wfs = merge_workflows(&self.active_workflows, &inline_wfs);
+        let task_body = remainder.to_string();
+
         if self.secret_guard_enabled {
-            let hits = self.scan_all_outgoing_secrets(&trimmed);
+            let hits = self.scan_all_outgoing_secrets(&task_body);
             if !hits.is_empty() {
                 self.pending_secret_hits = hits;
                 self.pending_secret_prompt = Some(trimmed);
@@ -1969,7 +2061,11 @@ impl GeminiDockApp {
         }
 
         self.input.clear();
-        self.dispatch_prompt(trimmed, false);
+        if merged_wfs.is_empty() {
+            self.dispatch_prompt(task_body, false);
+        } else {
+            self.dispatch_with_workflows(merged_wfs, task_body);
+        }
     }
 
     fn dispatch_prompt(&mut self, prompt: String, is_steer_auto: bool) {
@@ -2019,16 +2115,17 @@ impl GeminiDockApp {
         w.messages.push(ChatMessage::user(final_prompt.clone()));
 
         if let Some(ref store) = self.store {
+            let ws_str = self.workspace_root.display().to_string();
             let sid = w.session_db_id.unwrap_or_else(|| {
                 let id = store
-                    .create_session(&self.workspace_root, &final_prompt)
+                    .upsert_session_with_workspace(None, &final_prompt, &ws_str)
                     .unwrap_or(0);
                 w.session_db_id = Some(id);
                 id
             });
             if sid > 0 {
                 let _ = store.append_message(sid, MessageRole::User, &final_prompt);
-                if let Ok(list) = store.list_sessions(&self.workspace_root, 20) {
+                if let Ok(list) = store.list_recent_sessions(40) {
                     self.saved_sessions = list;
                 }
             }
@@ -2134,6 +2231,7 @@ impl GeminiDockApp {
         if let Some(q) = last_token.strip_prefix('/') {
             let q_low = q.to_ascii_lowercase();
             let cmds = [
+                ("/goal", s.slash_goal_desc),
                 ("/swarm", s.slash_swarm_desc),
                 ("/boost", s.slash_boost_desc),
                 ("/plan", s.slash_plan_desc),
@@ -2293,55 +2391,40 @@ impl GeminiDockApp {
                         );
                     }
 
-                    if !self.show_onboarding {
-                        let dot_col = self.backend_dot_color(p);
-                        let pill_resp =
-                            backend_status_chip(ui, self.backend_kind.short_label(), dot_col, p)
-                                .on_hover_text(s.login_modal_title);
-                        if pill_resp.clicked() {
-                            self.toggle_overlay(OverlayKind::Settings(SettingsTab::Account));
-                        }
-
-                        if ctx_pct >= 1.0 && !is_compact {
-                            Frame::none()
-                                .fill(p.bg_surface)
-                                .rounding(Rounding::same(RADIUS_BTN))
-                                .inner_margin(Margin::symmetric(8.0, 3.0))
-                                .show(ui, |ui| {
-                                    ui.horizontal_centered(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 6.0;
-                                        ui.label(
-                                            RichText::new(format!("CTX {:>2.0}%", ctx_pct))
-                                                .size(FONT_META)
-                                                .monospace()
-                                                .color(p.text_muted),
-                                        );
-                                        let (bar_r, _) = ui.allocate_exact_size(
-                                            Vec2::new(36.0, 4.0),
-                                            Sense::hover(),
-                                        );
-                                        ui.painter().rect_filled(
-                                            bar_r,
-                                            Rounding::same(2.0),
-                                            p.bg_surface_active,
-                                        );
-                                        let fill_w = (bar_r.width() * (ctx_pct / 100.0)).max(2.0);
-                                        let fill_r = Rect::from_min_size(
-                                            bar_r.min,
-                                            Vec2::new(fill_w, bar_r.height()),
-                                        );
-                                        let bar_col =
-                                            if ctx_pct >= 80.0 { p.amber } else { p.accent };
-                                        ui.painter().rect_filled(
-                                            fill_r,
-                                            Rounding::same(2.0),
-                                            bar_col,
-                                        );
-                                    });
-                                })
-                                .response
-                                .on_hover_text(s.ctx_auto_compact);
-                        }
+                    if !self.show_onboarding && ctx_pct >= 1.0 && !is_compact {
+                        Frame::none()
+                            .fill(p.bg_surface)
+                            .rounding(Rounding::same(RADIUS_BTN))
+                            .inner_margin(Margin::symmetric(8.0, 3.0))
+                            .show(ui, |ui| {
+                                ui.horizontal_centered(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    ui.label(
+                                        RichText::new(format!("CTX {:>2.0}%", ctx_pct))
+                                            .size(FONT_META)
+                                            .monospace()
+                                            .color(p.text_muted),
+                                    );
+                                    let (bar_r, _) = ui.allocate_exact_size(
+                                        Vec2::new(36.0, 4.0),
+                                        Sense::hover(),
+                                    );
+                                    ui.painter().rect_filled(
+                                        bar_r,
+                                        Rounding::same(2.0),
+                                        p.bg_surface_active,
+                                    );
+                                    let fill_w = (bar_r.width() * (ctx_pct / 100.0)).max(2.0);
+                                    let fill_r = Rect::from_min_size(
+                                        bar_r.min,
+                                        Vec2::new(fill_w, bar_r.height()),
+                                    );
+                                    let bar_col = if ctx_pct >= 80.0 { p.amber } else { p.accent };
+                                    ui.painter().rect_filled(fill_r, Rounding::same(2.0), bar_col);
+                                });
+                            })
+                            .response
+                            .on_hover_text(s.ctx_auto_compact);
                     }
 
                     let show_inspector_btn = !is_compact && !self.show_onboarding;
@@ -2555,7 +2638,25 @@ impl GeminiDockApp {
             self.overlay = target;
             if target == OverlayKind::Search {
                 self.search_needs_focus = true;
+                self.search_selected = 0;
+                if self.search_query.trim().is_empty() {
+                    self.search_tab = SearchTab::Conversations;
+                }
             }
+        }
+    }
+
+    fn open_saved_session(&mut self, session_id: i64) {
+        let Some(ref store) = self.store else {
+            return;
+        };
+        if let Ok(msgs) = store.load_messages(session_id) {
+            self.swarm_active_session = false;
+            self.swarm.reset_dynamic(&[]);
+            let w = self.swarm.active_worker_mut();
+            w.messages = msgs;
+            w.session_db_id = Some(session_id);
+            self.overlay = OverlayKind::None;
         }
     }
 
@@ -2572,13 +2673,10 @@ impl GeminiDockApp {
             .iter()
             .filter(|r| self.enabled_rule_paths.contains(&r.path))
             .count()
-            + self
-                .skills
-                .skills()
-                .iter()
-                .filter(|sk| self.pinned_skill_names.contains(&sk.name))
-                .count();
-        let conn_dot = self.backend_dot_color(p);
+            + self.pinned_skill_count();
+        let active_session_id = self.swarm.active_worker().session_db_id;
+        let mut open_session_id: Option<i64> = None;
+        let mut delete_session_id: Option<i64> = None;
 
         egui::SidePanel::left("labeled_sidebar")
             .exact_width(width)
@@ -2621,19 +2719,6 @@ impl GeminiDockApp {
 
                 if sidebar_nav_item(
                     ui,
-                    Icon::History,
-                    s.rail_history,
-                    self.overlay == OverlayKind::History,
-                    collapsed,
-                    p,
-                )
-                .clicked()
-                {
-                    self.toggle_overlay(OverlayKind::History);
-                }
-
-                if sidebar_nav_item(
-                    ui,
                     Icon::Search,
                     s.rail_search,
                     self.overlay == OverlayKind::Search,
@@ -2645,9 +2730,93 @@ impl GeminiDockApp {
                     self.toggle_overlay(OverlayKind::Search);
                 }
 
+                if !collapsed {
+                    ui.add_space(4.0);
+                    settings_row_divider(ui, p);
+                    ui.add_space(4.0);
+
+                    let footer_reserve = CONTROL_HEIGHT + 14.0;
+                    let list_h = (ui.available_height() - footer_reserve).max(48.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(ui.available_width(), list_h),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ScrollArea::vertical()
+                                .id_salt("sidebar_sessions_scroll")
+                                .max_height(list_h)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    if self.saved_sessions.is_empty() {
+                                        ui.add_space(10.0);
+                                        ui.horizontal(|ui| {
+                                            ui.add_space(8.0);
+                                            ui.add(
+                                                egui::Label::new(
+                                                    RichText::new(s.sidebar_sessions_empty)
+                                                        .size(FONT_META)
+                                                        .color(p.text_muted),
+                                                )
+                                                .wrap(),
+                                            );
+                                        });
+                                    } else {
+                                        let groups = group_sessions_by_workspace(
+                                            &self.saved_sessions,
+                                            &self.workspace_root,
+                                            s.sessions_default_group,
+                                        );
+                                        for (g_idx, (group_name, items)) in
+                                            groups.into_iter().enumerate()
+                                        {
+                                            if g_idx > 0 {
+                                                ui.add_space(8.0);
+                                            }
+                                            centered_row(ui, 20.0, |ui| {
+                                                ui.add_space(6.0);
+                                                ui.spacing_mut().item_spacing.x = 5.0;
+                                                paint_inline_icon(
+                                                    ui,
+                                                    Icon::Folder,
+                                                    11.5,
+                                                    p.text_muted,
+                                                );
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(&group_name)
+                                                            .size(11.0)
+                                                            .strong()
+                                                            .color(p.text_muted),
+                                                    )
+                                                    .truncate(),
+                                                );
+                                            });
+                                            for rec in items {
+                                                let is_active = active_session_id == Some(rec.id);
+                                                let (clicked_open, clicked_del) =
+                                                    sidebar_session_row(
+                                                        ui,
+                                                        rec.id,
+                                                        &rec.title,
+                                                        is_active,
+                                                        s.delete_session_tooltip,
+                                                        p,
+                                                    );
+                                                if clicked_del {
+                                                    delete_session_id = Some(rec.id);
+                                                } else if clicked_open {
+                                                    open_session_id = Some(rec.id);
+                                                }
+                                            }
+                                        }
+                                    }
+                                });
+                        },
+                    );
+                }
+
                 ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
-
                     let settings_open = matches!(self.overlay, OverlayKind::Settings(_));
                     if sidebar_nav_item(
                         ui,
@@ -2665,23 +2834,14 @@ impl GeminiDockApp {
                             self.overlay = OverlayKind::Settings(SettingsTab::General);
                         }
                     }
-
-                    let account_open = self.overlay == OverlayKind::Settings(SettingsTab::Account);
-                    if sidebar_connection_status_item(
-                        ui,
-                        self.backend_kind.short_label(),
-                        conn_dot,
-                        account_open,
-                        collapsed,
-                        s.login_modal_title,
-                        p,
-                    )
-                    .clicked()
-                    {
-                        self.toggle_overlay(OverlayKind::Settings(SettingsTab::Account));
-                    }
                 });
             });
+
+        if let Some(sid) = delete_session_id {
+            self.delete_saved_session(sid);
+        } else if let Some(sid) = open_session_id {
+            self.open_saved_session(sid);
+        }
     }
 
     fn draw_compact_nav(&mut self, ctx: &egui::Context, p: Palette) {
@@ -2720,18 +2880,6 @@ impl GeminiDockApp {
                     .clicked()
                     {
                         self.toggle_overlay(OverlayKind::SkillsMcp);
-                    }
-                    if icons::ghost_icon_button(
-                        ui,
-                        Icon::History,
-                        28.0,
-                        self.overlay == OverlayKind::History,
-                        false,
-                        s.rail_history,
-                    )
-                    .clicked()
-                    {
-                        self.toggle_overlay(OverlayKind::History);
                     }
                     if icons::ghost_icon_button(
                         ui,
@@ -3469,45 +3617,72 @@ impl GeminiDockApp {
                     ui.add_space(SPACE_CARD_PAD);
                 }
 
-                // Natural Session Slash Workflows (Borderless Tonal Chips)
-                let workflows = [
-                    ("/swarm", s.slash_swarm_desc, false),
-                    ("/boost", s.slash_boost_desc, false),
-                    ("/plan", s.slash_plan_desc, false),
-                    ("/grill-me", s.slash_grill_desc, false),
-                    ("/review", s.slash_review_desc, true),
-                    ("/fix", s.slash_fix_desc, true),
-                ];
+                // Centered Combinable Multi-Mode Workflow Chips (/goal /swarm /boost ...)
+                let mut toggled_wf: Option<WorkflowKind> = None;
 
-                let mut prefill_cmd: Option<String> = None;
-                let mut immediate_cmd: Option<String> = None;
-
-                ui.horizontal(|ui| {
-                    ui.add_space(side_pad);
-                    ui.vertical(|ui| {
-                        ui.set_width(content_w);
-                        ui.label(
-                            RichText::new(s.workflow_section_label)
-                                .size(FONT_META)
-                                .strong()
-                                .color(p.text_muted),
-                        );
-                        ui.add_space(6.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing =
-                                Vec2::new(SPACE_CONTROL_GAP, SPACE_CONTROL_GAP);
-                            for (cmd, desc, run_now) in workflows {
-                                if workflow_chip(ui, cmd, desc, p).clicked() {
-                                    if run_now {
-                                        immediate_cmd = Some(cmd.to_string());
-                                    } else {
-                                        prefill_cmd = Some(format!("{cmd} "));
-                                    }
-                                }
-                            }
-                        });
-                    });
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        RichText::new(s.workflow_section_label)
+                            .size(FONT_META)
+                            .strong()
+                            .color(p.text_muted),
+                    );
                 });
+                ui.add_space(6.0);
+
+                let mut chip_sizes: Vec<(WorkflowKind, f32)> =
+                    Vec::with_capacity(WorkflowKind::ALL.len());
+                for wf in WorkflowKind::ALL {
+                    let g = ui.painter().layout_no_wrap(
+                        wf.cmd().to_string(),
+                        FontId::monospace(FONT_META),
+                        p.text_primary,
+                    );
+                    chip_sizes.push((wf, g.size().x + 20.0));
+                }
+
+                let mut wf_rows: Vec<Vec<(WorkflowKind, f32)>> = Vec::new();
+                let mut cur_row: Vec<(WorkflowKind, f32)> = Vec::new();
+                let mut cur_w = 0.0_f32;
+                for (wf, cw) in chip_sizes {
+                    let add_w = if cur_row.is_empty() {
+                        cw
+                    } else {
+                        SPACE_CONTROL_GAP + cw
+                    };
+                    if !cur_row.is_empty() && cur_w + add_w > content_w {
+                        wf_rows.push(std::mem::take(&mut cur_row));
+                        cur_w = 0.0;
+                    }
+                    cur_w += if cur_row.is_empty() {
+                        cw
+                    } else {
+                        SPACE_CONTROL_GAP + cw
+                    };
+                    cur_row.push((wf, cw));
+                }
+                if !cur_row.is_empty() {
+                    wf_rows.push(cur_row);
+                }
+
+                for (r_idx, row) in wf_rows.into_iter().enumerate() {
+                    if r_idx > 0 {
+                        ui.add_space(6.0);
+                    }
+                    let row_w: f32 = row.iter().map(|(_, w)| *w).sum::<f32>()
+                        + SPACE_CONTROL_GAP * (row.len().saturating_sub(1) as f32);
+                    let row_pad = ((avail_w - row_w) * 0.5).max(0.0);
+                    ui.horizontal(|ui| {
+                        ui.add_space(row_pad);
+                        ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                        for (wf, _) in row {
+                            let active = self.active_workflows.contains(&wf);
+                            if workflow_chip(ui, wf.cmd(), wf.desc(s), active, p).clicked() {
+                                toggled_wf = Some(wf);
+                            }
+                        }
+                    });
+                }
 
                 ui.add_space(SPACE_CARD_PAD);
 
@@ -3572,10 +3747,8 @@ impl GeminiDockApp {
                     });
                 }
 
-                if let Some(cmd) = immediate_cmd {
-                    self.try_send_input(ctx, Some(cmd));
-                } else if let Some(prefix) = prefill_cmd {
-                    self.input = prefix;
+                if let Some(wf) = toggled_wf {
+                    self.toggle_workflow(wf);
                     self.composer_needs_focus = true;
                 } else if let Some(prompt) = clicked_prompt {
                     self.try_send_input(ctx, Some(prompt));
@@ -3983,27 +4156,8 @@ impl GeminiDockApp {
             }
         }
 
-        // Quiet borderless inline indicator when AGENTS.md / rules / skills are active
-        if let Some(summary) = self.active_context_summary(s) {
-            ui.horizontal(|ui| {
-                ui.add_space(side_pad + 4.0);
-                let resp = ui
-                    .horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 5.0;
-                        paint_inline_icon(ui, Icon::FileText, 12.0, p.text_muted);
-                        ui.label(RichText::new(summary).size(FONT_META).color(p.text_muted));
-                    })
-                    .response
-                    .interact(Sense::click());
-                if resp.hovered() {
-                    ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-                }
-                if resp.clicked() {
-                    self.toggle_overlay(OverlayKind::SkillsMcp);
-                }
-            });
-            ui.add_space(4.0);
-        }
+        // Visibly verifiable active workflows, pinned skills & enabled rules above composer
+        self.draw_active_context_bar(ui, side_pad, content_w, p);
 
         // Inline Secret Guard Banner (borderless tonal alert)
         if !self.pending_secret_hits.is_empty() {
@@ -4187,9 +4341,21 @@ impl GeminiDockApp {
                                 .find(|(_, id, _)| *id == self.model_id)
                                 .map(|(l, _, _)| *l)
                                 .unwrap_or("Gemini 2.5 Pro");
-                            if let Some(m) = model_picker_pill(ui, current_label, &self.model_id, p)
-                            {
-                                self.set_model(m);
+                            let dot_col = self.backend_dot_color(p);
+                            if let Some(act) = model_picker_pill(
+                                ui,
+                                current_label,
+                                &self.model_id,
+                                dot_col,
+                                s.configure_backends_btn,
+                                p,
+                            ) {
+                                match act {
+                                    ModelPickerAction::SelectModel(m) => self.set_model(m),
+                                    ModelPickerAction::OpenBackendSettings => {
+                                        self.overlay = OverlayKind::Settings(SettingsTab::Account);
+                                    }
+                                }
                             }
 
                             // Opt-in Read / Auto-Edit toggle (30px matched height)
@@ -4215,8 +4381,12 @@ impl GeminiDockApp {
                                 let is_running =
                                     self.swarm.active_worker().status == WorkerStatus::Running;
                                 let tip = if is_running { s.steer_send } else { s.send };
-                                let can_send =
-                                    !self.input.trim().is_empty() || !self.chips.is_empty();
+                                let has_auto_wf = self.active_workflows.iter().any(|w| {
+                                    matches!(w, WorkflowKind::Review | WorkflowKind::Fix)
+                                });
+                                let can_send = !self.input.trim().is_empty()
+                                    || !self.chips.is_empty()
+                                    || has_auto_wf;
                                 if send_btn(ui, can_send || is_running, tip, p).clicked() {
                                     send_triggered = true;
                                 }
@@ -4308,14 +4478,112 @@ impl GeminiDockApp {
     }
 
     // -----------------------------------------------------------------------
-    // 8. Soft-Shadow Overlay Sheets & Antigravity 2-Column Settings Dialog
+    // 8. Active Context Bar, Soft-Shadow Overlays & 2-Column Settings Dialog
     // -----------------------------------------------------------------------
+
+    fn draw_active_context_bar(
+        &mut self,
+        ui: &mut egui::Ui,
+        side_pad: f32,
+        content_w: f32,
+        p: Palette,
+    ) {
+        let s = tr(self.lang);
+        let pinned_skills: Vec<(String, String, String, usize, String)> = self
+            .skills
+            .skills()
+            .iter()
+            .filter(|sk| self.is_skill_pinned(sk))
+            .map(|sk| {
+                (
+                    skill_pin_key(sk),
+                    sk.name.clone(),
+                    sk.source_origin().to_string(),
+                    sk.body.len(),
+                    sk.source_path.display().to_string(),
+                )
+            })
+            .collect();
+        let enabled_rules: Vec<(PathBuf, String, String, usize)> = self
+            .agent_rules
+            .iter()
+            .filter(|r| self.enabled_rule_paths.contains(&r.path))
+            .map(|r| (r.path.clone(), r.filename.clone(), r.source.clone(), r.content.len()))
+            .collect();
+
+        if self.active_workflows.is_empty()
+            && pinned_skills.is_empty()
+            && enabled_rules.is_empty()
+        {
+            return;
+        }
+
+        let mut remove_wf: Option<WorkflowKind> = None;
+        let mut remove_skill: Option<String> = None;
+        let mut remove_rule: Option<PathBuf> = None;
+        let mut open_skills_modal = false;
+
+        ui.horizontal(|ui| {
+            ui.add_space(side_pad + 2.0);
+            ui.allocate_ui(Vec2::new((content_w - 4.0).max(160.0), 0.0), |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
+
+                    for &wf in &self.active_workflows {
+                        let (_, closed) =
+                            removable_context_chip(ui, wf.cmd(), wf.desc(s), true, true, p);
+                        if closed {
+                            remove_wf = Some(wf);
+                        }
+                    }
+
+                    for (key, name, origin, bytes, path) in &pinned_skills {
+                        let tip = format!("{origin} · {bytes} B · {path}");
+                        let (clicked, closed) =
+                            removable_context_chip(ui, name, &tip, false, true, p);
+                        if closed {
+                            remove_skill = Some(key.clone());
+                        } else if clicked {
+                            open_skills_modal = true;
+                        }
+                    }
+
+                    for (path, filename, source, bytes) in &enabled_rules {
+                        let tip = format!("{source} · {bytes} B · {}", path.display());
+                        let (clicked, closed) =
+                            removable_context_chip(ui, filename, &tip, false, false, p);
+                        if closed {
+                            remove_rule = Some(path.clone());
+                        } else if clicked {
+                            open_skills_modal = true;
+                        }
+                    }
+                });
+            });
+        });
+        ui.add_space(5.0);
+
+        if let Some(wf) = remove_wf {
+            self.active_workflows.retain(|w| *w != wf);
+        }
+        if let Some(key) = remove_skill {
+            self.pinned_skills.retain(|k| k != &key);
+        }
+        if let Some(path) = remove_rule {
+            self.enabled_rule_paths.remove(&path);
+        }
+        if open_skills_modal {
+            self.toggle_overlay(OverlayKind::SkillsMcp);
+        }
+    }
 
     fn draw_overlays(&mut self, ctx: &egui::Context, p: Palette) {
         if self.overlay == OverlayKind::None {
+            self.last_overlay_sheet_rect = Rect::NOTHING;
             return;
         }
         let screen = ctx.screen_rect();
+        let max_h = (screen.height() - 72.0).clamp(260.0, OVERLAY_MODAL_MAX_H);
 
         egui::Area::new(Id::new("overlay_backdrop"))
             .order(Order::Middle)
@@ -4331,7 +4599,7 @@ impl GeminiDockApp {
 
         if let OverlayKind::Settings(tab) = self.overlay {
             let dialog_w = (screen.width() - 32.0).clamp(340.0, SETTINGS_MODAL_W);
-            let dialog_h = (screen.height() - 48.0).clamp(340.0, SETTINGS_MODAL_H);
+            let dialog_h = max_h;
             let detail_bg = if self.theme_mode.is_dark() {
                 p.bg_canvas
             } else {
@@ -4342,7 +4610,7 @@ impl GeminiDockApp {
                 .order(Order::Foreground)
                 .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
                 .show(ctx, |ui| {
-                    Frame::none()
+                    let frame_resp = Frame::none()
                         .fill(detail_bg)
                         .rounding(Rounding::same(RADIUS_MODAL))
                         .shadow(theme::modal_shadow(&p))
@@ -4353,6 +4621,7 @@ impl GeminiDockApp {
                             ui.set_height(dialog_h);
                             self.draw_settings_dialog(ui, ctx, tab, dialog_w, dialog_h, p);
                         });
+                    self.last_overlay_sheet_rect = frame_resp.response.rect;
                 });
             return;
         }
@@ -4362,10 +4631,10 @@ impl GeminiDockApp {
             OverlayKind::SkillsMcp => 640.0,
             _ => 540.0,
         };
-        let sheet_w = (screen.width() - 32.0).min(max_w).max(300.0);
-        let sheet_max_h = (screen.height() - 56.0).max(280.0);
+        let sheet_w = (screen.width() - 32.0).clamp(300.0, max_w);
+        let inner_max_h = (max_h - SPACE_CARD_PAD * 2.0).max(200.0);
         let (anchor, offset) = if self.overlay == OverlayKind::Search {
-            (Align2::CENTER_TOP, Vec2::new(0.0, 56.0))
+            (Align2::CENTER_TOP, Vec2::new(0.0, 48.0))
         } else {
             (Align2::CENTER_CENTER, Vec2::ZERO)
         };
@@ -4374,7 +4643,7 @@ impl GeminiDockApp {
             .order(Order::Foreground)
             .anchor(anchor, offset)
             .show(ctx, |ui| {
-                Frame::none()
+                let frame_resp = Frame::none()
                     .fill(p.bg_surface)
                     .rounding(Rounding::same(RADIUS_MODAL))
                     .shadow(theme::modal_shadow(&p))
@@ -4382,15 +4651,15 @@ impl GeminiDockApp {
                     .inner_margin(Margin::same(SPACE_CARD_PAD))
                     .show(ui, |ui| {
                         ui.set_width((sheet_w - SPACE_CARD_PAD * 2.0).max(240.0));
-                        ui.set_max_height(sheet_max_h);
+                        ui.set_max_height(inner_max_h);
 
                         match self.overlay {
-                            OverlayKind::Search => self.draw_search_sheet(ui, sheet_max_h, p),
-                            OverlayKind::SkillsMcp => self.draw_skills_sheet(ui, sheet_max_h, p),
-                            OverlayKind::History => self.draw_history_sheet(ui, sheet_max_h, p),
+                            OverlayKind::Search => self.draw_search_sheet(ui, max_h, p),
+                            OverlayKind::SkillsMcp => self.draw_skills_sheet(ui, max_h, p),
                             OverlayKind::Settings(_) | OverlayKind::None => {}
                         }
                     });
+                self.last_overlay_sheet_rect = frame_resp.response.rect;
             });
     }
 
@@ -4416,7 +4685,7 @@ impl GeminiDockApp {
         ui.add_space(SPACE_CARD_GAP);
     }
 
-    fn draw_search_sheet(&mut self, ui: &mut egui::Ui, sheet_max_h: f32, p: Palette) {
+    fn draw_search_sheet(&mut self, ui: &mut egui::Ui, max_h: f32, p: Palette) {
         let s = tr(self.lang);
         self.draw_sheet_header(ui, Icon::Search, s.search_title, p);
 
@@ -4437,7 +4706,69 @@ impl GeminiDockApp {
             self.trigger_async_search();
         }
 
-        let total_hits = self.search_history_hits.len() + self.search_file_hits.len();
+        ui.add_space(SPACE_CONTROL_GAP);
+        let tab_opts = [
+            s.search_tab_conversations,
+            s.search_tab_files,
+            s.search_tab_skills,
+        ];
+        let cur_tab = match self.search_tab {
+            SearchTab::Conversations => 0,
+            SearchTab::Files => 1,
+            SearchTab::SkillsWorkflows => 2,
+        };
+        if let Some(next_tab) = theme::segmented_control(ui, &p, &tab_opts, cur_tab) {
+            self.search_tab = match next_tab {
+                1 => SearchTab::Files,
+                2 => SearchTab::SkillsWorkflows,
+                _ => SearchTab::Conversations,
+            };
+            self.search_selected = 0;
+        }
+
+        let query_trimmed = self.search_query.trim().to_string();
+        let query_low = query_trimmed.to_ascii_lowercase();
+
+        let skill_wf_matches: Vec<(Option<WorkflowKind>, Option<(String, String, String)>)> =
+            if self.search_tab == SearchTab::SkillsWorkflows {
+                let mut rows = Vec::new();
+                for wf in WorkflowKind::ALL {
+                    let desc = wf.desc(s);
+                    if query_low.is_empty()
+                        || wf.cmd().contains(&query_low)
+                        || desc.to_ascii_lowercase().contains(&query_low)
+                    {
+                        rows.push((Some(wf), None));
+                    }
+                }
+                for sk in self.skills.skills() {
+                    if query_low.is_empty()
+                        || sk.name.to_ascii_lowercase().contains(&query_low)
+                        || sk.description.to_ascii_lowercase().contains(&query_low)
+                    {
+                        rows.push((
+                            None,
+                            Some((skill_pin_key(sk), sk.name.clone(), sk.description.clone())),
+                        ));
+                    }
+                }
+                rows
+            } else {
+                Vec::new()
+            };
+
+        let total_hits = match self.search_tab {
+            SearchTab::Conversations => {
+                if query_trimmed.is_empty() {
+                    self.saved_sessions.len().min(20)
+                } else {
+                    self.search_history_hits.len()
+                }
+            }
+            SearchTab::Files => self.search_file_hits.len(),
+            SearchTab::SkillsWorkflows => skill_wf_matches.len(),
+        };
+
         if total_hits > 0 {
             if self.search_selected >= total_hits {
                 self.search_selected = total_hits - 1;
@@ -4451,11 +4782,13 @@ impl GeminiDockApp {
         }
         let enter_open = total_hits > 0 && ui.input(|i| i.key_pressed(Key::Enter));
 
-        ui.add_space(SPACE_CARD_GAP);
-        let mut selected_history: Option<i64> = None;
+        ui.add_space(10.0);
+        let mut selected_session: Option<i64> = None;
         let mut selected_file: Option<String> = None;
+        let mut toggle_wf: Option<WorkflowKind> = None;
+        let mut toggle_skill_key: Option<String> = None;
 
-        let scroll_h = (sheet_max_h - 170.0).clamp(120.0, 340.0);
+        let scroll_h = (max_h - 190.0).max(120.0);
         ScrollArea::vertical()
             .id_salt("search_results_scroll")
             .max_height(scroll_h)
@@ -4465,59 +4798,132 @@ impl GeminiDockApp {
                         right: MODAL_SCROLL_RIGHT_PAD,
                         ..Margin::ZERO
                     })
-                    .show(ui, |ui| {
-                        if self.search_in_flight {
-                            ui.label(
-                                RichText::new(s.search_searching)
-                                    .size(FONT_CONTROL)
-                                    .color(p.accent_soft),
-                            );
-                        } else if total_hits == 0 {
-                            ui.label(
-                                RichText::new(s.search_empty)
-                                    .size(FONT_CONTROL)
-                                    .color(p.text_muted),
-                            );
-                        }
-
-                        if !self.search_history_hits.is_empty() {
-                            ui.label(
-                                RichText::new(s.search_history_hdr)
-                                    .size(FONT_META)
-                                    .strong()
-                                    .color(p.text_muted),
-                            );
-                            ui.add_space(6.0);
-                            for (idx, h) in self.search_history_hits.iter().enumerate() {
-                                let is_sel = idx == self.search_selected;
-                                let row_resp =
-                                    search_result_row(ui, &h.session_title, &h.snippet, is_sel, p);
-                                if row_resp.clicked() || (enter_open && is_sel) {
-                                    selected_history = Some(h.session_id);
+                    .show(ui, |ui| match self.search_tab {
+                        SearchTab::Conversations => {
+                            if query_trimmed.is_empty() {
+                                if self.saved_sessions.is_empty() {
+                                    ui.label(
+                                        RichText::new(s.search_no_conversations)
+                                            .size(FONT_CONTROL)
+                                            .color(p.text_muted),
+                                    );
+                                } else {
+                                    for (idx, rec) in
+                                        self.saved_sessions.iter().take(20).enumerate()
+                                    {
+                                        let is_sel = idx == self.search_selected;
+                                        let ws = rec.workspace_name();
+                                        let sub = if ws.is_empty() {
+                                            rec.updated_at.clone()
+                                        } else {
+                                            format!("{ws} · {}", rec.updated_at)
+                                        };
+                                        let row =
+                                            search_result_row(ui, &rec.title, &sub, is_sel, p);
+                                        if row.clicked() || (enter_open && is_sel) {
+                                            selected_session = Some(rec.id);
+                                        }
+                                        ui.add_space(4.0);
+                                    }
                                 }
-                                ui.add_space(4.0);
+                            } else if self.search_in_flight {
+                                ui.label(
+                                    RichText::new(s.search_searching)
+                                        .size(FONT_CONTROL)
+                                        .color(p.accent_soft),
+                                );
+                            } else if self.search_history_hits.is_empty() {
+                                ui.label(
+                                    RichText::new(s.search_no_conversations_match)
+                                        .size(FONT_CONTROL)
+                                        .color(p.text_muted),
+                                );
+                            } else {
+                                for (idx, h) in self.search_history_hits.iter().enumerate() {
+                                    let is_sel = idx == self.search_selected;
+                                    let row = search_result_row(
+                                        ui,
+                                        &h.session_title,
+                                        &h.snippet,
+                                        is_sel,
+                                        p,
+                                    );
+                                    if row.clicked() || (enter_open && is_sel) {
+                                        selected_session = Some(h.session_id);
+                                    }
+                                    ui.add_space(4.0);
+                                }
                             }
-                            ui.add_space(SPACE_CONTROL_GAP);
                         }
-
-                        if !self.search_file_hits.is_empty() {
-                            ui.label(
-                                RichText::new(s.search_files_hdr)
-                                    .size(FONT_META)
-                                    .strong()
-                                    .color(p.text_muted),
-                            );
-                            ui.add_space(6.0);
-                            let base = self.search_history_hits.len();
-                            for (i, f) in self.search_file_hits.iter().enumerate() {
-                                let idx = base + i;
-                                let is_sel = idx == self.search_selected;
-                                let title = format!("{}:{}", f.rel_path, f.line_no);
-                                let row_resp = search_result_row(ui, &title, &f.preview, is_sel, p);
-                                if row_resp.clicked() || (enter_open && is_sel) {
-                                    selected_file = Some(f.rel_path.clone());
+                        SearchTab::Files => {
+                            if query_trimmed.is_empty() {
+                                ui.label(
+                                    RichText::new(s.search_files_empty)
+                                        .size(FONT_CONTROL)
+                                        .color(p.text_muted),
+                                );
+                            } else if self.search_in_flight {
+                                ui.label(
+                                    RichText::new(s.search_searching)
+                                        .size(FONT_CONTROL)
+                                        .color(p.accent_soft),
+                                );
+                            } else if self.search_file_hits.is_empty() {
+                                ui.label(
+                                    RichText::new(s.search_no_files_match)
+                                        .size(FONT_CONTROL)
+                                        .color(p.text_muted),
+                                );
+                            } else {
+                                for (idx, f) in self.search_file_hits.iter().enumerate() {
+                                    let is_sel = idx == self.search_selected;
+                                    let title = format!("{}:{}", f.rel_path, f.line_no);
+                                    let row = search_result_row(ui, &title, &f.preview, is_sel, p);
+                                    if row.clicked() || (enter_open && is_sel) {
+                                        selected_file = Some(f.rel_path.clone());
+                                    }
+                                    ui.add_space(4.0);
                                 }
-                                ui.add_space(4.0);
+                            }
+                        }
+                        SearchTab::SkillsWorkflows => {
+                            if skill_wf_matches.is_empty() {
+                                ui.label(
+                                    RichText::new(s.search_skills_empty)
+                                        .size(FONT_CONTROL)
+                                        .color(p.text_muted),
+                                );
+                            } else {
+                                for (idx, (wf_opt, sk_opt)) in
+                                    skill_wf_matches.iter().enumerate()
+                                {
+                                    let is_sel = idx == self.search_selected;
+                                    if let Some(wf) = wf_opt {
+                                        let active = self.active_workflows.contains(wf);
+                                        let title = if active {
+                                            format!("{}  ✓", wf.cmd())
+                                        } else {
+                                            wf.cmd().to_string()
+                                        };
+                                        let row =
+                                            search_result_row(ui, &title, wf.desc(s), is_sel, p);
+                                        if row.clicked() || (enter_open && is_sel) {
+                                            toggle_wf = Some(*wf);
+                                        }
+                                    } else if let Some((key, name, desc)) = sk_opt {
+                                        let pinned = self.pinned_skills.iter().any(|k| k == key);
+                                        let title = if pinned {
+                                            format!("/{name}  ✓")
+                                        } else {
+                                            format!("/{name}")
+                                        };
+                                        let row = search_result_row(ui, &title, desc, is_sel, p);
+                                        if row.clicked() || (enter_open && is_sel) {
+                                            toggle_skill_key = Some(key.clone());
+                                        }
+                                    }
+                                    ui.add_space(4.0);
+                                }
                             }
                         }
                     });
@@ -4530,15 +4936,8 @@ impl GeminiDockApp {
                 .color(p.text_muted),
         );
 
-        if let Some(sid) = selected_history {
-            if let Some(ref st) = self.store {
-                if let Ok(msgs) = st.load_messages(sid) {
-                    let w = self.swarm.active_worker_mut();
-                    w.messages = msgs;
-                    w.session_db_id = Some(sid);
-                }
-            }
-            self.overlay = OverlayKind::None;
+        if let Some(sid) = selected_session {
+            self.open_saved_session(sid);
         } else if let Some(rel) = selected_file {
             let rel_native: PathBuf = rel.split('/').collect();
             let joined = self.workspace_root.join(rel_native);
@@ -4554,32 +4953,50 @@ impl GeminiDockApp {
                 is_temp_clipboard: false,
             });
             self.overlay = OverlayKind::None;
+        } else if let Some(wf) = toggle_wf {
+            self.toggle_workflow(wf);
+            self.overlay = OverlayKind::None;
+            self.composer_needs_focus = true;
+        } else if let Some(key) = toggle_skill_key {
+            self.toggle_pinned_skill(&key);
+            self.overlay = OverlayKind::None;
+            self.composer_needs_focus = true;
         }
     }
 
-    fn draw_skills_sheet(&mut self, ui: &mut egui::Ui, sheet_max_h: f32, p: Palette) {
+    fn draw_skills_sheet(&mut self, ui: &mut egui::Ui, max_h: f32, p: Palette) {
         let s = tr(self.lang);
         self.draw_sheet_header(ui, Icon::FileText, s.rail_skills_rules, p);
 
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-            if theme::secondary_button(ui, s.rescan_btn, &p).clicked() {
-                self.refresh_rules_and_skills();
-            }
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(s.skills_pin_hint)
-                            .size(FONT_META)
-                            .color(p.text_muted),
-                    )
-                    .wrap(),
+        ui.allocate_ui_with_layout(
+            Vec2::new(ui.available_width(), CONTROL_HEIGHT),
+            Layout::right_to_left(Align::Center),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                if theme::secondary_button(ui, s.rescan_btn, &p).clicked() {
+                    self.refresh_rules_and_skills();
+                }
+                let hint_w = ui.available_width().max(80.0);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(hint_w, CONTROL_HEIGHT),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(s.skills_pin_hint)
+                                    .size(FONT_META)
+                                    .color(p.text_muted),
+                            )
+                            .truncate(),
+                        );
+                    },
                 );
-            });
-        });
+            },
+        );
         ui.add_space(SPACE_CARD_GAP);
 
-        let scroll_h = (sheet_max_h - 132.0).clamp(140.0, 430.0);
+        let pinned_count = self.pinned_skill_count();
+        let scroll_h = (max_h - 128.0).max(120.0);
         ScrollArea::vertical()
             .id_salt("skills_mcp_scroll")
             .max_height(scroll_h)
@@ -4609,61 +5026,74 @@ impl GeminiDockApp {
                             let rules = self.agent_rules.clone();
                             for rule in rules {
                                 let mut enabled = self.enabled_rule_paths.contains(&rule.path);
-                                Frame::none()
-                                    .fill(p.bg_surface_elevated)
-                                    .rounding(Rounding::same(RADIUS_CARD))
-                                    .inner_margin(Margin::symmetric(12.0, 10.0))
-                                    .show(ui, |ui| {
-                                        ui.set_width(ui.available_width());
-                                        centered_row(ui, 24.0, |ui| {
-                                            ui.spacing_mut().item_spacing.x = 8.0;
-                                            if theme::checkbox(ui, &mut enabled, "", &p).changed() {
-                                                if enabled {
-                                                    self.enabled_rule_paths
-                                                        .insert(rule.path.clone());
-                                                } else {
-                                                    self.enabled_rule_paths.remove(&rule.path);
+                                ui.push_id(&rule.path, |ui| {
+                                    Frame::none()
+                                        .fill(p.bg_surface_elevated)
+                                        .rounding(Rounding::same(RADIUS_CARD))
+                                        .inner_margin(Margin::symmetric(12.0, 10.0))
+                                        .show(ui, |ui| {
+                                            ui.set_width(ui.available_width());
+                                            centered_row(ui, 24.0, |ui| {
+                                                ui.spacing_mut().item_spacing.x = 8.0;
+                                                if theme::checkbox(ui, &mut enabled, "", &p)
+                                                    .changed()
+                                                {
+                                                    if enabled {
+                                                        self.enabled_rule_paths
+                                                            .insert(rule.path.clone());
+                                                    } else {
+                                                        self.enabled_rule_paths
+                                                            .remove(&rule.path);
+                                                    }
                                                 }
+                                                ui.label(
+                                                    RichText::new(&rule.filename)
+                                                        .monospace()
+                                                        .strong()
+                                                        .size(FONT_CODE)
+                                                        .color(p.text_primary),
+                                                );
+                                                origin_tag(ui, &rule.source, p);
+                                            });
+                                            let snippet: String = rule
+                                                .content
+                                                .lines()
+                                                .find(|l| !l.trim().is_empty())
+                                                .unwrap_or("")
+                                                .chars()
+                                                .take(96)
+                                                .collect();
+                                            if !snippet.is_empty() {
+                                                ui.add_space(3.0);
+                                                ui.label(
+                                                    RichText::new(snippet)
+                                                        .size(FONT_META)
+                                                        .color(p.text_secondary),
+                                                );
                                             }
-                                            ui.label(
-                                                RichText::new(&rule.filename)
-                                                    .monospace()
-                                                    .strong()
-                                                    .size(FONT_CODE)
-                                                    .color(p.text_primary),
-                                            );
-                                            origin_tag(ui, &rule.source, p);
                                         });
-                                        let snippet: String = rule
-                                            .content
-                                            .lines()
-                                            .find(|l| !l.trim().is_empty())
-                                            .unwrap_or("")
-                                            .chars()
-                                            .take(96)
-                                            .collect();
-                                        if !snippet.is_empty() {
-                                            ui.add_space(3.0);
-                                            ui.label(
-                                                RichText::new(snippet)
-                                                    .size(FONT_META)
-                                                    .color(p.text_secondary),
-                                            );
-                                        }
-                                    });
+                                });
                                 ui.add_space(6.0);
                             }
                         }
 
                         ui.add_space(SPACE_CARD_GAP);
 
-                        // 2. Discovered Skills (SKILL.md) with Pin checkbox + /trigger
-                        ui.label(
-                            RichText::new(s.skills_hdr)
-                                .strong()
-                                .size(FONT_CONTROL)
-                                .color(p.text_primary),
-                        );
+                        // 2. Discovered Skills (SKILL.md) with independent multi-select checkboxes
+                        centered_row(ui, 24.0, |ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            ui.label(
+                                RichText::new(s.skills_hdr)
+                                    .strong()
+                                    .size(FONT_CONTROL)
+                                    .color(p.text_primary),
+                            );
+                            if pinned_count > 0 {
+                                let count_lbl =
+                                    format!("{pinned_count}{}", s.skills_selected_suffix);
+                                active_tag(ui, &count_lbl, p);
+                            }
+                        });
                         ui.add_space(SPACE_CONTROL_GAP);
 
                         if self.skills.skills().is_empty() {
@@ -4673,60 +5103,61 @@ impl GeminiDockApp {
                                     .color(p.text_muted),
                             );
                         } else {
-                            let entries: Vec<(String, String, String)> = self
+                            let entries: Vec<(String, String, String, String)> = self
                                 .skills
                                 .skills()
                                 .iter()
                                 .map(|sk| {
                                     (
+                                        skill_pin_key(sk),
                                         sk.name.clone(),
                                         sk.description.clone(),
                                         sk.source_origin().to_string(),
                                     )
                                 })
                                 .collect();
-                            for (name, desc, origin) in entries {
-                                let mut pinned = self.pinned_skill_names.contains(&name);
-                                Frame::none()
-                                    .fill(p.bg_surface_elevated)
-                                    .rounding(Rounding::same(RADIUS_CARD))
-                                    .inner_margin(Margin::symmetric(12.0, 10.0))
-                                    .show(ui, |ui| {
-                                        ui.set_width(ui.available_width());
-                                        centered_row(ui, 24.0, |ui| {
-                                            ui.spacing_mut().item_spacing.x = 8.0;
-                                            if theme::checkbox(ui, &mut pinned, "", &p).changed() {
-                                                if pinned {
-                                                    self.pinned_skill_names.insert(name.clone());
-                                                } else {
-                                                    self.pinned_skill_names.remove(&name);
+                            for (key, name, desc, origin) in entries {
+                                let mut pinned = self.pinned_skills.iter().any(|k| k == &key);
+                                ui.push_id(&key, |ui| {
+                                    Frame::none()
+                                        .fill(p.bg_surface_elevated)
+                                        .rounding(Rounding::same(RADIUS_CARD))
+                                        .inner_margin(Margin::symmetric(12.0, 10.0))
+                                        .show(ui, |ui| {
+                                            ui.set_width(ui.available_width());
+                                            centered_row(ui, 24.0, |ui| {
+                                                ui.spacing_mut().item_spacing.x = 8.0;
+                                                if theme::checkbox(ui, &mut pinned, "", &p)
+                                                    .changed()
+                                                {
+                                                    self.toggle_pinned_skill(&key);
                                                 }
+                                                if ui
+                                                    .link(
+                                                        RichText::new(format!("/{name}"))
+                                                            .monospace()
+                                                            .strong()
+                                                            .size(FONT_CODE)
+                                                            .color(p.accent_soft),
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    self.input.push_str(&format!("/{name} "));
+                                                    self.composer_needs_focus = true;
+                                                    self.overlay = OverlayKind::None;
+                                                }
+                                                origin_tag(ui, &origin, p);
+                                            });
+                                            if !desc.is_empty() {
+                                                ui.add_space(2.0);
+                                                ui.label(
+                                                    RichText::new(&desc)
+                                                        .size(FONT_META)
+                                                        .color(p.text_secondary),
+                                                );
                                             }
-                                            if ui
-                                                .link(
-                                                    RichText::new(format!("/{name}"))
-                                                        .monospace()
-                                                        .strong()
-                                                        .size(FONT_CODE)
-                                                        .color(p.accent_soft),
-                                                )
-                                                .clicked()
-                                            {
-                                                self.input.push_str(&format!("/{name} "));
-                                                self.composer_needs_focus = true;
-                                                self.overlay = OverlayKind::None;
-                                            }
-                                            origin_tag(ui, &origin, p);
                                         });
-                                        if !desc.is_empty() {
-                                            ui.add_space(2.0);
-                                            ui.label(
-                                                RichText::new(&desc)
-                                                    .size(FONT_META)
-                                                    .color(p.text_secondary),
-                                            );
-                                        }
-                                    });
+                                });
                                 ui.add_space(6.0);
                             }
                         }
@@ -4752,56 +5183,6 @@ impl GeminiDockApp {
                                     theme::checkbox(ui, &mut srv.enabled, &lbl, &p);
                                     origin_tag(ui, &origin, p);
                                 });
-                            }
-                        }
-                    });
-            });
-    }
-
-    fn draw_history_sheet(&mut self, ui: &mut egui::Ui, sheet_max_h: f32, p: Palette) {
-        let s = tr(self.lang);
-        self.draw_sheet_header(ui, Icon::History, s.history_hdr, p);
-
-        centered_row(ui, CONTROL_HEIGHT, |ui| {
-            if theme::secondary_button(ui, s.undo_btn, &p).clicked() {
-                self.perform_undo_checkpoint();
-            }
-        });
-        ui.add_space(SPACE_CARD_GAP);
-
-        let scroll_h = (sheet_max_h - 132.0).clamp(140.0, 380.0);
-        ScrollArea::vertical()
-            .id_salt("history_scroll")
-            .max_height(scroll_h)
-            .show(ui, |ui| {
-                Frame::none()
-                    .inner_margin(Margin {
-                        right: MODAL_SCROLL_RIGHT_PAD,
-                        ..Margin::ZERO
-                    })
-                    .show(ui, |ui| {
-                        if self.saved_sessions.is_empty() {
-                            ui.label(
-                                RichText::new(s.no_history)
-                                    .size(FONT_CONTROL)
-                                    .color(p.text_muted),
-                            );
-                        } else {
-                            let sessions = self.saved_sessions.clone();
-                            for rec in sessions.iter().take(20) {
-                                if search_result_row(ui, &rec.title, &rec.updated_at, false, p)
-                                    .clicked()
-                                {
-                                    if let Some(ref store) = self.store {
-                                        if let Ok(msgs) = store.load_messages(rec.id) {
-                                            let w = self.swarm.active_worker_mut();
-                                            w.messages = msgs;
-                                            w.session_db_id = Some(rec.id);
-                                            self.overlay = OverlayKind::None;
-                                        }
-                                    }
-                                }
-                                ui.add_space(6.0);
                             }
                         }
                     });
@@ -5887,23 +6268,31 @@ impl GeminiDockApp {
     fn handle_frameless_resize_and_border(&mut self, ctx: &egui::Context, p: Palette) {
         let rect = ctx.screen_rect();
 
-        // Crisp 1px outer window edge (Win11 native DWM draws its own rounded border when active)
-        let native_win11_border = cfg!(target_os = "windows")
-            && self.screenshot_out.is_none()
-            && self.win11_chrome_applied;
-        if !self.is_maximized && !native_win11_border {
+        // Always paint a crisp subtle 1px outer border when not maximized so Light mode
+        // never blends into white windows behind it (even alongside native Win11 DWM chrome).
+        if !self.is_maximized {
+            let border_rounding = if cfg!(target_os = "windows") && self.win11_chrome_applied {
+                Rounding::same(8.0)
+            } else {
+                Rounding::ZERO
+            };
             ctx.layer_painter(LayerId::new(
                 Order::Foreground,
                 Id::new("outer_window_border"),
             ))
             .rect_stroke(
                 rect.shrink(0.5),
-                Rounding::ZERO,
-                Stroke::new(1.0_f32, p.border_subtle),
+                border_rounding,
+                Stroke::new(1.0_f32, p.border_default),
             );
         }
 
-        if self.is_maximized || ctx.is_using_pointer() {
+        // On Windows, native Win32 WS_THICKFRAME + WM_NCHITTEST handles 8-way resize smoothly
+        // once chrome is applied; keep egui BeginResize fallback on non-Windows or if unapplied.
+        if (cfg!(target_os = "windows") && self.win11_chrome_applied)
+            || self.is_maximized
+            || ctx.is_using_pointer()
+        {
             return;
         }
         let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else {
@@ -6809,69 +7198,105 @@ fn settings_nav_item(
     resp
 }
 
-fn sidebar_connection_status_item(
-    ui: &mut egui::Ui,
-    label: &str,
-    dot_col: Color32,
-    active: bool,
-    collapsed: bool,
-    tooltip: &str,
-    p: Palette,
-) -> egui::Response {
-    if collapsed {
-        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-        }
-        let bg = if active {
-            p.accent_tint
-        } else if resp.hovered() {
-            p.bg_surface_elevated
-        } else {
-            Color32::TRANSPARENT
+fn skill_pin_key(sk: &SkillEntry) -> String {
+    if !sk.source_path.as_os_str().is_empty() {
+        sk.source_path.to_string_lossy().into_owned()
+    } else {
+        sk.name.clone()
+    }
+}
+
+fn extract_leading_workflows(input: &str) -> (Vec<WorkflowKind>, &str) {
+    let mut found = Vec::new();
+    let mut rest = input.trim_start();
+    loop {
+        let token = rest.split_whitespace().next().unwrap_or("");
+        let Some(wf) = WorkflowKind::from_cmd(token) else {
+            break;
         };
-        if bg != Color32::TRANSPARENT {
-            ui.painter()
-                .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
+        if !found.contains(&wf) {
+            found.push(wf);
         }
-        ui.painter().circle_filled(rect.center(), 3.5, dot_col);
-        return resp.on_hover_text(format!("{label} · {tooltip}"));
+        rest = rest[token.len()..].trim_start();
+    }
+    (found, rest.trim())
+}
+
+fn merge_workflows(active: &[WorkflowKind], inline: &[WorkflowKind]) -> Vec<WorkflowKind> {
+    let mut out = Vec::with_capacity(active.len() + inline.len());
+    for &wf in active.iter().chain(inline.iter()) {
+        if !out.contains(&wf) {
+            out.push(wf);
+        }
+    }
+    out
+}
+
+fn compose_workflow_prompt(workflows: &[WorkflowKind], user_task: &str) -> String {
+    let directives: Vec<WorkflowKind> = workflows
+        .iter()
+        .copied()
+        .filter(|w| *w != WorkflowKind::Swarm)
+        .collect();
+    if directives.is_empty() {
+        return user_task.to_string();
+    }
+    let names: Vec<&str> = directives.iter().map(|w| w.cmd()).collect();
+    let mut out = format!("[Active Workflows: {}]\n", names.join(" + "));
+    for wf in directives {
+        out.push_str(&format!("- {}: {}\n", wf.cmd(), wf.directive()));
+    }
+    let task = user_task.trim();
+    if !task.is_empty() {
+        out.push_str("\nTask:\n");
+        out.push_str(task);
+    }
+    out
+}
+
+fn group_sessions_by_workspace(
+    sessions: &[SessionRecord],
+    current_workspace: &Path,
+    fallback_group: &str,
+) -> Vec<(String, Vec<SessionRecord>)> {
+    let current_name = current_workspace
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.is_empty());
+
+    let mut groups: Vec<(String, bool, Vec<SessionRecord>)> = Vec::new();
+    for rec in sessions {
+        let raw_ws = rec.workspace_name();
+        let label = if raw_ws.is_empty() {
+            fallback_group.to_string()
+        } else {
+            raw_ws.to_string()
+        };
+        let rec_is_current = (!rec.workspace_root.is_empty()
+            && same_path_entry(Path::new(&rec.workspace_root), current_workspace))
+            || current_name.is_some_and(|cn| cn.eq_ignore_ascii_case(&label));
+
+        if let Some(existing) = groups
+            .iter_mut()
+            .find(|(g, _, _)| g.eq_ignore_ascii_case(&label))
+        {
+            if rec_is_current {
+                existing.1 = true;
+            }
+            existing.2.push(rec.clone());
+        } else {
+            groups.push((label, rec_is_current, vec![rec.clone()]));
+        }
     }
 
-    let w = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 28.0), Sense::click());
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    if let Some(pos) = groups.iter().position(|(_, is_cur, _)| *is_cur) {
+        if pos > 0 {
+            let cur = groups.remove(pos);
+            groups.insert(0, cur);
+        }
     }
-    let bg = if active {
-        p.accent_tint
-    } else if resp.hovered() {
-        p.bg_surface_elevated
-    } else {
-        Color32::TRANSPARENT
-    };
-    if bg != Color32::TRANSPARENT {
-        ui.painter()
-            .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
-    }
-    ui.painter()
-        .circle_filled(Pos2::new(rect.left() + 14.0, rect.center().y), 3.0, dot_col);
-    let fg = if active {
-        p.accent
-    } else if resp.hovered() {
-        p.text_primary
-    } else {
-        p.text_muted
-    };
-    let galley =
-        ui.painter()
-            .layout_no_wrap(label.to_string(), FontId::proportional(FONT_META), fg);
-    ui.painter().galley(
-        Pos2::new(rect.left() + 26.0, rect.center().y - galley.size().y * 0.5),
-        galley,
-        fg,
-    );
-    resp.on_hover_text(tooltip)
+
+    groups.into_iter().map(|(g, _, list)| (g, list)).collect()
 }
 
 fn draw_install_status_inline(ui: &mut egui::Ui, state: &InstallState, s: &Strings, p: Palette) {
@@ -7115,19 +7540,178 @@ fn render_user_message_content(ui: &mut egui::Ui, content: &str, p: Palette) {
     );
 }
 
+fn sidebar_session_row(
+    ui: &mut egui::Ui,
+    session_id: i64,
+    title: &str,
+    active: bool,
+    delete_tooltip: &str,
+    p: Palette,
+) -> (bool, bool) {
+    let w = ui.available_width();
+    let h = 28.0_f32;
+    let (base_id, rect) = ui.allocate_space(Vec2::new(w, h));
+    let row_id = base_id.with(("session_row", session_id));
+    let del_w = 22.0_f32;
+    let del_rect = Rect::from_min_max(
+        Pos2::new((rect.right() - del_w - 2.0).max(rect.left()), rect.top()),
+        Pos2::new(rect.right() - 2.0, rect.bottom()),
+    );
+    let body_rect = Rect::from_min_max(rect.min, Pos2::new(del_rect.left(), rect.bottom()));
+
+    let body_resp = ui.interact(body_rect, row_id.with("open"), Sense::click());
+    let del_resp = ui.interact(del_rect, row_id.with("del"), Sense::click());
+    let row_hovered = body_resp.hovered() || del_resp.hovered();
+
+    if row_hovered {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+
+    let bg = if active {
+        p.accent_tint
+    } else if body_resp.is_pointer_button_down_on() {
+        p.bg_surface_active
+    } else if row_hovered {
+        p.bg_surface_elevated
+    } else {
+        Color32::TRANSPARENT
+    };
+    if bg != Color32::TRANSPARENT {
+        ui.painter()
+            .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
+    }
+
+    let fg = if active {
+        p.accent
+    } else if row_hovered {
+        p.text_primary
+    } else {
+        p.text_secondary
+    };
+    let text_x = rect.left() + 10.0;
+    let text_right = if row_hovered {
+        del_rect.left() - 2.0
+    } else {
+        rect.right() - 8.0
+    };
+    let galley =
+        ui.painter()
+            .layout_no_wrap(title.to_string(), FontId::proportional(FONT_META), fg);
+    let text_clip = Rect::from_min_max(
+        Pos2::new(text_x, rect.top()),
+        Pos2::new(text_right.max(text_x), rect.bottom()),
+    );
+    ui.painter().with_clip_rect(text_clip).galley(
+        Pos2::new(text_x, rect.center().y - galley.size().y * 0.5),
+        galley,
+        fg,
+    );
+
+    if row_hovered {
+        let icon_box = Rect::from_center_size(del_rect.center(), Vec2::splat(18.0));
+        if del_resp.hovered() {
+            ui.painter()
+                .rect_filled(icon_box, Rounding::same(4.0), p.bg_surface_active);
+        }
+        let x_col = if del_resp.hovered() {
+            p.red
+        } else {
+            p.text_muted
+        };
+        let x_rect = Rect::from_center_size(del_rect.center(), Vec2::splat(10.0));
+        icons::paint_icon(ui.painter(), x_rect, Icon::Close, x_col);
+    }
+
+    let clicked_del = del_resp.on_hover_text(delete_tooltip).clicked();
+    let clicked_open = body_resp.clicked() && !clicked_del;
+    (clicked_open, clicked_del)
+}
+
+fn removable_context_chip(
+    ui: &mut egui::Ui,
+    label: &str,
+    tooltip: &str,
+    accented: bool,
+    monospace: bool,
+    p: Palette,
+) -> (bool, bool) {
+    let fg = if accented { p.accent } else { p.text_primary };
+    let font_id = if monospace {
+        FontId::monospace(FONT_META)
+    } else {
+        FontId::proportional(FONT_META)
+    };
+    let galley = ui.painter().layout_no_wrap(label.to_string(), font_id, fg);
+    let close_w = 18.0_f32;
+    let w = 8.0 + galley.size().x + 4.0 + close_w + 2.0;
+    let h = 22.0_f32;
+    let (base_id, rect) = ui.allocate_space(Vec2::new(w, h));
+    let close_rect = Rect::from_min_max(
+        Pos2::new((rect.right() - close_w).max(rect.left()), rect.top()),
+        rect.max,
+    );
+    let body_rect = Rect::from_min_max(rect.min, Pos2::new(close_rect.left(), rect.bottom()));
+
+    let body_resp = ui.interact(body_rect, base_id.with("body"), Sense::click());
+    let close_resp = ui.interact(close_rect, base_id.with("x"), Sense::click());
+    if body_resp.hovered() || close_resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+
+    let bg = if accented {
+        p.accent_tint
+    } else if body_resp.hovered() || close_resp.hovered() {
+        p.bg_surface_elevated
+    } else {
+        p.bg_surface
+    };
+    ui.painter()
+        .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
+    if accented {
+        ui.painter().rect_stroke(
+            rect,
+            Rounding::same(RADIUS_BTN),
+            Stroke::new(1.0_f32, p.accent),
+        );
+    }
+
+    ui.painter().galley(
+        Pos2::new(rect.left() + 8.0, rect.center().y - galley.size().y * 0.5),
+        galley,
+        fg,
+    );
+    let x_col = if close_resp.hovered() {
+        if accented {
+            p.accent
+        } else {
+            p.text_primary
+        }
+    } else {
+        p.text_muted
+    };
+    let x_rect = Rect::from_center_size(close_rect.center(), Vec2::splat(9.0));
+    icons::paint_icon(ui.painter(), x_rect, Icon::Close, x_col);
+
+    let clicked_body = body_resp.on_hover_text(tooltip).clicked();
+    let clicked_close = close_resp.clicked();
+    (clicked_body && !clicked_close, clicked_close)
+}
+
 fn model_picker_pill(
     ui: &mut egui::Ui,
     current_label: &str,
     current_id: &str,
+    dot_color: Color32,
+    configure_label: &str,
     p: Palette,
-) -> Option<&'static str> {
+) -> Option<ModelPickerAction> {
     let popup_id = ui.make_persistent_id("composer_model_popup");
     let galley = ui.painter().layout_no_wrap(
         current_label.to_string(),
         FontId::proportional(FONT_CONTROL),
         p.text_primary,
     );
-    let w = 10.0 + galley.size().x + 6.0 + 12.0 + 8.0;
+    let w = 10.0 + 6.0 + 6.0 + galley.size().x + 6.0 + 12.0 + 8.0;
     let h = 30.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
     if resp.hovered() {
@@ -7145,6 +7729,8 @@ fn model_picker_pill(
         ui.painter()
             .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
     }
+    ui.painter()
+        .circle_filled(Pos2::new(rect.left() + 12.0, rect.center().y), 3.0, dot_color);
     let fg = if is_open || resp.hovered() {
         p.text_primary
     } else {
@@ -7156,7 +7742,7 @@ fn model_picker_pill(
         fg,
     );
     ui.painter().galley(
-        Pos2::new(rect.left() + 10.0, rect.center().y - g.size().y * 0.5),
+        Pos2::new(rect.left() + 22.0, rect.center().y - g.size().y * 0.5),
         g,
         fg,
     );
@@ -7170,7 +7756,7 @@ fn model_picker_pill(
         ui.memory_mut(|m| m.toggle_popup(popup_id));
     }
 
-    let mut picked: Option<&'static str> = None;
+    let mut picked: Option<ModelPickerAction> = None;
     egui::popup_above_or_below_widget(
         ui,
         popup_id,
@@ -7178,12 +7764,12 @@ fn model_picker_pill(
         egui::AboveOrBelow::Above,
         egui::PopupCloseBehavior::CloseOnClick,
         |ui| {
-            ui.set_min_width(180.0);
+            ui.set_min_width(196.0);
             ui.spacing_mut().item_spacing.y = 2.0;
             for (lbl, id, _) in MODEL_PRESETS {
                 let selected = current_id == id;
                 let (item_r, item_resp) =
-                    ui.allocate_exact_size(Vec2::new(180.0, 28.0), Sense::click());
+                    ui.allocate_exact_size(Vec2::new(196.0, 28.0), Sense::click());
                 if item_resp.hovered() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 }
@@ -7210,60 +7796,55 @@ fn model_picker_pill(
                     ifg,
                 );
                 if item_resp.clicked() {
-                    picked = Some(id);
+                    picked = Some(ModelPickerAction::SelectModel(id));
                 }
+            }
+
+            ui.add_space(3.0);
+            settings_row_divider(ui, p);
+            ui.add_space(3.0);
+
+            let (cfg_r, cfg_resp) = ui.allocate_exact_size(Vec2::new(196.0, 28.0), Sense::click());
+            if cfg_resp.hovered() {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                ui.painter()
+                    .rect_filled(cfg_r, Rounding::same(RADIUS_BTN), p.bg_surface_elevated);
+            }
+            let cfg_fg = if cfg_resp.hovered() {
+                p.text_primary
+            } else {
+                p.text_secondary
+            };
+            let icon_r = Rect::from_min_size(
+                Pos2::new(cfg_r.left() + 10.0, cfg_r.center().y - 6.5),
+                Vec2::splat(13.0),
+            );
+            icons::paint_icon(ui.painter(), icon_r, Icon::Settings, cfg_fg);
+            let cfg_g = ui.painter().layout_no_wrap(
+                configure_label.to_string(),
+                FontId::proportional(FONT_META),
+                cfg_fg,
+            );
+            ui.painter().galley(
+                Pos2::new(icon_r.right() + 7.0, cfg_r.center().y - cfg_g.size().y * 0.5),
+                cfg_g,
+                cfg_fg,
+            );
+            if cfg_resp.clicked() {
+                picked = Some(ModelPickerAction::OpenBackendSettings);
             }
         },
     );
     picked
 }
 
-fn backend_status_chip(
+fn workflow_chip(
     ui: &mut egui::Ui,
-    label: &str,
-    dot_color: Color32,
+    cmd: &str,
+    desc: &str,
+    active: bool,
     p: Palette,
 ) -> egui::Response {
-    let galley = ui.painter().layout_no_wrap(
-        label.to_string(),
-        FontId::proportional(FONT_META),
-        p.text_secondary,
-    );
-    let w = 10.0 + 6.0 + 6.0 + galley.size().x + 10.0;
-    let h = 24.0;
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-    }
-    let bg = if resp.hovered() {
-        p.bg_surface_elevated
-    } else {
-        p.bg_surface
-    };
-    ui.painter()
-        .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
-    ui.painter().circle_filled(
-        Pos2::new(rect.left() + 12.0, rect.center().y),
-        3.0,
-        dot_color,
-    );
-    let fg = if resp.hovered() {
-        p.text_primary
-    } else {
-        p.text_secondary
-    };
-    let g = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), FontId::proportional(FONT_META), fg);
-    ui.painter().galley(
-        Pos2::new(rect.left() + 22.0, rect.center().y - g.size().y * 0.5),
-        g,
-        fg,
-    );
-    resp
-}
-
-fn workflow_chip(ui: &mut egui::Ui, cmd: &str, desc: &str, p: Palette) -> egui::Response {
     let galley = ui.painter().layout_no_wrap(
         cmd.to_string(),
         FontId::monospace(FONT_META),
@@ -7275,14 +7856,23 @@ fn workflow_chip(ui: &mut egui::Ui, cmd: &str, desc: &str, p: Palette) -> egui::
     if resp.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
-    let bg = if resp.hovered() {
+    let bg = if active {
+        p.accent_tint
+    } else if resp.hovered() {
         p.bg_surface_elevated
     } else {
         p.bg_surface
     };
     ui.painter()
         .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
-    let fg = if resp.hovered() {
+    if active {
+        ui.painter().rect_stroke(
+            rect,
+            Rounding::same(RADIUS_BTN),
+            Stroke::new(1.0_f32, p.accent),
+        );
+    }
+    let fg = if active || resp.hovered() {
         p.accent
     } else {
         p.text_primary
@@ -7792,5 +8382,334 @@ mod tests {
         assert!(md.contains("`my-repo`"));
         assert!(md.contains("Patched the parser."));
         assert!(md.contains("```diff"));
+    }
+
+    struct TempTestDir(PathBuf);
+
+    impl TempTestDir {
+        fn new(tag: &str) -> Self {
+            static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!(
+                "gemini-dock-ui-{tag}-{}-{n}",
+                std::process::id()
+            ));
+            let _ = std::fs::create_dir_all(&dir);
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempTestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn write_synthetic_skill(root: &Path, name: &str, body: &str) {
+        let dir = root.join(name);
+        std::fs::create_dir_all(&dir).expect("mkdir skill");
+        let md = format!("---\nname: {name}\ndescription: Synthetic skill {name}\n---\n{body}\n");
+        std::fs::write(dir.join("SKILL.md"), md).expect("write skill");
+    }
+
+    fn make_test_app(
+        ctx: egui::Context,
+        workspace_root: PathBuf,
+        store: Option<SessionStore>,
+    ) -> GeminiDockApp {
+        let rt = Arc::new(
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("test tokio runtime"),
+        );
+        let saved_sessions = store
+            .as_ref()
+            .and_then(|s| s.list_recent_sessions(40).ok())
+            .unwrap_or_default();
+        let security_guard = SecurityGuard::new(workspace_root.clone());
+        let (event_tx, event_rx) = SwarmOrchestrator::event_channel();
+        let (bg_tx, bg_rx) = std_mpsc::channel();
+        GeminiDockApp {
+            rt,
+            egui_ctx: ctx,
+            workspace_input: workspace_root.display().to_string(),
+            workspace_root,
+            allowed_roots: Vec::new(),
+            allow_explicit_external_files: true,
+            security_guard,
+            lang: Lang::Ko,
+            theme_mode: ThemeMode::Light,
+            backend_kind: BackendKind::GeminiCli,
+            model_id: "gemini-2.5-pro".to_string(),
+            gemini_api_key: None,
+            gemini_api_key_input: String::new(),
+            local_config: OpenAiCompatConfig::default(),
+            local_api_key_input: String::new(),
+            fallback_chain: QuotaFallbackChain::default(),
+            enter_to_send: true,
+            auto_edit: false,
+            secret_guard_enabled: true,
+            fullscreen_auto_yield: true,
+            show_onboarding: false,
+            sidebar_collapsed: false,
+            swarm_active_session: false,
+            win11_chrome_applied: false,
+            last_chrome_maximized: false,
+            folder_picker_busy: false,
+            gemini_cli_ok: true,
+            agy_cli_ok: false,
+            gemini_install_state: InstallState::Idle,
+            gemini_signin_hint_shown: false,
+            gemini_test: ConnTestState::Idle,
+            agy_test: ConnTestState::Idle,
+            local_test: ConnTestState::Idle,
+            swarm: SwarmOrchestrator::new(DEFAULT_CONTEXT_LIMIT),
+            tools: None,
+            agent_rules: Vec::new(),
+            enabled_rule_paths: HashSet::new(),
+            pinned_skills: Vec::new(),
+            active_workflows: Vec::new(),
+            skills: SkillLoader::new(),
+            mcp: McpRegistry::new(),
+            store,
+            saved_sessions,
+            workspace_entries: Vec::new(),
+            event_tx,
+            event_rx,
+            bg_tx,
+            bg_rx,
+            overlay: OverlayKind::None,
+            show_inspector: false,
+            inspector_tab: InspectorTab::Diff,
+            always_on_top: false,
+            fullscreen_yielded: false,
+            last_fullscreen_check: Instant::now(),
+            docked_right: false,
+            is_maximized: false,
+            window_minimized: Arc::new(AtomicBool::new(false)),
+            window_focused: Arc::new(AtomicBool::new(true)),
+            hotkey_spec: "Alt+Space".to_string(),
+            hotkey_handle: None,
+            hotkey_listener: None,
+            input: String::new(),
+            composer_focused_last_frame: false,
+            composer_needs_focus: false,
+            ime_composing: false,
+            term_cmd: String::new(),
+            term_running: false,
+            chips: Vec::new(),
+            temp_clipboard_files: Vec::new(),
+            popup_selected: 0,
+            last_popup_query: String::new(),
+            pending_secret_hits: Vec::new(),
+            pending_secret_prompt: None,
+            search_tab: SearchTab::Conversations,
+            search_query: String::new(),
+            search_needs_focus: false,
+            search_selected: 0,
+            search_seq: 0,
+            search_in_flight: false,
+            search_cancel: Arc::new(AtomicBool::new(false)),
+            search_history_hits: Vec::new(),
+            search_file_hits: Vec::new(),
+            last_overlay_sheet_rect: Rect::NOTHING,
+            copied_msg_idx: None,
+            toast: None,
+            screenshot_out: None,
+            screenshot_frames: 0,
+            screenshot_requested: false,
+        }
+    }
+
+    #[test]
+    fn skills_modal_never_overflows_with_50_skills() {
+        let tmp = TempTestDir::new("skills50");
+        let skills_dir = tmp.0.join("skills");
+        for i in 0..50 {
+            let name = format!("synthetic-skill-{i:02}");
+            let body = format!("Detailed instructions for skill #{i}.");
+            write_synthetic_skill(&skills_dir, &name, &body);
+        }
+
+        let ctx = egui::Context::default();
+        theme::apply_theme(&ctx, ThemeMode::Light);
+        let mut app = make_test_app(ctx.clone(), tmp.0.clone(), None);
+        app.skills.scan_directory_with_origin(&skills_dir, "Project");
+        assert_eq!(app.skills.skills().len(), 50);
+        app.overlay = OverlayKind::SkillsMcp;
+
+        for (w, h) in [(1120.0_f32, 760.0_f32), (1280.0_f32, 720.0_f32)] {
+            let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
+            for _ in 0..2 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                };
+                let _ = ctx.run(raw, |ctx| {
+                    let p = theme::palette(app.theme_mode);
+                    app.draw_overlays(ctx, p);
+                });
+            }
+            let r = app.last_overlay_sheet_rect;
+            assert_ne!(r, Rect::NOTHING);
+            assert!(
+                r.height() <= h - 48.0,
+                "modal height {} exceeded viewport cap {} at {w}x{h}",
+                r.height(),
+                h - 48.0
+            );
+            assert!(r.top() >= 0.0, "modal clipped top: {}", r.top());
+            assert!(r.bottom() <= h, "bottom {} > {h}", r.bottom());
+        }
+    }
+
+    #[test]
+    fn selecting_three_skills_preserves_all_and_injects_into_context() {
+        let tmp = TempTestDir::new("multiskill");
+        let skills_dir = tmp.0.join("skills");
+        write_synthetic_skill(&skills_dir, "alpha-skill", "UNIQUE_BODY_ALPHA");
+        write_synthetic_skill(&skills_dir, "beta-skill", "UNIQUE_BODY_BETA");
+        write_synthetic_skill(&skills_dir, "gamma-skill", "UNIQUE_BODY_GAMMA");
+        write_synthetic_skill(&skills_dir, "delta-skill", "UNIQUE_BODY_DELTA");
+
+        let ctx = egui::Context::default();
+        let mut app = make_test_app(ctx, tmp.0.clone(), None);
+        app.skills.scan_directory_with_origin(&skills_dir, "Project");
+
+        let key_of = |name: &str| {
+            app.skills
+                .skills()
+                .iter()
+                .find(|sk| sk.name == name)
+                .map(skill_pin_key)
+                .expect("skill exists")
+        };
+        let k_alpha = key_of("alpha-skill");
+        let k_beta = key_of("beta-skill");
+        let k_gamma = key_of("gamma-skill");
+
+        app.toggle_pinned_skill(&k_alpha);
+        app.toggle_pinned_skill(&k_beta);
+        app.toggle_pinned_skill(&k_gamma);
+        assert_eq!(app.pinned_skills.len(), 3);
+        assert_eq!(app.pinned_skill_count(), 3);
+
+        // Toggling beta off must never affect alpha or gamma.
+        app.toggle_pinned_skill(&k_beta);
+        assert_eq!(app.pinned_skills.len(), 2);
+        assert!(app.pinned_skills.contains(&k_alpha));
+        assert!(app.pinned_skills.contains(&k_gamma));
+        assert!(!app.pinned_skills.contains(&k_beta));
+
+        // Re-enable beta and verify all 3 bodies are injected into active context.
+        app.toggle_pinned_skill(&k_beta);
+        assert_eq!(app.pinned_skill_count(), 3);
+        let block = app.build_active_context_block("Regular user message");
+        assert!(block.contains("UNIQUE_BODY_ALPHA"));
+        assert!(block.contains("UNIQUE_BODY_BETA"));
+        assert!(block.contains("UNIQUE_BODY_GAMMA"));
+        assert!(!block.contains("UNIQUE_BODY_DELTA"));
+    }
+
+    #[test]
+    fn combining_swarm_boost_and_goal_activates_and_composes_all() {
+        use WorkflowKind::{Boost, Goal, Swarm};
+        let tmp = TempTestDir::new("workflows");
+        let ctx = egui::Context::default();
+        let mut app = make_test_app(ctx, tmp.0.clone(), None);
+
+        app.toggle_workflow(Swarm);
+        app.toggle_workflow(Boost);
+        app.toggle_workflow(Goal);
+        assert_eq!(app.active_workflows, vec![Swarm, Boost, Goal]);
+
+        let composed = compose_workflow_prompt(&app.active_workflows, "Refactor storage layer");
+        assert!(composed.contains("/boost"));
+        assert!(composed.contains("/goal"));
+        assert!(composed.contains("Refactor storage layer"));
+
+        let (inline, rest) = extract_leading_workflows("/swarm /boost /goal Audit security");
+        assert_eq!(inline, vec![Swarm, Boost, Goal]);
+        assert_eq!(rest, "Audit security");
+
+        let merged = merge_workflows(&[Swarm], &[Boost, Swarm]);
+        assert_eq!(merged, vec![Swarm, Boost]);
+
+        let subtasks = SwarmOrchestrator::plan_dynamic_subtasks("Fix UI and add unit tests");
+        assert!(!subtasks.is_empty());
+        for (_, sub_prompt) in subtasks {
+            let full_sub = compose_workflow_prompt(&app.active_workflows, &sub_prompt);
+            assert!(full_sub.contains("/boost"));
+            assert!(full_sub.contains("/goal"));
+        }
+    }
+
+    #[test]
+    fn workspace_grouped_sidebar_sessions_render_switch_and_delete() {
+        let tmp = TempTestDir::new("sessions");
+        let ws_alpha = tmp.0.join("alpha-ws");
+        let ws_beta = tmp.0.join("beta-ws");
+        std::fs::create_dir_all(&ws_alpha).expect("mkdir alpha");
+        std::fs::create_dir_all(&ws_beta).expect("mkdir beta");
+
+        let store = SessionStore::open(&tmp.0.join("sessions.db")).expect("open db");
+        let sid_beta = store
+            .upsert_session_with_workspace(
+                None,
+                "Beta backend refactor",
+                &ws_beta.display().to_string(),
+            )
+            .expect("insert beta");
+        store
+            .append_message(sid_beta, MessageRole::User, "Refactor beta API")
+            .expect("append beta user");
+        store
+            .append_message(sid_beta, MessageRole::Assistant, "Refactored beta API.")
+            .expect("append beta assistant");
+
+        let sid_alpha = store
+            .upsert_session_with_workspace(
+                None,
+                "Alpha UI overhaul",
+                &ws_alpha.display().to_string(),
+            )
+            .expect("insert alpha");
+        store
+            .append_message(sid_alpha, MessageRole::User, "Fix alpha modal")
+            .expect("append alpha user");
+
+        let ctx = egui::Context::default();
+        theme::apply_theme(&ctx, ThemeMode::Light);
+        let mut app = make_test_app(ctx.clone(), ws_alpha.clone(), Some(store));
+        assert_eq!(app.saved_sessions.len(), 2);
+
+        let groups = group_sessions_by_workspace(&app.saved_sessions, &ws_alpha, "General");
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].0, "alpha-ws");
+        assert_eq!(groups[1].0, "beta-ws");
+
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1120.0, 760.0));
+        for _ in 0..2 {
+            let raw = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| {
+                let p = theme::palette(app.theme_mode);
+                app.draw_left_sidebar(ctx, p);
+            });
+        }
+
+        app.open_saved_session(sid_beta);
+        assert_eq!(app.swarm.active_worker().session_db_id, Some(sid_beta));
+        assert_eq!(app.swarm.active_worker().messages.len(), 2);
+        let first_msg = &app.swarm.active_worker().messages[0].content;
+        assert_eq!(first_msg, "Refactor beta API");
+
+        app.delete_saved_session(sid_beta);
+        assert_eq!(app.saved_sessions.len(), 1);
+        assert_eq!(app.saved_sessions[0].id, sid_alpha);
+        assert_eq!(app.swarm.active_worker().session_db_id, None);
     }
 }

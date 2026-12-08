@@ -117,9 +117,12 @@ pub struct Strings {
     // Labeled collapsible sidebar & compact nav
     pub rail_new_chat: &'static str,
     pub rail_skills_rules: &'static str,
-    pub rail_history: &'static str,
     pub rail_search: &'static str,
     pub rail_settings: &'static str,
+    pub sidebar_sessions_empty: &'static str,
+    pub sessions_default_group: &'static str,
+    pub delete_session_tooltip: &'static str,
+    pub configure_backends_btn: &'static str,
 
     // Chat stream & editorial footer actions
     pub role_you: &'static str,
@@ -155,6 +158,7 @@ pub struct Strings {
     pub slash_clear_desc: &'static str,
 
     // Natural session slash workflows & opt-in Auto-Edit
+    pub slash_goal_desc: &'static str,
     pub slash_swarm_desc: &'static str,
     pub slash_boost_desc: &'static str,
     pub slash_plan_desc: &'static str,
@@ -191,9 +195,14 @@ pub struct Strings {
     // Search palette (Ctrl+K)
     pub search_title: &'static str,
     pub search_placeholder: &'static str,
-    pub search_history_hdr: &'static str,
-    pub search_files_hdr: &'static str,
-    pub search_empty: &'static str,
+    pub search_tab_conversations: &'static str,
+    pub search_tab_files: &'static str,
+    pub search_tab_skills: &'static str,
+    pub search_no_conversations: &'static str,
+    pub search_no_conversations_match: &'static str,
+    pub search_files_empty: &'static str,
+    pub search_no_files_match: &'static str,
+    pub search_skills_empty: &'static str,
     pub search_searching: &'static str,
     pub search_hint: &'static str,
 
@@ -211,14 +220,11 @@ pub struct Strings {
     pub rules_hdr: &'static str,
     pub no_rules: &'static str,
     pub skills_hdr: &'static str,
+    pub skills_selected_suffix: &'static str,
     pub skills_pin_hint: &'static str,
     pub mcp_hdr: &'static str,
     pub no_skills: &'static str,
     pub no_mcp: &'static str,
-    pub context_rules_label: &'static str,
-    pub context_skills_label: &'static str,
-    pub history_hdr: &'static str,
-    pub no_history: &'static str,
     pub settings_title: &'static str,
     pub settings_lang: &'static str,
     pub settings_hotkey: &'static str,
@@ -260,7 +266,6 @@ pub struct Strings {
     pub settings_auto_edit_title: &'static str,
     pub settings_secret_guard_title: &'static str,
     pub settings_fullscreen_title: &'static str,
-    pub login_modal_title: &'static str,
     pub login_tos_note: &'static str,
     pub login_official_signin_btn: &'static str,
     pub login_install_btn: &'static str,
@@ -389,9 +394,12 @@ static EN: Strings = Strings {
 
     rail_new_chat: "New Chat",
     rail_skills_rules: "Skills & Rules",
-    rail_history: "History",
     rail_search: "Search",
     rail_settings: "Settings",
+    sidebar_sessions_empty: "Conversations appear here",
+    sessions_default_group: "General",
+    delete_session_tooltip: "Delete conversation",
+    configure_backends_btn: "Configure Backends…",
 
     role_you: "You",
     role_assistant: "Gemini",
@@ -427,6 +435,7 @@ static EN: Strings = Strings {
     slash_lang_desc: "Switch UI language (ko/en/ja/zh-CN/es)",
     slash_clear_desc: "Clear active chat",
 
+    slash_goal_desc: "Thorough end-to-end execution until the full goal is verified",
     slash_swarm_desc: "Split task into dynamic parallel subtasks",
     slash_boost_desc: "Deep-thinking multi-step reasoning & verification",
     slash_plan_desc: "Structured step-by-step plan before editing",
@@ -465,10 +474,15 @@ static EN: Strings = Strings {
     terminal_running: "Running command...",
 
     search_title: "Quick Search (Ctrl+K)",
-    search_placeholder: "Search past chats (FTS5) & workspace code...",
-    search_history_hdr: "Past Conversations",
-    search_files_hdr: "Workspace Files",
-    search_empty: "Type to search conversations and workspace code.",
+    search_placeholder: "Search conversations, workspace files, or skills...",
+    search_tab_conversations: "Conversations",
+    search_tab_files: "Files",
+    search_tab_skills: "Skills · Workflows",
+    search_no_conversations: "No saved conversations yet.",
+    search_no_conversations_match: "No matching conversations found.",
+    search_files_empty: "Type a keyword to search workspace source files.",
+    search_no_files_match: "No matching source files found.",
+    search_skills_empty: "No matching skills or workflows.",
     search_searching: "Searching workspace...",
     search_hint: "Up/Down Navigate  ·  Enter Open  ·  Esc Close",
 
@@ -485,6 +499,7 @@ static EN: Strings = Strings {
     rules_hdr: "Project Rules (AGENTS.md / GEMINI.md / CLAUDE.md)",
     no_rules: "No AGENTS.md, GEMINI.md, or CLAUDE.md found in workspace or home.",
     skills_hdr: "Discovered Skills (SKILL.md)",
+    skills_selected_suffix: " selected",
     skills_pin_hint: "Checked rules and skills are automatically injected into every prompt.",
     mcp_hdr: "Discovered MCP Servers",
     no_skills: concat!(
@@ -492,10 +507,6 @@ static EN: Strings = Strings {
         "~/.gemini/antigravity/skills, or .claude/skills."
     ),
     no_mcp: "No mcp_config.json or .mcp.json servers found.",
-    context_rules_label: "rules",
-    context_skills_label: "skills",
-    history_hdr: "Saved Sessions",
-    no_history: "No saved sessions yet.",
     settings_title: "Settings",
     settings_lang: "Language",
     settings_hotkey: "Global Toggle Hotkey",
@@ -543,7 +554,6 @@ static EN: Strings = Strings {
     settings_auto_edit_title: "Auto-Edit Mode",
     settings_secret_guard_title: "Pre-send Secret Guard",
     settings_fullscreen_title: "Fullscreen Auto-Yield",
-    login_modal_title: "Connect & Sign In",
     login_tos_note: concat!(
         "Google OAuth runs directly inside Google's official Gemini CLI. ",
         "Optional API keys stay in local user-only config and pass solely via env vars."
@@ -697,9 +707,12 @@ static KO: Strings = Strings {
 
     rail_new_chat: "새 채팅",
     rail_skills_rules: "스킬 · 규칙",
-    rail_history: "기록",
     rail_search: "검색",
     rail_settings: "설정",
+    sidebar_sessions_empty: "대화 기록이 여기 표시됩니다",
+    sessions_default_group: "일반",
+    delete_session_tooltip: "대화 삭제",
+    configure_backends_btn: "백엔드 설정…",
 
     role_you: "나",
     role_assistant: "Gemini",
@@ -735,6 +748,7 @@ static KO: Strings = Strings {
     slash_lang_desc: "UI 언어 전환 (ko/en/ja/zh-CN/es)",
     slash_clear_desc: "현재 대화 비우기",
 
+    slash_goal_desc: "목표가 완전히 검증될 때까지 끝까지 철저하게 수행",
     slash_swarm_desc: "작업을 동적 병렬 하위 작업으로 분할 실행",
     slash_boost_desc: "심층 추론 모드 (아키텍처·예외·검증)",
     slash_plan_desc: "수정 전 단계별 실행 계획 수립",
@@ -773,10 +787,15 @@ static KO: Strings = Strings {
     terminal_running: "명령 실행 중...",
 
     search_title: "빠른 검색 (Ctrl+K)",
-    search_placeholder: "과거 대화(FTS5) 및 워크스페이스 코드 검색...",
-    search_history_hdr: "과거 대화 기록",
-    search_files_hdr: "워크스페이스 파일",
-    search_empty: "검색어를 입력해 과거 대화와 코드를 찾아보세요.",
+    search_placeholder: "대화, 워크스페이스 파일 또는 스킬 검색...",
+    search_tab_conversations: "대화",
+    search_tab_files: "파일",
+    search_tab_skills: "스킬 · 워크플로",
+    search_no_conversations: "저장된 대화가 없습니다.",
+    search_no_conversations_match: "일치하는 대화가 없습니다.",
+    search_files_empty: "검색어를 입력해 워크스페이스 소스 파일을 찾아보세요.",
+    search_no_files_match: "일치하는 파일이 없습니다.",
+    search_skills_empty: "일치하는 스킬이나 워크플로가 없습니다.",
     search_searching: "워크스페이스 검색 중...",
     search_hint: "↑↓ 이동  ·  Enter 열기  ·  Esc 닫기",
 
@@ -793,6 +812,7 @@ static KO: Strings = Strings {
     rules_hdr: "프로젝트 규칙 (AGENTS.md / GEMINI.md / CLAUDE.md)",
     no_rules: "워크스페이스 또는 홈에서 AGENTS.md / GEMINI.md / CLAUDE.md를 찾지 못했습니다.",
     skills_hdr: "발견된 스킬 (SKILL.md)",
+    skills_selected_suffix: "개 선택됨",
     skills_pin_hint: "체크된 규칙과 스킬은 모든 프롬프트에 자동 주입됩니다.",
     mcp_hdr: "발견된 MCP 서버",
     no_skills: concat!(
@@ -800,10 +820,6 @@ static KO: Strings = Strings {
         "또는 .claude/skills 에 SKILL.md를 두세요."
     ),
     no_mcp: "감지된 mcp_config.json 또는 .mcp.json 서버가 없습니다.",
-    context_rules_label: "규칙",
-    context_skills_label: "스킬",
-    history_hdr: "저장된 대화 기록",
-    no_history: "저장된 대화가 아직 없습니다.",
     settings_title: "설정",
     settings_lang: "언어",
     settings_hotkey: "전역 토글 단축키",
@@ -848,7 +864,6 @@ static KO: Strings = Strings {
     settings_auto_edit_title: "자동 편집 모드",
     settings_secret_guard_title: "전송 전 비밀키 감지 가드",
     settings_fullscreen_title: "전체화면 자동 양보",
-    login_modal_title: "연결 및 로그인",
     login_tos_note: concat!(
         "Google OAuth 로그인은 공식 Gemini CLI에서 직접 진행됩니다. ",
         "선택 입력한 API 키는 로컬 사용자 설정에만 저장되며 환경 변수로만 전달됩니다."
@@ -988,9 +1003,12 @@ static JA: Strings = Strings {
 
     rail_new_chat: "新規チャット",
     rail_skills_rules: "スキル・ルール",
-    rail_history: "履歴",
     rail_search: "検索",
     rail_settings: "設定",
+    sidebar_sessions_empty: "会話履歴がここに表示されます",
+    sessions_default_group: "一般",
+    delete_session_tooltip: "会話を削除",
+    configure_backends_btn: "バックエンド設定…",
 
     role_you: "あなた",
     role_assistant: "Gemini",
@@ -1026,6 +1044,7 @@ static JA: Strings = Strings {
     slash_lang_desc: "UI言語を切替 (ko/en/ja/zh-CN/es)",
     slash_clear_desc: "現在のチャットをクリア",
 
+    slash_goal_desc: "目標が完全に検証されるまで徹底的にやり切るモード",
     slash_swarm_desc: "タスクを動的な並列サブタスクに分割実行",
     slash_boost_desc: "深層推論モード（設計・境界・検証）",
     slash_plan_desc: "編集前にステップ別の実行計画を作成",
@@ -1061,10 +1080,15 @@ static JA: Strings = Strings {
     terminal_running: "コマンド実行中...",
 
     search_title: "クイック検索 (Ctrl+K)",
-    search_placeholder: "過去の会話(FTS5)とワークスペースを検索...",
-    search_history_hdr: "過去の会話",
-    search_files_hdr: "ワークスペースファイル",
-    search_empty: "キーワードを入力して会話やコードを検索します。",
+    search_placeholder: "会話・ワークスペースファイル・スキルを検索...",
+    search_tab_conversations: "会話",
+    search_tab_files: "ファイル",
+    search_tab_skills: "スキル・ワークフロー",
+    search_no_conversations: "保存された会話はまだありません。",
+    search_no_conversations_match: "一致する会話が見つかりません。",
+    search_files_empty: "キーワードを入力してソースファイルを検索します。",
+    search_no_files_match: "一致するファイルが見つかりません。",
+    search_skills_empty: "一致するスキルやワークフローがありません。",
     search_searching: "ワークスペースを検索中...",
     search_hint: "↑↓ 選択  ·  Enter 開く  ·  Esc 閉じる",
 
@@ -1081,6 +1105,7 @@ static JA: Strings = Strings {
     rules_hdr: "プロジェクトルール (AGENTS.md / GEMINI.md / CLAUDE.md)",
     no_rules: "ワークスペースやホームに AGENTS.md / GEMINI.md / CLAUDE.md が見つかりません。",
     skills_hdr: "検出されたスキル (SKILL.md)",
+    skills_selected_suffix: "件選択中",
     skills_pin_hint: "チェックしたルールとスキルはすべてのプロンプトに自動注入されます。",
     mcp_hdr: "検出された MCP サーバー",
     no_skills: concat!(
@@ -1088,10 +1113,6 @@ static JA: Strings = Strings {
         "または .claude/skills に SKILL.md を配置してください。"
     ),
     no_mcp: "mcp_config.json や .mcp.json サーバーが見つかりません。",
-    context_rules_label: "ルール",
-    context_skills_label: "スキル",
-    history_hdr: "保存済みセッション",
-    no_history: "保存済みの会話はまだありません。",
     settings_title: "設定",
     settings_lang: "言語",
     settings_hotkey: "グローバル切替キー",
@@ -1137,7 +1158,6 @@ static JA: Strings = Strings {
     settings_auto_edit_title: "自動編集モード",
     settings_secret_guard_title: "送信前シークレットガード",
     settings_fullscreen_title: "全画面オートイールド",
-    login_modal_title: "接続とサインイン",
     login_tos_note: concat!(
         "Google OAuth は公式 Gemini CLI 内で直接実行されます。",
         "任意の API キーはローカル設定のみに保存され環境変数でのみ渡されます。"
@@ -1268,9 +1288,12 @@ static ZH_CN: Strings = Strings {
 
     rail_new_chat: "新对话",
     rail_skills_rules: "技能 · 规则",
-    rail_history: "历史",
     rail_search: "搜索",
     rail_settings: "设置",
+    sidebar_sessions_empty: "对话记录将显示在此处",
+    sessions_default_group: "常规",
+    delete_session_tooltip: "删除对话",
+    configure_backends_btn: "配置后端…",
 
     role_you: "你",
     role_assistant: "Gemini",
@@ -1303,6 +1326,7 @@ static ZH_CN: Strings = Strings {
     slash_lang_desc: "切换界面语言 (ko/en/ja/zh-CN/es)",
     slash_clear_desc: "清空当前对话",
 
+    slash_goal_desc: "目标驱动：彻底执行并验证直至完全达成目标",
     slash_swarm_desc: "将任务动态拆分为并行子任务",
     slash_boost_desc: "深度思考多阶段推理模式",
     slash_plan_desc: "修改前生成分步执行计划",
@@ -1338,10 +1362,15 @@ static ZH_CN: Strings = Strings {
     terminal_running: "正在运行命令...",
 
     search_title: "快速搜索 (Ctrl+K)",
-    search_placeholder: "搜索历史对话 (FTS5) 与工作区代码...",
-    search_history_hdr: "历史对话",
-    search_files_hdr: "工作区文件",
-    search_empty: "输入关键词搜索历史对话与本地代码。",
+    search_placeholder: "搜索对话、工作区文件或技能...",
+    search_tab_conversations: "对话",
+    search_tab_files: "文件",
+    search_tab_skills: "技能 · 工作流",
+    search_no_conversations: "暂无已保存的对话。",
+    search_no_conversations_match: "未找到匹配的对话。",
+    search_files_empty: "输入关键词搜索工作区源文件。",
+    search_no_files_match: "未找到匹配的文件。",
+    search_skills_empty: "未找到匹配的技能或工作流。",
     search_searching: "正在搜索工作区...",
     search_hint: "↑↓ 导航  ·  Enter 打开  ·  Esc 关闭",
 
@@ -1358,15 +1387,12 @@ static ZH_CN: Strings = Strings {
     rules_hdr: "项目规则 (AGENTS.md / GEMINI.md / CLAUDE.md)",
     no_rules: "在工作区或主目录中未找到 AGENTS.md / GEMINI.md / CLAUDE.md。",
     skills_hdr: "已发现技能 (SKILL.md)",
+    skills_selected_suffix: " 项已选",
     skills_pin_hint: "勾选的规则与技能会自动注入到每次对话提示词中。",
     mcp_hdr: "已发现 MCP 服务器",
     no_skills:
         "将 SKILL.md 放入 ~/.gemini/skills、~/.gemini/antigravity/skills 或 .claude/skills。",
     no_mcp: "未检测到 mcp_config.json 或 .mcp.json 配置。",
-    context_rules_label: "规则",
-    context_skills_label: "技能",
-    history_hdr: "已保存会话",
-    no_history: "暂无保存的会话。",
     settings_title: "设置",
     settings_lang: "语言",
     settings_hotkey: "全局唤出快捷键",
@@ -1410,7 +1436,6 @@ static ZH_CN: Strings = Strings {
     settings_auto_edit_title: "自动编辑模式",
     settings_secret_guard_title: "发送前密钥防护",
     settings_fullscreen_title: "全屏自动让出",
-    login_modal_title: "连接与登录",
     login_tos_note: concat!(
         "Google OAuth 登录完全在官方 Gemini CLI 内完成。",
         "可选 API 密钥仅保存在本地用户配置中，且仅通过环境变量传递。"
@@ -1549,9 +1574,12 @@ static ES: Strings = Strings {
 
     rail_new_chat: "Nuevo chat",
     rail_skills_rules: "Skills y Reglas",
-    rail_history: "Historial",
     rail_search: "Buscar",
     rail_settings: "Ajustes",
+    sidebar_sessions_empty: "Tus conversaciones aparecerán aquí",
+    sessions_default_group: "General",
+    delete_session_tooltip: "Eliminar conversación",
+    configure_backends_btn: "Configurar backends…",
 
     role_you: "Tú",
     role_assistant: "Gemini",
@@ -1587,6 +1615,7 @@ static ES: Strings = Strings {
     slash_lang_desc: "Cambiar idioma (ko/en/ja/zh-CN/es)",
     slash_clear_desc: "Limpiar chat activo",
 
+    slash_goal_desc: "Ejecución exhaustiva de principio a fin hasta verificar la meta",
     slash_swarm_desc: "Dividir tarea en subtareas paralelas dinámicas",
     slash_boost_desc: "Modo de razonamiento profundo por etapas",
     slash_plan_desc: "Crear un plan paso a paso antes de editar",
@@ -1622,10 +1651,15 @@ static ES: Strings = Strings {
     terminal_running: "Ejecutando comando...",
 
     search_title: "Búsqueda rápida (Ctrl+K)",
-    search_placeholder: "Buscar historial (FTS5) y código local...",
-    search_history_hdr: "Conversaciones pasadas",
-    search_files_hdr: "Archivos del proyecto",
-    search_empty: "Escribe para buscar conversaciones y código local.",
+    search_placeholder: "Buscar conversaciones, archivos o skills...",
+    search_tab_conversations: "Conversaciones",
+    search_tab_files: "Archivos",
+    search_tab_skills: "Skills · Flujos",
+    search_no_conversations: "Aún no hay conversaciones guardadas.",
+    search_no_conversations_match: "No se encontraron conversaciones.",
+    search_files_empty: "Escribe una palabra clave para buscar archivos.",
+    search_no_files_match: "No se encontraron archivos.",
+    search_skills_empty: "No se encontraron skills ni flujos.",
     search_searching: "Buscando en el proyecto...",
     search_hint: "↑↓ Navegar  ·  Enter Abrir  ·  Esc Cerrar",
 
@@ -1642,6 +1676,7 @@ static ES: Strings = Strings {
     rules_hdr: "Reglas del proyecto (AGENTS.md / GEMINI.md / CLAUDE.md)",
     no_rules: "No se encontró AGENTS.md, GEMINI.md ni CLAUDE.md en el proyecto o inicio.",
     skills_hdr: "Skills detectados (SKILL.md)",
+    skills_selected_suffix: " seleccionados",
     skills_pin_hint: "Las reglas y skills marcados se inyectan en cada prompt.",
     mcp_hdr: "Servidores MCP detectados",
     no_skills: concat!(
@@ -1649,10 +1684,6 @@ static ES: Strings = Strings {
         "~/.gemini/antigravity/skills o .claude/skills."
     ),
     no_mcp: "No se encontraron servidores mcp_config.json ni .mcp.json.",
-    context_rules_label: "reglas",
-    context_skills_label: "skills",
-    history_hdr: "Sesiones guardadas",
-    no_history: "Aún no hay sesiones guardadas.",
     settings_title: "Ajustes",
     settings_lang: "Idioma",
     settings_hotkey: "Atajo global",
@@ -1701,7 +1732,6 @@ static ES: Strings = Strings {
     settings_auto_edit_title: "Modo Auto-Editar",
     settings_secret_guard_title: "Guardia de secretos",
     settings_fullscreen_title: "Ceder en pantalla completa",
-    login_modal_title: "Conectar e iniciar sesión",
     login_tos_note: concat!(
         "Google OAuth corre directamente en la CLI oficial de Gemini. ",
         "Las claves API opcionales se guardan solo localmente y se pasan vía env var."
