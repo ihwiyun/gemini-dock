@@ -32,8 +32,8 @@ pub struct SystemMetrics {
 
 /// Applies native Windows 11 frameless chrome: installs the one-time Win32 subclass
 /// (`WS_THICKFRAME` + `WM_NCCALCSIZE` + 8-way `WM_NCHITTEST` + `WM_ERASEBKGND`), rounded corners,
-/// immersive dark/light mode, subtle `DWMWA_BORDER_COLOR`, and 1px DWM client-area frame extension
-/// (when not maximized) so Windows renders real native outer drop shadows and smooth resizing.
+/// immersive dark/light mode, subtle `DWMWA_BORDER_COLOR`, and 1px bottom DWM frame extension
+/// (when not maximized) so Windows renders real native outer drop shadows without top-corner bleed.
 ///
 /// Automatically checks whether the window is maximized via Win32 `IsZoomed`. Returns `true` once
 /// applied to a live process HWND (`false` if the window is not yet visible so callers can retry
@@ -132,7 +132,7 @@ fn classify_resize_hit(x: i32, y: i32, rect: (i32, i32, i32, i32), border: i32) 
 #[cfg(any(target_os = "windows", test))]
 fn scaled_resize_border_px(dpi: u32) -> i32 {
     let clamped_dpi = dpi.clamp(96, 960);
-    ((8 * clamped_dpi + 48) / 96) as i32
+    ((6 * clamped_dpi + 48) / 96) as i32
 }
 
 #[cfg(target_os = "windows")]
@@ -505,12 +505,11 @@ fn apply_win11_chrome_to_hwnd(hwnd: Hwnd, dark: bool, maximized: bool) {
     } else {
         DWM_BORDER_LIGHT_BGR
     };
-    let inset = if maximized { 0 } else { 1 };
     let margins = DwmMargins {
-        left: inset,
-        right: inset,
-        top: inset,
-        bottom: inset,
+        left: 0,
+        right: 0,
+        top: 0,
+        bottom: if maximized { 0 } else { 1 },
     };
 
     // SAFETY: `hwnd` is owned by the current process and each pointer matches the Win32 DWM ABI.
@@ -682,6 +681,114 @@ fn parse_dialog_output_bytes(success: bool, stdout: &[u8]) -> Option<PathBuf> {
         None
     } else {
         Some(PathBuf::from(trimmed))
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn strip_windows_verbatim_prefix(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{unc}")
+    } else if let Some(clean) = raw.strip_prefix(r"\\?\") {
+        clean.to_string()
+    } else {
+        raw.into_owned()
+    }
+}
+
+/// Opens a directory in the OS file manager, or reveals/highlights a file in its parent folder.
+///
+/// - Windows: `explorer.exe /select,"<path>"` for files, `explorer.exe "<dir>"` for folders
+///   (with any `\\?\` verbatim prefix stripped so Explorer never rejects canonicalized paths).
+/// - macOS: `open -R <file>` or `open <dir>`.
+/// - Linux/other Unix: `xdg-open <dir>` (opens the parent directory when given a file).
+pub fn open_in_file_manager(path: &Path) -> Result<(), PlatformError> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        let mut cmd = Command::new("explorer.exe");
+        if path.is_file() {
+            let clean = strip_windows_verbatim_prefix(path).replace('"', "");
+            cmd.raw_arg(format!("/select,\"{clean}\""));
+        } else if path.is_dir() {
+            let clean = strip_windows_verbatim_prefix(path);
+            cmd.arg(clean);
+        } else if let Some(parent) = path.parent().filter(|p| p.is_dir()) {
+            let clean = strip_windows_verbatim_prefix(parent);
+            cmd.arg(clean);
+        } else {
+            return Err(PlatformError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("path does not exist: {}", path.display()),
+            )));
+        }
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(PlatformError::Io)?;
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        use std::process::{Command, Stdio};
+
+        let mut cmd = Command::new("open");
+        if path.is_file() {
+            cmd.arg("-R").arg(path);
+        } else if path.is_dir() {
+            cmd.arg(path);
+        } else if let Some(parent) = path.parent().filter(|p| p.is_dir()) {
+            cmd.arg(parent);
+        } else {
+            return Err(PlatformError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("path does not exist: {}", path.display()),
+            )));
+        }
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(PlatformError::Io)?;
+        Ok(())
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        use std::process::{Command, Stdio};
+
+        let target = if path.is_file() {
+            path.parent().unwrap_or(path)
+        } else if path.is_dir() {
+            path
+        } else if let Some(parent) = path.parent().filter(|p| p.is_dir()) {
+            parent
+        } else {
+            return Err(PlatformError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("path does not exist: {}", path.display()),
+            )));
+        };
+        Command::new("xdg-open")
+            .arg(target)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(PlatformError::Io)?;
+        Ok(())
+    }
+
+    #[cfg(not(any(target_os = "windows", unix)))]
+    {
+        let _ = path;
+        Err(PlatformError::SpawnFailed(
+            "file manager launch not supported on this platform".to_string(),
+        ))
     }
 }
 
@@ -1456,10 +1563,32 @@ mod tests {
         assert_eq!(hit(-1915, -700), Some(HTLEFT));
         assert_eq!(hit(-1360, -700), None);
 
-        assert_eq!(scaled_resize_border_px(0), 8);
-        assert_eq!(scaled_resize_border_px(96), 8);
-        assert_eq!(scaled_resize_border_px(120), 10);
-        assert_eq!(scaled_resize_border_px(144), 12);
-        assert_eq!(scaled_resize_border_px(192), 16);
+        assert_eq!(scaled_resize_border_px(0), 6);
+        assert_eq!(scaled_resize_border_px(96), 6);
+        assert_eq!(scaled_resize_border_px(120), 8);
+        assert_eq!(scaled_resize_border_px(144), 9);
+        assert_eq!(scaled_resize_border_px(192), 12);
+    }
+
+    #[test]
+    fn strip_windows_verbatim_prefix_handles_drive_unc_and_unicode() {
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"\\?\E:\재미나이\gemini-dock\AGENTS.md")),
+            r"E:\재미나이\gemini-dock\AGENTS.md"
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"\\?\UNC\server\share\skills")),
+            r"\\server\share\skills"
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(Path::new(r"C:\Users\dev\.gemini\skills")),
+            r"C:\Users\dev\.gemini\skills"
+        );
+    }
+
+    #[test]
+    fn open_in_file_manager_rejects_missing_path() {
+        let missing = Path::new("/definitely/nonexistent/gemini_dock_missing_dir_xyz/file.md");
+        assert!(open_in_file_manager(missing).is_err());
     }
 }
