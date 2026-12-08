@@ -8778,11 +8778,8 @@ fn collapsible_toggle_btn(
     let g = ui
         .painter()
         .layout_no_wrap(label.to_string(), FontId::proportional(FONT_CONTROL), fg);
-    ui.painter().galley(
-        Pos2::new(rect.left() + 26.0, cy - g.size().y * 0.5),
-        g,
-        fg,
-    );
+    ui.painter()
+        .galley(Pos2::new(rect.left() + 26.0, cy - g.size().y * 0.5), g, fg);
     resp
 }
 
