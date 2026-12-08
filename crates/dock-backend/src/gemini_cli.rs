@@ -234,18 +234,13 @@ fn env_file_has_gemini_auth(path: &Path) -> bool {
         {
             val = &val[1..val.len() - 1];
         }
-        match key {
-            "GEMINI_API_KEY" | "GOOGLE_API_KEY" | "GOOGLE_APPLICATION_CREDENTIALS" => {
-                if !val.trim().is_empty() {
-                    return true;
-                }
-            }
-            "GOOGLE_GENAI_USE_VERTEXAI" | "GOOGLE_GENAI_USE_GCA" => {
-                if is_truthy_env_flag(Some(val)) {
-                    return true;
-                }
-            }
-            _ => {}
+        let is_key = matches!(
+            key,
+            "GEMINI_API_KEY" | "GOOGLE_API_KEY" | "GOOGLE_APPLICATION_CREDENTIALS"
+        );
+        let is_flag = matches!(key, "GOOGLE_GENAI_USE_VERTEXAI" | "GOOGLE_GENAI_USE_GCA");
+        if (is_key && !val.trim().is_empty()) || (is_flag && is_truthy_env_flag(Some(val))) {
+            return true;
         }
     }
     false
@@ -1302,7 +1297,7 @@ mod tests {
     #[test]
     fn semver_tuple_sorts_node_versions_numerically() {
         let mut versions = vec!["v8.17.0", "v22.11.0", "v9.11.2", "v20.18.1"];
-        versions.sort_by(|a, b| parse_semver_tuple(b).cmp(&parse_semver_tuple(a)));
+        versions.sort_by_key(|a| std::cmp::Reverse(parse_semver_tuple(a)));
         assert_eq!(versions, vec!["v22.11.0", "v20.18.1", "v9.11.2", "v8.17.0"]);
     }
 
