@@ -4,6 +4,7 @@
 //! `CREATE_NO_WINDOW` focus-steal prevention, fullscreen auto-yield detection, customizable global
 //! hotkeys, right-edge sidebar docking, and lightweight resource metrics without WMI.
 
+pub mod embedded_web;
 pub mod sandbox;
 pub mod web_bridge;
 pub mod window;
@@ -11,6 +12,7 @@ pub mod window;
 use std::path::Path;
 use thiserror::Error;
 
+pub use embedded_web::EmbeddedGeminiWeb;
 pub use sandbox::{
     apply_no_window_std, apply_no_window_tokio, ChildHandle, GuardedOutput, NativeSandbox,
     CREATE_NO_WINDOW_FLAG, DEFAULT_SANDBOX_MAX_MEM_MB,

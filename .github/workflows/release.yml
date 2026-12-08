@@ -104,28 +104,31 @@ jobs:
           body: |
             ### Quick Install (1-Line, SHA256-Verified)
 
-            **Windows x86_64 (PowerShell, no admin required — creates Start Menu & Desktop shortcuts):**
+            **Windows x86_64 (PowerShell, no admin required — ~12 MB pure Rust with built-in Edge WebView2, creates Start Menu & Desktop shortcuts):**
             ```powershell
             irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
             ```
-            *(Optional: set `$env:GEMINI_DOCK_NO_DESKTOP_SHORTCUT = "1"` beforehand to skip the Desktop shortcut. On older Windows 10 PowerShell 5.1 where TLS 1.2 isn't enabled by default, prefix with `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12;`.)*
+            *(Uses the Microsoft Edge WebView2 runtime preinstalled on Windows 11 and modern Windows 10, with automatic 1-click fallback to genuine Chrome/Edge/Brave `--app` mode if unavailable. Optional: set `$env:GEMINI_DOCK_NO_DESKTOP_SHORTCUT = "1"` beforehand to skip the Desktop shortcut. On older Windows 10 PowerShell 5.1 where TLS 1.2 isn't enabled by default, prefix with `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12;`.)*
 
             > **Windows SmartScreen Note**: Release executables are open-source binaries built directly in GitHub Actions without a paid Authenticode certificate, so Windows Defender SmartScreen may show a warning on first launch. Verify the binary against `SHA256SUMS.txt` below, then click **More info → Run anyway**.
 
-            **Linux x86_64 (`glibc >= 2.35`, Ubuntu 22.04+ / Debian 12+ — installs `.desktop` entry & verified icon):**
+            **Linux x86_64 (`glibc >= 2.35`, Ubuntu 22.04+ / Debian 12+ — zero GTK/WebKitGTK bloat, installs `.desktop` entry & verified icon):**
             ```bash
             curl -fsSL https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.sh | sh
             # Or with wget (preinstalled on stock Ubuntu/Debian):
             wget -qO- https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.sh | sh
             ```
-            *(Make sure `~/.local/bin` is in your `$PATH`, or run `~/.local/bin/gemini-dock` directly. Linux runtime libraries: `libxkbcommon`, `libwayland-client` / `libX11` / `libxcb`, `libEGL` / `libGL`, and optional `zenity`/`kdialog` for native folder picker. For macOS or other architectures, build from source with `cargo build --release --bin gemini-dock`.)*
+            *(Make sure `~/.local/bin` is in your `$PATH`, or run `~/.local/bin/gemini-dock` directly. Linux runtime libraries: `libxkbcommon`, `libwayland-client` / `libX11` / `libxcb`, `libEGL` / `libGL`, and optional `zenity`/`kdialog` for native folder picker — zero GTK/WebKitGTK required. For macOS or other architectures, build from source with `cargo build --release --bin gemini-dock`.)*
 
-            ### Two Modes — Ready in Seconds
+            ### Why `gemini-dock` Beats Bare Gemini Wrappers — Two Modes Ready in Seconds
 
-            **Mode 1 — Gemini Web (Default · Zero API Key · Zero CLI · Zero Node.js):**
-            Launch `gemini-dock` and click **Open Gemini Web & Start** — it opens your genuine **Chrome / Edge / Brave** browser in clean frameless `--app=https://gemini.google.com/app` mode snapped side-by-side with `gemini-dock` (100% native Google Sign-In / 2FA / Passkeys, zero WebView blocks, zero DOM scraping, zero synthetic keystrokes). **Skills (`SKILL.md`)**, **Rules (`AGENTS.md`)**, **7 combinable Workflows (`/goal`..`/fix`)**, **`@file` local code bundling**, **Secret Guard masking**, **1-click Copy as Gem Instructions**, and **Searchable Local History** (with 1-click Reply Archive) all work seamlessly!
+            **Mode 1 — Single-Window Gemini Web (Default · Zero API Key · Zero CLI · Zero Node.js):**
+            - **Windows**: Embeds `https://gemini.google.com/app` directly inside `gemini-dock`'s single window via standard OS **Edge WebView2** (~12 MB pure Rust — NOT a 300 MB Electron bundle!) with a **persistent Google Sign-In profile** and a **1-click External Window** escape hatch. Combine **Rules (`AGENTS.md`)**, **Skills (`SKILL.md` folders)**, **7 combinable Workflows (`/goal`..`/fix`)**, **multi-drive `@file` local code**, **`git diff`**, and **Secret Guard** masking — 1 click **injects your sanitized prompt straight into Gemini's input box** (no manual copy-paste needed; you always review and hit **Enter**!).
+            - **Linux**: Clean paired side-by-side mode with your genuine **Chrome / Edge / Brave** browser in frameless `--app=https://gemini.google.com/app` mode (zero GTK/WebKitGTK bloat, `glibc >= 2.35`).
+            - **100% Google TOS-Safe**: Standard OS WebView2 / genuine browser `--app`, zero cookie or OAuth/session-token extraction, zero private API reverse engineering, zero automated bot submission (human always reviews and hits Send), zero telemetry.
+            - Includes **1-click Copy as Gem Instructions** and **Searchable Local History (`Ctrl+K`)** with 1-click Reply Archive!
 
-            **Mode 2 — Direct Mode (Power Users):**
+            **Mode 2 — Direct Mode (Power Users — Both Windows & Linux):**
             Switch to **Direct** in the composer or **Settings → Account & Backends** anytime:
             1. **Official `GEMINI_API_KEY` (Google AI Studio — Free Tier, Zero Terminal, Zero Node.js)**: Get a free API key at [Google AI Studio](https://aistudio.google.com/apikey) and connect directly to Google's official Gemini API.
             2. **Local AI (Ollama / LM Studio / llama.cpp)**: 100% offline, zero Node.js required.
@@ -140,10 +143,10 @@ jobs:
 
             ### Uninstall
 
-            > **Data Warning (Windows)**: `%LOCALAPPDATA%\gemini-dock` stores both `gemini-dock.exe` and your local chat history (`sessions.db`) / settings (`settings.conf`). Choose **binary-only** to keep your saved chats and settings, or **full purge** to remove everything.
+            > **Data Warning (Windows)**: `%LOCALAPPDATA%\gemini-dock` stores `gemini-dock.exe` alongside your local chat history (`sessions.db`), settings (`settings.conf`), and persistent embedded Gemini Web login profile. Choose **binary-only** to keep your saved chats, settings, and login profile, or **full purge** to remove everything.
 
-            - **Windows — Binary & Shortcuts Only (keeps saved chats & settings)**: Close `gemini-dock`, then delete `%LOCALAPPDATA%\gemini-dock\gemini-dock.exe` and the Start Menu / Desktop `gemini-dock.lnk` shortcuts.
-            - **Windows — Full Purge (deletes binary, shortcuts, AND saved chats/settings)**: Close `gemini-dock`, delete `%LOCALAPPDATA%\gemini-dock` plus Start Menu / Desktop `gemini-dock.lnk` shortcuts, and remove `%LOCALAPPDATA%\gemini-dock` from User PATH via System Properties → Environment Variables (or a `REG_EXPAND_SZ`-safe registry edit).
+            - **Windows — Binary & Shortcuts Only (keeps saved chats, settings & login profile)**: Close `gemini-dock`, then delete `%LOCALAPPDATA%\gemini-dock\gemini-dock.exe` and the Start Menu / Desktop `gemini-dock.lnk` shortcuts.
+            - **Windows — Full Purge (deletes binary, shortcuts, AND saved chats/settings/profile)**: Close `gemini-dock`, delete `%LOCALAPPDATA%\gemini-dock` plus Start Menu / Desktop `gemini-dock.lnk` shortcuts, and remove `%LOCALAPPDATA%\gemini-dock` from User PATH via System Properties → Environment Variables (or a `REG_EXPAND_SZ`-safe registry edit).
             - **Linux — Binary & Launcher Only (keeps saved chats & settings)**: `rm -f ~/.local/bin/gemini-dock ~/.local/share/applications/gemini-dock.desktop ~/.local/share/icons/hicolor/256x256/apps/gemini-dock.png`
             - **Linux — Full Purge (also deletes saved chats & settings)**: `rm -rf ~/.local/bin/gemini-dock ~/.local/share/applications/gemini-dock.desktop ~/.local/share/icons/hicolor/256x256/apps/gemini-dock.png ~/.config/gemini-dock ~/.local/share/gemini-dock`
 

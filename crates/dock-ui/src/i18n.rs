@@ -434,6 +434,29 @@ pub struct Strings {
     pub toast_web_opened_fallback: &'static str,
     pub toast_web_wayland_hint: &'static str,
     pub secret_send_anyway: &'static str,
+
+    // Single-window Embedded Gemini Web (WebView2 on Windows)
+    pub web_persistent_login_tag: &'static str,
+    pub web_home_btn: &'static str,
+    pub web_reload_btn: &'static str,
+    pub web_record_short_btn: &'static str,
+    pub web_external_btn: &'static str,
+    pub web_external_tooltip: &'static str,
+    pub web_embedded_badge: &'static str,
+    pub web_embedded_hero_title: &'static str,
+    pub web_embedded_hero_desc: &'static str,
+    pub web_embedded_start_btn: &'static str,
+    pub web_embedded_settings_title: &'static str,
+    pub web_profile_dir_label: &'static str,
+    pub web_open_profile_btn: &'static str,
+    pub web_open_external_app_btn: &'static str,
+    pub input_placeholder_web_embedded: &'static str,
+    pub web_send_embedded_tooltip: &'static str,
+    pub toast_web_prompt_injected: &'static str,
+    pub toast_web_prompt_injected_with_images: &'static str,
+    pub toast_web_embedded_fallback: &'static str,
+    pub web_embedded_stage_title: &'static str,
+    pub web_embedded_stage_desc: &'static str,
 }
 
 pub fn tr(lang: Lang) -> &'static Strings {
@@ -885,6 +908,46 @@ static EN: Strings = Strings {
     toast_web_opened_fallback: "Opened gemini.google.com in your default browser",
     toast_web_wayland_hint: "Opened Gemini Web · Use Super+Left/Right to snap on Wayland",
     secret_send_anyway: "Send Anyway",
+
+    web_persistent_login_tag: "Persistent Login",
+    web_home_btn: "Home",
+    web_reload_btn: "Reload",
+    web_record_short_btn: "Save Reply",
+    web_external_btn: "External",
+    web_external_tooltip: "Open gemini.google.com in a paired external browser app window",
+    web_embedded_badge: "Built-in WebView2",
+    web_embedded_hero_title: "Gemini Web (Built-in · No API Key · Persistent Login)",
+    web_embedded_hero_desc: concat!(
+        "Sign in to gemini.google.com right inside this window and inject ",
+        "Skills, Rules, Workflows & local files into Gemini's prompt box in one click."
+    ),
+    web_embedded_start_btn: "Start Gemini Web →",
+    web_embedded_settings_title: "Gemini Web (Built-in)",
+    web_profile_dir_label: "Persistent Login Profile",
+    web_open_profile_btn: "Open Profile Folder",
+    web_open_external_app_btn: "Open in External Browser App Mode",
+    input_placeholder_web_embedded: concat!(
+        "Type a task, @file, or /workflow — ",
+        "1-click inject straight into Gemini…"
+    ),
+    web_send_embedded_tooltip: concat!(
+        "Inject straight into Gemini's input box ",
+        "(with Skills, Rules & @files)"
+    ),
+    toast_web_prompt_injected: "Inserted into Gemini input box — press Enter to send",
+    toast_web_prompt_injected_with_images: concat!(
+        "Inserted into Gemini input box — press Enter to send ",
+        "(drag attached images into Gemini)"
+    ),
+    toast_web_embedded_fallback: concat!(
+        "Embedded WebView2 unavailable — ",
+        "switched to paired external browser mode"
+    ),
+    web_embedded_stage_title: "gemini.google.com runs right here",
+    web_embedded_stage_desc: concat!(
+        "Compose with Skills, Rules, Workflows & @files below ",
+        "to inject straight into Gemini's input box with Secret Guard active."
+    ),
 };
 
 static KO: Strings = Strings {
@@ -1304,6 +1367,37 @@ static KO: Strings = Strings {
     toast_web_opened_fallback: "기본 브라우저에서 gemini.google.com을 열었습니다",
     toast_web_wayland_hint: "Gemini 웹을 열었습니다 · Wayland에서는 Super+←/→로 정렬하세요",
     secret_send_anyway: "그대로 전송",
+
+    web_persistent_login_tag: "로그인 유지",
+    web_home_btn: "홈",
+    web_reload_btn: "새로고침",
+    web_record_short_btn: "답변 기록",
+    web_external_btn: "외부 창",
+    web_external_tooltip: "외부 브라우저 앱 창으로 gemini.google.com 열기 (나란히 정렬)",
+    web_embedded_badge: "WebView2 내장",
+    web_embedded_hero_title: "Gemini 웹 (앱 내장 · API 키 불필요 · 로그인 유지)",
+    web_embedded_hero_desc: concat!(
+        "이 창 안에서 바로 gemini.google.com에 로그인하고, ",
+        "스킬·규칙·로컬 파일을 클릭 한 번으로 입력창에 바로 넣습니다."
+    ),
+    web_embedded_start_btn: "Gemini 웹 바로 시작 →",
+    web_embedded_settings_title: "Gemini 웹 (앱 내장)",
+    web_profile_dir_label: "로그인 유지 프로필 경로",
+    web_open_profile_btn: "프로필 폴더 열기",
+    web_open_external_app_btn: "외부 브라우저 앱 모드로 열기",
+    input_placeholder_web_embedded: "작업 입력, @파일 또는 /워크플로 — 클릭 한 번으로 Gemini 입력창에 바로 주입…",
+    web_send_embedded_tooltip: "스킬·규칙·@파일을 조합해 Gemini 입력창에 바로 넣기",
+    toast_web_prompt_injected: "Gemini 입력창에 바로 넣었습니다 — Enter로 전송하세요",
+    toast_web_prompt_injected_with_images: concat!(
+        "Gemini 입력창에 바로 넣었습니다 — Enter로 전송하세요 ",
+        "(이미지는 창으로 드래그하세요)"
+    ),
+    toast_web_embedded_fallback: "내장 WebView2를 초기화할 수 없어 외부 브라우저 앱 모드로 전환했습니다",
+    web_embedded_stage_title: "이 창 안에서 gemini.google.com이 바로 실행됩니다",
+    web_embedded_stage_desc: concat!(
+        "아래 입력창에서 스킬·규칙·워크플로·@파일을 조합해 보내면 ",
+        "Secret Guard 검사 후 Gemini 입력창에 1클릭으로 바로 들어갑니다."
+    ),
 };
 
 static JA: Strings = Strings {
@@ -1713,6 +1807,37 @@ static JA: Strings = Strings {
     toast_web_opened_fallback: "既定ブラウザで gemini.google.com を開きました",
     toast_web_wayland_hint: "Gemini Web を開きました · Wayland では Super+←/→ で並べてください",
     secret_send_anyway: "そのまま送信",
+
+    web_persistent_login_tag: "ログイン維持",
+    web_home_btn: "ホーム",
+    web_reload_btn: "再読込",
+    web_record_short_btn: "回答を記録",
+    web_external_btn: "外部ウィンドウ",
+    web_external_tooltip: "外部ブラウザのアプリウィンドウで gemini.google.com を開く",
+    web_embedded_badge: "WebView2 内蔵",
+    web_embedded_hero_title: "Gemini Web（アプリ内蔵 · APIキー不要 · ログイン維持）",
+    web_embedded_hero_desc: concat!(
+        "このウィンドウ内で gemini.google.com にログインし、",
+        "スキル・ルール・ローカルファイルを1クリックで入力欄へ直接入力できます。"
+    ),
+    web_embedded_start_btn: "Gemini Web をすぐ開始 →",
+    web_embedded_settings_title: "Gemini Web（アプリ内蔵）",
+    web_profile_dir_label: "ログイン維持プロファイル",
+    web_open_profile_btn: "プロファイルフォルダを開く",
+    web_open_external_app_btn: "外部ブラウザのアプリモードで開く",
+    input_placeholder_web_embedded: "タスク・@ファイル・/ワークフローを入力 — 1クリックで Gemini 入力欄へ直接注入…",
+    web_send_embedded_tooltip: "スキル・ルール・@ファイルを結合して Gemini 入力欄へ直接入力",
+    toast_web_prompt_injected: "Gemini の入力欄に直接入力しました — Enter で送信してください",
+    toast_web_prompt_injected_with_images: concat!(
+        "Gemini の入力欄に入力しました — Enter で送信",
+        "（画像は直接ドラッグしてください）"
+    ),
+    toast_web_embedded_fallback: "内蔵 WebView2 を初期化できないため外部ブラウザモードに切り替えました",
+    web_embedded_stage_title: "このウィンドウ内で gemini.google.com がそのまま動作します",
+    web_embedded_stage_desc: concat!(
+        "下の入力欄からスキル・ルール・ワークフロー・@ファイルを送ると、",
+        "Secret Guard 検査後に Gemini の入力欄へ1クリックで入力されます。"
+    ),
 };
 
 static ZH_CN: Strings = Strings {
@@ -2105,6 +2230,33 @@ static ZH_CN: Strings = Strings {
     toast_web_opened_fallback: "已在默认浏览器中打开 gemini.google.com",
     toast_web_wayland_hint: "已打开 Gemini 网页 · 在 Wayland 下请用 Super+←/→ 分屏",
     secret_send_anyway: "仍然发送",
+
+    web_persistent_login_tag: "保持登录",
+    web_home_btn: "主页",
+    web_reload_btn: "刷新",
+    web_record_short_btn: "记录回复",
+    web_external_btn: "外部窗口",
+    web_external_tooltip: "在外部浏览器应用窗口中打开 gemini.google.com（并排对齐）",
+    web_embedded_badge: "内置 WebView2",
+    web_embedded_hero_title: "Gemini 网页（应用内置 · 无需 API 密钥 · 保持登录）",
+    web_embedded_hero_desc:
+        "直接在本窗口内登录 gemini.google.com，一键将技能、规则、工作流与本地文件直接填入输入框。",
+    web_embedded_start_btn: "立即开始 Gemini 网页 →",
+    web_embedded_settings_title: "Gemini 网页（应用内置）",
+    web_profile_dir_label: "持久登录配置目录",
+    web_open_profile_btn: "打开配置文件夹",
+    web_open_external_app_btn: "在外部浏览器应用模式中打开",
+    input_placeholder_web_embedded: "输入任务、@文件或 /工作流 — 一键直接注入到 Gemini 输入框…",
+    web_send_embedded_tooltip: "将技能、规则与 @文件组合并直接填入 Gemini 输入框",
+    toast_web_prompt_injected: "已直接填入 Gemini 输入框 — 按 Enter 发送",
+    toast_web_prompt_injected_with_images:
+        "已填入 Gemini 输入框 — 按 Enter 发送（图片请直接拖入窗口）",
+    toast_web_embedded_fallback: "无法初始化内置 WebView2，已切换至外部浏览器应用模式",
+    web_embedded_stage_title: "gemini.google.com 将直接在此窗口内运行",
+    web_embedded_stage_desc: concat!(
+        "在下方输入框组合技能、规则、工作流与 @文件，",
+        "经 Secret Guard 检查后一键直接填入 Gemini 输入框。"
+    ),
 };
 
 static ES: Strings = Strings {
@@ -2538,6 +2690,43 @@ static ES: Strings = Strings {
     toast_web_opened_fallback: "Se abrió gemini.google.com en tu navegador predeterminado",
     toast_web_wayland_hint: "Gemini Web abierto · Usa Super+←/→ para dividir en Wayland",
     secret_send_anyway: "Enviar igualmente",
+
+    web_persistent_login_tag: "Sesión persistente",
+    web_home_btn: "Inicio",
+    web_reload_btn: "Recargar",
+    web_record_short_btn: "Guardar",
+    web_external_btn: "Ventana ext.",
+    web_external_tooltip: "Abrir gemini.google.com en una ventana externa de navegador",
+    web_embedded_badge: "WebView2 integrado",
+    web_embedded_hero_title: "Gemini Web (Integrado · Sin clave API · Sesión persistente)",
+    web_embedded_hero_desc: concat!(
+        "Inicia sesión en gemini.google.com dentro de esta ventana e inserta ",
+        "Skills, Reglas, Flujos y archivos locales en un clic."
+    ),
+    web_embedded_start_btn: "Iniciar Gemini Web →",
+    web_embedded_settings_title: "Gemini Web (Integrado)",
+    web_profile_dir_label: "Perfil de sesión persistente",
+    web_open_profile_btn: "Abrir carpeta de perfil",
+    web_open_external_app_btn: "Abrir en navegador externo (modo app)",
+    input_placeholder_web_embedded: concat!(
+        "Escribe una tarea, @archivo o /flujo — ",
+        "inyección en 1 clic en Gemini…"
+    ),
+    web_send_embedded_tooltip: "Insertar directamente en Gemini (con Skills, Reglas y @archivos)",
+    toast_web_prompt_injected: "Insertado en Gemini — pulsa Enter para enviar",
+    toast_web_prompt_injected_with_images: concat!(
+        "Insertado en Gemini — pulsa Enter para enviar ",
+        "(arrastra las imágenes)"
+    ),
+    toast_web_embedded_fallback: concat!(
+        "WebView2 integrado no disponible — ",
+        "se cambió al modo de navegador externo"
+    ),
+    web_embedded_stage_title: "gemini.google.com se ejecuta aquí mismo",
+    web_embedded_stage_desc: concat!(
+        "Redacta abajo con Skills, Reglas, Flujos y @archivos ",
+        "para insertarlos en 1 clic en Gemini con Guardia de secretos."
+    ),
 };
 
 #[cfg(test)]
@@ -2614,6 +2803,27 @@ mod tests {
                 s.toast_web_opened_fallback,
                 s.toast_web_wayland_hint,
                 s.secret_send_anyway,
+                s.web_persistent_login_tag,
+                s.web_home_btn,
+                s.web_reload_btn,
+                s.web_record_short_btn,
+                s.web_external_btn,
+                s.web_external_tooltip,
+                s.web_embedded_badge,
+                s.web_embedded_hero_title,
+                s.web_embedded_hero_desc,
+                s.web_embedded_start_btn,
+                s.web_embedded_settings_title,
+                s.web_profile_dir_label,
+                s.web_open_profile_btn,
+                s.web_open_external_app_btn,
+                s.input_placeholder_web_embedded,
+                s.web_send_embedded_tooltip,
+                s.toast_web_prompt_injected,
+                s.toast_web_prompt_injected_with_images,
+                s.toast_web_embedded_fallback,
+                s.web_embedded_stage_title,
+                s.web_embedded_stage_desc,
             ] {
                 assert!(!text.is_empty());
                 assert!(!text.contains(['▸', '▾', '▶', '▼']));

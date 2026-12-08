@@ -183,15 +183,39 @@ fn strip_zero_width(input: &str) -> String {
 fn score_gemini_window_title(title: &str, is_new: bool, allow_tabbed_fallback: bool) -> i32 {
     const BRAND_SUFFIXES: &[&str] = &[
         "- google chrome",
+        "- chrome",
         "- microsoft edge",
+        "- edge",
         "- brave",
         "- chromium",
         "- vivaldi",
         "\u{2014} google chrome",
+        "\u{2014} chrome",
         "\u{2014} microsoft edge",
+        "\u{2014} edge",
         "\u{2014} brave",
         "\u{2014} chromium",
         "\u{2014} vivaldi",
+    ];
+    const BRAND_SUBSTRINGS: &[&str] = &[
+        " - chrome",
+        " - google chrome",
+        " - microsoft edge",
+        " - edge",
+        " - brave",
+        " - chromium",
+        " - vivaldi",
+        "\u{2014} google chrome",
+        "\u{2014} microsoft edge",
+        "\u{2014} chrome",
+        "\u{2014} edge",
+        "\u{2014} brave",
+        "\u{2014} chromium",
+        "\u{2014} vivaldi",
+        "- google chrome (",
+        " - chrome (",
+        "- microsoft edge (",
+        " - edge (",
     ];
 
     let cleaned = strip_zero_width(title);
@@ -200,7 +224,13 @@ fn score_gemini_window_title(title: &str, is_new: bool, allow_tabbed_fallback: b
         return 0;
     }
 
-    let has_brand_suffix = BRAND_SUFFIXES.iter().any(|sfx| lower.ends_with(sfx));
+    // Never hijack repo / IDE / browser tabs referencing gemini-dock or GitHub.
+    if lower.contains("gemini-dock") || lower.contains("github") {
+        return 0;
+    }
+
+    let has_browser_brand = BRAND_SUFFIXES.iter().any(|sfx| lower.ends_with(sfx))
+        || BRAND_SUBSTRINGS.iter().any(|sub| lower.contains(sub));
     let is_gemini = lower.contains("gemini");
     let is_loading_or_login = lower.contains("gemini.google.com")
         || lower == "untitled"
@@ -210,7 +240,7 @@ fn score_gemini_window_title(title: &str, is_new: bool, allow_tabbed_fallback: b
         || lower.contains("sign in")
         || lower.contains("\u{B85C}\u{ADF8}\u{C778}");
 
-    if !has_brand_suffix {
+    if !has_browser_brand {
         if is_gemini {
             return if is_new { 100 } else { 85 };
         }
@@ -2023,6 +2053,50 @@ mod tests {
 
         // Pre-existing unrelated --app window never matches.
         assert_eq!(score_gemini_window_title("YouTube Music", false, false), 0);
+    }
+
+    #[test]
+    fn score_gemini_window_title_never_hijacks_repo_or_profiled_browser_tabs() {
+        // Genuine standalone --app windows still score 85 (existing) / 100 (new).
+        assert_eq!(score_gemini_window_title("Google Gemini", false, false), 85);
+        assert_eq!(score_gemini_window_title("Google Gemini", true, false), 100);
+        assert_eq!(score_gemini_window_title("Gemini", false, false), 85);
+        assert_eq!(score_gemini_window_title("Gemini", true, false), 100);
+
+        // Repo / GitHub / profiled Chrome & Edge tabs must NEVER hijack --app discovery.
+        let hijack_cases = [
+            "ihwiyun/gemini-dock - Chrome",
+            "gemini-dock - Google Chrome (\u{AC1C}\u{C778})",
+            "Google Gemini - \u{AC1C}\u{C778} - Microsoft Edge",
+            "GitHub - ihwiyun/gemini-dock",
+            "Google Gemini - Google Chrome (\u{AC1C}\u{C778})",
+            "Google Gemini - Chrome (\u{AC1C}\u{C778})",
+        ];
+        for title in hijack_cases {
+            assert_eq!(
+                score_gemini_window_title(title, false, false),
+                0,
+                "existing window should score 0: {title}"
+            );
+            assert_eq!(
+                score_gemini_window_title(title, true, false),
+                0,
+                "new window should score 0: {title}"
+            );
+        }
+
+        // Repo/GitHub titles must score 0 even when tabbed fallback is enabled.
+        for blocked in [
+            "ihwiyun/gemini-dock - Chrome",
+            "gemini-dock - Google Chrome (\u{AC1C}\u{C778})",
+            "GitHub - ihwiyun/gemini-dock",
+        ] {
+            assert_eq!(
+                score_gemini_window_title(blocked, false, true),
+                0,
+                "blocked title should score 0 even with tabbed fallback: {blocked}"
+            );
+        }
     }
 
     #[test]
