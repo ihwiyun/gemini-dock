@@ -222,7 +222,7 @@ if mkdir -p "$DESKTOP_DIR" 2>/dev/null; then
 [Desktop Entry]
 Type=Application
 Name=gemini-dock
-Comment=Lightweight pure-Rust AI sidebar for Gemini API, Gemini CLI, Antigravity & Local LLMs
+Comment=Lightweight pure-Rust AI sidebar for Gemini Web, Gemini API, Antigravity & Local LLMs
 Exec="${TARGET_BIN}"
 Icon=gemini-dock
 StartupWMClass=gemini-dock
@@ -298,8 +298,5 @@ else
     LAUNCH_HINT="gemini-dock"
 fi
 
-printf '\nQuick start: run '\''%s'\'' and press Alt+Shift+Space anytime to show or hide it\n' "$LAUNCH_HINT"
-printf '  (on Linux Wayland, global hotkeys depend on compositor support; bind a desktop shortcut if needed).\n'
-printf 'Recommended #1: Get a free official GEMINI_API_KEY (zero terminal, zero Node.js) at https://aistudio.google.com/apikey\n'
-printf 'Alternatives: Local AI (Ollama/LM Studio/llama.cpp) or Antigravity CLI (agy, https://antigravity.google).\n'
-printf 'Note: Google ended individual Google OAuth for @google/gemini-cli (Vertex AI / enterprise CLI users remain supported).\n'
+printf '\nQuick start: launch '\''%s'\'' -> works immediately with Gemini Web (no API key or Node.js required; Alt+Shift+Space anytime, compositor-dependent on Wayland).\n' "$LAUNCH_HINT"
+printf 'Power users: switch to Direct Mode anytime for GEMINI_API_KEY (https://aistudio.google.com/apikey), Ollama/LM Studio, or Antigravity (agy).\n'

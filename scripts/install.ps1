@@ -294,10 +294,8 @@ public static extern System.IntPtr SendMessageTimeout(
             Write-Host "Desktop shortcut:    $desktopShortcut" -ForegroundColor Green
         }
         Write-Host ""
-        Write-Host "Quick start: launch 'gemini-dock' from Start Menu / Desktop (or run 'gemini-dock') and press Alt+Shift+Space anytime." -ForegroundColor Cyan
-        Write-Host "Recommended #1: Get a free official GEMINI_API_KEY (zero terminal, zero Node.js) at https://aistudio.google.com/apikey" -ForegroundColor Cyan
-        Write-Host "Alternatives: Local AI (Ollama/LM Studio/llama.cpp) or Antigravity CLI (agy, https://antigravity.google)." -ForegroundColor Cyan
-        Write-Host "Note: Google ended individual Google OAuth for @google/gemini-cli (Vertex AI / enterprise CLI users remain supported)." -ForegroundColor Gray
+        Write-Host "Quick start: launch 'gemini-dock' (Start Menu/Desktop or 'gemini-dock') -> works immediately with Gemini Web (no API key or Node.js required; Alt+Shift+Space anytime)." -ForegroundColor Cyan
+        Write-Host "Power users: switch to Direct Mode anytime for GEMINI_API_KEY (https://aistudio.google.com/apikey), Ollama/LM Studio, or Antigravity (agy)." -ForegroundColor Cyan
     } finally {
         $ProgressPreference = $prevProgressPreference
         if (Test-Path -LiteralPath $stageExe) {

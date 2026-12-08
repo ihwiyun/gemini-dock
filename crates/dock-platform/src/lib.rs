@@ -5,6 +5,7 @@
 //! hotkeys, right-edge sidebar docking, and lightweight resource metrics without WMI.
 
 pub mod sandbox;
+pub mod web_bridge;
 pub mod window;
 
 use std::path::Path;
@@ -13,6 +14,10 @@ use thiserror::Error;
 pub use sandbox::{
     apply_no_window_std, apply_no_window_tokio, ChildHandle, GuardedOutput, NativeSandbox,
     CREATE_NO_WINDOW_FLAG, DEFAULT_SANDBOX_MAX_MEM_MB,
+};
+pub use web_bridge::{
+    detect_chromium_browser, focus_web_window, launch_or_focus_gemini_web, snap_paired_windows,
+    BrowserKind, DetectedBrowser, LaunchSnapResult, SnapOutcome, WebWindowHandle,
 };
 pub use window::{
     acquire_single_instance, apply_win11_window_chrome, apply_win11_window_chrome_ex,

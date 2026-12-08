@@ -4,7 +4,7 @@
 
 # gemini-dock
 
-**エディタに依存しない純粋 Rust 製ネイティブ AI サイドバー — JetBrains、Neovim、VS Code、Unity、ターミナルの横に Electron の重さゼロでぴったり寄り添います。**
+**エディタに依存しない純粋 Rust 製ネイティブ AI サイドバー — API キー・Node.js 不要で Gemini Web をすぐ使え、ダイレクト実行（API・ローカル AI・CLI）にも対応。どんなエディタの横にも Electron の重さゼロでぴったり寄り添います。**
 
 **[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md)**
 
@@ -56,23 +56,25 @@
 
 | 比較項目 | `gemini-dock` | 通常のターミナル CLI | ブラウザ版 Gemini | Electron / IDE 専用サイドバー |
 | :--- | :--- | :--- | :--- | :--- |
+| **API キー不要ですぐ開始** | **Gemini Web モードが標準で即動作**（API キー・Node.js 不要）＋ダイレクト API / ローカル AI / CLI | API キーまたは企業ログイン＆Node.js が必要 | Web ログインのみ（ローカルファイル・ルール・スキル未連携） | 専用アカウントまたは API キーが必要 |
 | **サイズとメモリ** | 約 11 MB の単一ポータブルバイナリ＆軽量ネイティブメモリ | 軽量だがターミナル限定 | ブラウザタブの負荷あり | 重い同梱ブラウザ＆高いメモリ消費 |
 | **対応エディタ** | JetBrains、Neovim、VS Code、Unity、ターミナルなど自由 | ターミナルのみ | 別ブラウザへ頻繁に切替 | 単一 IDE に固定 |
 | **画像＆エラースナップ** | `Ctrl+V` スクショ貼付＆`Ctrl+Shift+E` 1秒エラー+diff 添付 | テキスト中心 | 手動アップロード＆コピペ | プラグイン依存 |
-| **コードカード＆引き継ぎ** | シンタックス色分けカード、ワンクリック Copy＆**Copy Handoff** | 素のテキスト出力 | ワークスペース文脈なし | エディタ内に限定 |
+| **コードカード＆引き継ぎ** | シンタックス色分けカード、ワンクリック Copy、**Copy Handoff**＆**Gem 指示としてコピー** | 素のテキスト出力 | ワークスペース文脈なし | エディタ内に限定 |
 | **安全性＆取り消し** | 送信前シークレットガード＋差分表示＋**ワンクリック Undo** | 手動確認 | キー誤送信リスク・Undo なし | ツールによる |
-| **レート制限対策** | 自動フォールバック（`Gemini Pro` → `Flash` → `agy` → ローカル AI） | 手動リトライ | 手動モデル切替 | 単一プロバイダが多い |
+| **レート制限対策** | Gemini Web＋ダイレクト自動フォールバック（`Gemini Pro` → `Flash` → `agy` → ローカル AI） | 手動リトライ | 手動モデル切替 | 単一プロバイダが多い |
 | **プライバシー＆検索** | 100% ローカル検索（`Ctrl+K`）、テレメトリ完全ゼロ | 設定次第 | クラウド履歴中心 | テレメトリを含む場合あり |
 
 ---
 
 ## 主な特長
 
-- **2 カラム設定・フォルダ別セッション整理＆落ち着いたライト／ダークテーマ**: 整理された **2 カラム設定ダイアログ** で言語、ライト／ダークテーマ、グローバルショートカット（変更・オン／オフ切替）、許可フォルダ、接続とサインインを一括管理。**フォルダ別に整理されたサイドバーセッション**、シンタックス色分けコードカード、ワンクリック **Copy** を備えています。
-- **柔軟な接続方法＆ワンクリック接続バナー**: 端末・Node.js 不要ですぐ始められる **公式 `GEMINI_API_KEY`（推奨・[Google AI Studio](https://aistudio.google.com/apikey) 無料枠）**、完全オフラインの **ローカル AI**（Ollama、LM Studio、llama.cpp — Node.js 不要）、**[Antigravity CLI（`agy`）](https://antigravity.google)**、さらに **公式 Gemini CLI**（Vertex AI／エンタープライズ向け・Google は個人向け Gemini Code Assist の Google OAuth を終了）に対応。自動フォールバックに加え、未接続時の新規チャットには **ワンクリック接続バナー** を表示します。
-- **タブ式 スキル／ルール／ワークフロー＆ネイティブフォルダ選択**: 専用 **スキル／ルール／ワークフロー** パネルでインライン作成（**キャンセル**対応）、専用ユーザー項目の安全 **削除**、**すべて解除**、ワンクリック **フォルダを開く** ができ、ワークスペースの `AGENTS.md` / `GEMINI.md` / `CLAUDE.md` 自動検出と OS 標準フォルダ選択も備えています。
-- **組み合わせ可能な 7 種のスラッシュワークフロー＆コマンド**: `/` でチップを重ねて実行できます — `/goal`（ゴール完遂モード）、`/swarm`（タスク規模に応じた動的並列分割）、`/boost`（深層思考モード）、`/plan`（段階的な設計計画）、`/grill-me`（対話型デザインインタビュー）、`/review`（自動差分レビュー）、`/fix`（エラー＋差分診断）に加え、`/compact`、`/find`、`/undo`、`/model`、`/lang`、`/clear` も搭載。
-- **オプトイン型エージェント自動編集（Auto-Edit）＆シークレットガード**: 既定は安全な **読み取り／提案** モード。**Auto-Edit** をオンにすると、自動 Git チェックポイント＋差分プレビュー＋**ワンクリック Undo** 付きで公式 Gemini CLI にローカルファイルを直接編集させられます。送信前シークレットガードが本文や添付テキストファイル内の API キーを検出し、1 クリックでマスクできます。
+- **Gemini Web モード（標準・API キー不要・CLI 不要・Node.js 不要）**: 正規の **Chrome / Edge / Brave / Chromium** をフレームレスの `--app=https://gemini.google.com/app` ウィンドウで起動し、`gemini-dock` と左右にぴったり整列します。WebView ブロックなしで **Google サインイン・2 段階認証（2FA）・パスキー** が 100% ネイティブ動作し、**スキル（`SKILL.md`）**、**ルール（`AGENTS.md` / `GEMINI.md` / `CLAUDE.md`）**、**組み合わせ可能な 7 種ワークフロー（`/goal`..`/fix`）**、**`@file` ローカルコード束ね**、**シークレットガードのマスク**、**ワンクリック Gem 指示コピー**、**ローカル検索可能な履歴**（クリップボードからのワンクリック回答保存を含む）がそのまま Gemini Web と連携します。
+- **ダイレクトモード（パワーユーザー向け）＆ワンクリック 2 モード切替**: 入力欄からいつでも **Gemini Web** と **ダイレクトモード** を切り替え可能。**公式 `GEMINI_API_KEY`**（[Google AI Studio](https://aistudio.google.com/apikey) 無料枠・端末／Node.js 不要）、完全オフラインの **ローカル AI**（Ollama、LM Studio、llama.cpp）、**[Antigravity CLI（`agy`）](https://antigravity.google)**、さらに **公式 Gemini CLI**（Vertex AI／エンタープライズ向け・Google は個人向け Gemini Code Assist の Google OAuth を終了）と自動フォールバックに対応します。
+- **2 カラム設定・フォルダ別セッション整理＆落ち着いたライト／ダークテーマ**: 整理された **2 カラム設定ダイアログ** で言語、ライト／ダークテーマ、グローバルショートカット（変更・オン／オフ切替）、許可フォルダ、モード切替や接続テストを一括管理。**フォルダ別に整理されたサイドバーセッション**、シンタックス色分けコードカード、ワンクリック **Copy** を備えています。
+- **タブ式 スキル／ルール／ワークフロー、Gem 指示コピー＆ネイティブフォルダ選択**: 専用 **スキル／ルール／ワークフロー** パネルでインライン作成（**キャンセル**対応）、専用ユーザー項目の安全 **削除**、**すべて解除**、ワンクリック **Gem 指示としてコピー**、ワンクリック **フォルダを開く** ができ、ワークスペースの `AGENTS.md` / `GEMINI.md` / `CLAUDE.md` 自動検出と OS 標準フォルダ選択も備えています。
+- **組み合わせ可能な 7 種のスラッシュワークフロー＆コマンド**: Gemini Web・ダイレクトモードの両方で `/` チップを重ねて実行できます — `/goal`（ゴール完遂モード）、`/swarm`（並列サブタスク分割または多角的な専門家分析）、`/boost`（深層思考モード）、`/plan`（段階的な設計計画）、`/grill-me`（対話型デザインインタビュー）、`/review`（自動差分レビュー）、`/fix`（エラー＋差分診断）に加え、`/compact`、`/find`、`/undo`、`/model`、`/lang`、`/clear` も搭載。
+- **オプトイン型エージェント自動編集（Auto-Edit）＆シークレットガード**: 既定は安全な **読み取り／提案** モード。ダイレクトモードで **Auto-Edit** をオンにすると、自動 Git チェックポイント＋差分プレビュー＋**ワンクリック Undo** 付きで公式 Gemini CLI にローカルファイルを直接編集させられます。送信前シークレットガードは両モードで本文や添付テキストファイル内の API キーを検出し、1 クリックでマスクできます。
 - **スマートな `@` 文脈、`Ctrl+V` スクショ＆タブ式 `Ctrl+K` ローカル検索**: `@` でファイル・スキル・`@clipboard`・`@git_diff`・`@recent_errors` を添付、`Ctrl+V` でスクリーンショット貼り付け、`Ctrl+Shift+E` で 1 秒エラースナップ。タブ式 `Ctrl+K`（**`チャット`**／**`ファイル名`**／**`ファイル内容`**）でローカル横断検索できます。
 - **作業・ゲームを妨げない設計＋5 言語対応**: バックグラウンド実行がフォーカスを奪わず、フルスクリーンゲームや動画再生時は「常に最前面」が自動で譲ります。**日本語・English・한국어・简体中文・Español** に標準対応しています。
 
@@ -112,11 +114,15 @@
      ```
      *（`~/.local/bin` が `$PATH` に含まれていることを確認するか、`~/.local/bin/gemini-dock` で直接起動してください。ビルド済みバイナリは Windows x86_64 および Linux x86_64（`glibc >= 2.35`）に対応しています。macOS やその他アーキテクチャは [ソースからビルド](#ソースからビルド) をご覧ください。）*
    - **またはポータブル版ダウンロード**: [最新リリース](https://github.com/ihwiyun/gemini-dock/releases/latest)から **`gemini-dock-windows-x86_64.exe`** または **`gemini-dock-linux-x86_64`**（`SHA256SUMS.txt` 付き）を入手します。
-2. **起動＆接続**: スタートメニュー／デスクトップ（または端末から `gemini-dock`）で起動し、新規チャット上の **ワンクリック接続バナー**（または **設定 → 接続とサインイン**）を開きます：
-   - **#1 おすすめ — 公式 `GEMINI_API_KEY`（無料枠・端末／Node.js 不要）**: [Google AI Studio](https://aistudio.google.com/apikey) で無料 API キーを取得して貼り付け、**接続して保存** を押すだけで Google 公式 Gemini API に直接接続できます。
-   - **代替 — ローカル AI（Ollama / LM Studio / llama.cpp — 完全オフライン・Node.js 不要）**: ローカルサーバー URL（例：Ollama `http://127.0.0.1:11434/v1`、LM Studio `http://127.0.0.1:1234/v1`）を入力して **接続テスト** を押します。
-   - **代替 — Antigravity CLI（`agy`）**: [Antigravity](https://antigravity.google)（`agy`）を導入すると、`gemini-dock` がチャットおよびレート制限フォールバック用に自動検出します。
-   - **公式 Gemini CLI（`@google/gemini-cli` — Vertex AI／エンタープライズ）**: Vertex AI・エンタープライズアカウントまたはご自身の `GEMINI_API_KEY` で利用可能です（Node.js / `npm` が必要）。*注：Google は個人向け Gemini Code Assist の Google OAuth サインインを終了しました。個人ユーザーは上記の **公式 `GEMINI_API_KEY`**、**Antigravity（`agy`）**、または **ローカル AI** をご利用ください。*
+2. **起動＆モード選択**: スタートメニュー／デスクトップ（または端末から `gemini-dock`）で起動します：
+   - **モード 1 — Gemini Web（標準・API キー不要・CLI 不要・Node.js 不要）**:
+     **Gemini Web を開いて開始** をクリックすると、正規の **Chrome / Edge / Brave** がフレームレスの `--app=https://gemini.google.com/app` モードで起動し、`gemini-dock` と左右に並んで整列します。お使いの **Google サインイン・2FA・パスキー** が WebView ブロックなしで 100% そのまま使え、`gemini-dock` 側で **スキル（`SKILL.md`）**、**ルール（`AGENTS.md`）**、**7 種の組み合わせワークフロー（`/goal`..`/fix`）**、**`@file` ローカルコード束ね**、**シークレットガード** を適用して送信すると、安全に整形されたプロンプトがクリップボードにコピーされ Gemini Web にフォーカスが移るので `Ctrl+V` するだけです。**1 クリック Gem 指示コピー**や、回答を **検索可能なローカル履歴（`Ctrl+K`）** に保存する機能も使えます。
+   - **モード 2 — ダイレクトモード（パワーユーザー向け）**:
+     入力欄で **ダイレクト** に切り替える（または **設定 → 接続とサインイン** を開く）と、`gemini-dock` 内で直接ストリーミング応答を受け取れます：
+     - **公式 `GEMINI_API_KEY`（Google AI Studio — 無料枠・端末／Node.js 不要）**: [Google AI Studio](https://aistudio.google.com/apikey) で無料 API キーを取得して貼り付け、**接続して保存** を押します。
+     - **ローカル AI（Ollama / LM Studio / llama.cpp — 完全オフライン・Node.js 不要）**: ローカルサーバー URL（例：Ollama `http://127.0.0.1:11434/v1`、LM Studio `http://127.0.0.1:1234/v1`）を入力して **接続テスト** を押します。
+     - **Antigravity CLI（`agy`）**: [Antigravity](https://antigravity.google)（`agy`）を導入すると、`gemini-dock` がチャットおよびレート制限フォールバック用に自動検出します。
+     - **公式 Gemini CLI（`@google/gemini-cli` — Vertex AI／エンタープライズ）**: Vertex AI・エンタープライズアカウントまたはご自身の `GEMINI_API_KEY` で利用可能です（Node.js / `npm` が必要）。*注：Google は個人向け Gemini Code Assist の Google OAuth サインインを終了しました。個人ユーザーは上記の **Gemini Web モード**、**公式 `GEMINI_API_KEY`**、**Antigravity（`agy`）**、または **ローカル AI** をご利用ください。*
 3. **いつでも呼び出し**: **`Alt + Shift + Space`** を押すだけで、作業中の画面の横にいつでも表示／非表示を切り替えられます *（設定で変更およびオン／オフ可能）*。
    > *Linux Wayland についての注記*: グローバルショートカットはコンポジタの対応状況に依存します。Wayland 環境で制限される場合は、デスクトップ環境のショートカットから `gemini-dock` を起動・フォーカスするよう割り当ててください。
 
@@ -183,8 +189,8 @@ Linux では事前に Wayland/X11 開発パッケージをインストールし�
 
 - **非公式プロジェクトおよび商標表記**: **本プロジェクトは非公式のオープンソースプロジェクトであり、Google LLC との提携、推奨、またはスポンサー関係はありません。Gemini は Google LLC の商標です。**（Unofficial open-source project; not affiliated with, endorsed by, or sponsored by Google LLC. Gemini is a trademark of Google LLC.）その他の製品名・ブランド名は各権利所有者に帰属し、相互運用性の説明目的のみで記載しています。
 - **100% ローカル＆テレメトリゼロ**: `gemini-dock` は利用状況の追跡や外部送信を一切行わず、すべての会話履歴と検索インデックスをローカル端末内に保存します。
-- **公式 API・CLI のみ使用＆透明なローカルキー管理**: 非公式な OAuth トークン抽出、非公開 API のリバースエンジニアリング、IDE フッキングは**一切**含まれていません。CLI 認証はユーザー導入済みの公式 [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli)（Vertex AI／エンタープライズ）または [Antigravity](https://antigravity.google)（`agy`）CLI 内のみで完結し、ユーザーが入力した `GEMINI_API_KEY`（またはローカル AI キー）はユーザー専用のローカル `settings.conf`（Unix は `0600`）にのみ保存され、Google 公式 Gemini API への送信または環境変数経由での公式 CLI 実行のみに使用されます（または設定したローカルエンドポイントへ送信されます）。
-  > *注記: 2026年12月7日時点の Google 利用規約に準拠するよう設計されています。第三者の規約は予告なく変更される可能性があるため、恒久的な準拠は保証できず、最新規約の確認はユーザーご自身の責任となります。*
+- **100% Google 利用規約準拠の正規ブラウザ `--app` ウィンドウ＆公式 API・CLI のみ使用**: **Gemini Web モード**では、ユーザー自身の正規ブラウザで `https://gemini.google.com/app`（`--app` モード）を開き、プロンプトをローカルクリップボードに用意してユーザー自身が `Ctrl+V` で貼り付けるだけです。DOM スクレイピング、Cookie やセッショントークンの抽出、非公開 API のリバースエンジニアリング、合成キー入力の自動送信、リモートデバッグ／自動化フラグは**一切**含まれていません。**ダイレクトモード**でも Google 公式 Gemini API、ユーザー指定のローカル AI エンドポイント、またはユーザー導入済みの公式 [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli)（Vertex AI／エンタープライズ）／[Antigravity](https://antigravity.google)（`agy`）CLI のみを使用し、IDE フッキングはありません。入力した `GEMINI_API_KEY`（またはローカル AI キー）はユーザー専用のローカル `settings.conf`（Unix は `0600`）にのみ保存されます。
+  > *注記: 2026年12月8日時点の Google 利用規約に準拠するよう設計されています。第三者の規約は予告なく変更される可能性があるため、恒久的な準拠は保証できず、最新規約の確認はユーザーご自身の責任となります。*
 
 ---
 
