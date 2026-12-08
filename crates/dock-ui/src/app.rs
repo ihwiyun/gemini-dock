@@ -1241,9 +1241,16 @@ impl GeminiDockApp {
         let launched = {
             #[cfg(target_os = "windows")]
             {
-                let quoted = format!("\"{bin_str}\"");
                 Command::new("cmd")
-                    .args(["/C", "start", "Gemini CLI Sign In", "cmd", "/K", &quoted])
+                    .args([
+                        "/C",
+                        "start",
+                        "Gemini CLI Sign In",
+                        "cmd",
+                        "/K",
+                        "call",
+                        &bin_str,
+                    ])
                     .spawn()
                     .is_ok()
             }
@@ -1287,8 +1294,9 @@ impl GeminiDockApp {
             #[cfg(target_os = "windows")]
             {
                 let script = concat!(
-                    "where npm >nul 2>&1 && (npm install -g @google/gemini-cli && gemini) ",
-                    "|| (echo Node.js/npm required: https://nodejs.org && pause)"
+                    "where npm >nul 2>&1 & if errorlevel 1 ",
+                    "(echo Node.js/npm required: https://nodejs.org) ",
+                    "else (call npm install -g @google/gemini-cli && call gemini)"
                 );
                 Command::new("cmd")
                     .args([
@@ -1331,7 +1339,11 @@ impl GeminiDockApp {
                             .args(["--", "sh", "-lc", script])
                             .spawn()
                     })
-                    .or_else(|_| Command::new("xterm").args(["-e", "sh", "-lc", script]).spawn())
+                    .or_else(|_| {
+                        Command::new("xterm")
+                            .args(["-e", "sh", "-lc", script])
+                            .spawn()
+                    })
                     .is_ok()
             }
         };
@@ -2011,13 +2023,9 @@ impl GeminiDockApp {
 
                     if !self.show_onboarding {
                         let dot_col = self.backend_dot_color(p);
-                        let pill_resp = backend_status_chip(
-                            ui,
-                            self.backend_kind.short_label(),
-                            dot_col,
-                            p,
-                        )
-                        .on_hover_text(s.login_modal_title);
+                        let pill_resp =
+                            backend_status_chip(ui, self.backend_kind.short_label(), dot_col, p)
+                                .on_hover_text(s.login_modal_title);
                         if pill_resp.clicked() {
                             self.toggle_overlay(OverlayKind::Login);
                         }
@@ -2847,9 +2855,8 @@ impl GeminiDockApp {
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if theme::ghost_button(ui, s.refresh_btn, &p).clicked() {
-                                        self.gemini_cli_ok = GeminiCliBackend::default()
-                                            .resolve_binary()
-                                            .is_ok();
+                                        self.gemini_cli_ok =
+                                            GeminiCliBackend::default().resolve_binary().is_ok();
                                         self.agy_cli_ok = AntigravityCliBackend::default()
                                             .resolve_binary()
                                             .is_ok();
@@ -3198,15 +3205,13 @@ impl GeminiDockApp {
                                         self.launch_gemini_install_and_signin();
                                     }
                                     if theme::secondary_button(ui, s.refresh_btn, &p).clicked() {
-                                        self.gemini_cli_ok = GeminiCliBackend::default()
-                                            .resolve_binary()
-                                            .is_ok();
+                                        self.gemini_cli_ok =
+                                            GeminiCliBackend::default().resolve_binary().is_ok();
                                         self.agy_cli_ok = AntigravityCliBackend::default()
                                             .resolve_binary()
                                             .is_ok();
                                     }
-                                    if theme::ghost_button(ui, s.onboarding_use_local, &p)
-                                        .clicked()
+                                    if theme::ghost_button(ui, s.onboarding_use_local, &p).clicked()
                                     {
                                         self.set_backend(BackendKind::LocalOpenAi);
                                         self.overlay = OverlayKind::Login;
@@ -4464,11 +4469,7 @@ impl GeminiDockApp {
                         );
                         ui.add_space(SPACE_CONTROL_GAP);
                         if self.mcp.servers.is_empty() {
-                            ui.label(
-                                RichText::new(s.no_mcp)
-                                    .size(FONT_META)
-                                    .color(p.text_muted),
-                            );
+                            ui.label(RichText::new(s.no_mcp).size(FONT_META).color(p.text_muted));
                         } else {
                             for srv in &mut self.mcp.servers {
                                 let origin = srv.source_origin().to_string();
@@ -5137,11 +5138,7 @@ impl GeminiDockApp {
                     .rounding(Rounding::same(RADIUS_BTN))
                     .inner_margin(Margin::symmetric(14.0, 8.0))
                     .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(msg)
-                                .size(FONT_CONTROL)
-                                .color(p.text_primary),
-                        );
+                        ui.label(RichText::new(msg).size(FONT_CONTROL).color(p.text_primary));
                     });
             });
     }
@@ -5767,11 +5764,14 @@ fn sidebar_nav_item_meta(
     );
     icons::paint_icon(ui.painter(), icon_rect, icon, fg);
 
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), FontId::proportional(FONT_CONTROL), fg);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_string(), FontId::proportional(FONT_CONTROL), fg);
     ui.painter().galley(
-        Pos2::new(icon_rect.right() + 10.0, rect.center().y - galley.size().y * 0.5),
+        Pos2::new(
+            icon_rect.right() + 10.0,
+            rect.center().y - galley.size().y * 0.5,
+        ),
         galley,
         fg,
     );
@@ -5967,9 +5967,9 @@ fn subtask_chip(
     p: Palette,
 ) -> egui::Response {
     let fg = if selected { p.accent } else { p.text_secondary };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), FontId::proportional(FONT_META), fg);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_string(), FontId::proportional(FONT_META), fg);
     let w = 8.0 + 6.0 + 6.0 + galley.size().x + 10.0;
     let h = 24.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
@@ -5987,11 +5987,8 @@ fn subtask_chip(
         ui.painter()
             .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
     }
-    ui.painter().circle_filled(
-        Pos2::new(rect.left() + 11.0, rect.center().y),
-        3.0,
-        dot_col,
-    );
+    ui.painter()
+        .circle_filled(Pos2::new(rect.left() + 11.0, rect.center().y), 3.0, dot_col);
     ui.painter().galley(
         Pos2::new(rect.left() + 20.0, rect.center().y - galley.size().y * 0.5),
         galley,
@@ -6007,9 +6004,9 @@ fn auto_edit_toggle_btn(
     p: Palette,
 ) -> egui::Response {
     let fg = if active { p.accent } else { p.text_secondary };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), FontId::proportional(FONT_META), fg);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_string(), FontId::proportional(FONT_META), fg);
     let w = 10.0 + 6.0 + 6.0 + galley.size().x + 10.0;
     let h = 28.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
@@ -6028,11 +6025,8 @@ fn auto_edit_toggle_btn(
             .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
     }
     let dot_col = if active { p.accent } else { p.text_muted };
-    ui.painter().circle_filled(
-        Pos2::new(rect.left() + 12.0, rect.center().y),
-        3.0,
-        dot_col,
-    );
+    ui.painter()
+        .circle_filled(Pos2::new(rect.left() + 12.0, rect.center().y), 3.0, dot_col);
     ui.painter().galley(
         Pos2::new(rect.left() + 22.0, rect.center().y - galley.size().y * 0.5),
         galley,
@@ -6082,14 +6076,7 @@ fn quick_card(
         );
     });
     child.add_space(5.0);
-    child.add(
-        egui::Label::new(
-            RichText::new(desc)
-                .size(FONT_META)
-                .color(p.text_secondary),
-        )
-        .wrap(),
-    );
+    child.add(egui::Label::new(RichText::new(desc).size(FONT_META).color(p.text_secondary)).wrap());
     resp
 }
 
@@ -6101,9 +6088,9 @@ fn footer_action_btn(
     p: Palette,
 ) -> egui::Response {
     let fg_rest = if highlighted { p.green } else { p.text_muted };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), FontId::proportional(FONT_META), fg_rest);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_string(), FontId::proportional(FONT_META), fg_rest);
     let w = 6.0 + 12.0 + 5.0 + galley.size().x + 8.0;
     let h = 24.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
@@ -6165,15 +6152,12 @@ fn send_btn(ui: &mut egui::Ui, enabled: bool, tooltip: &str, p: Palette) -> egui
 }
 
 fn tab_btn(ui: &mut egui::Ui, label: &str, active: bool, p: Palette) -> egui::Response {
-    let fg = if active { p.accent } else { p.text_secondary };
-    let fill = if active {
-        p.accent_tint
-    } else {
-        Color32::TRANSPARENT
-    };
+    if !active {
+        return theme::ghost_button(ui, label, &p);
+    }
     let resp = ui.add(
-        egui::Button::new(RichText::new(label).size(FONT_CONTROL).color(fg))
-            .fill(fill)
+        egui::Button::new(RichText::new(label).size(FONT_CONTROL).color(p.accent))
+            .fill(p.accent_tint)
             .stroke(Stroke::NONE)
             .rounding(Rounding::same(RADIUS_BTN))
             .min_size(Vec2::new(0.0, CONTROL_HEIGHT)),
@@ -6200,7 +6184,12 @@ fn active_tag(ui: &mut egui::Ui, label: &str, p: Palette) {
         .rounding(Rounding::same(RADIUS_BTN))
         .inner_margin(Margin::symmetric(8.0, 2.0))
         .show(ui, |ui| {
-            ui.label(RichText::new(label).size(FONT_META).strong().color(p.accent));
+            ui.label(
+                RichText::new(label)
+                    .size(FONT_META)
+                    .strong()
+                    .color(p.accent),
+            );
         });
 }
 
@@ -6274,11 +6263,7 @@ fn draw_popup_row(
                     );
                     origin_tag(ui, origin, p);
                     if !desc.is_empty() {
-                        ui.label(
-                            RichText::new(desc)
-                                .size(FONT_META)
-                                .color(p.text_secondary),
-                        );
+                        ui.label(RichText::new(desc).size(FONT_META).color(p.text_secondary));
                     }
                 }
                 PopupItem::Special(tag, desc) | PopupItem::Slash(tag, desc) => {
@@ -6289,11 +6274,7 @@ fn draw_popup_row(
                             .size(FONT_META)
                             .color(p.accent_soft),
                     );
-                    ui.label(
-                        RichText::new(*desc)
-                            .size(FONT_META)
-                            .color(p.text_secondary),
-                    );
+                    ui.label(RichText::new(*desc).size(FONT_META).color(p.text_secondary));
                 }
             });
         })
@@ -6371,11 +6352,8 @@ fn theme_mode_card(
         Pos2::new(rect.left() + 10.0, rect.top() + 8.0),
         Vec2::new(rect.width() - 20.0, mini_h),
     );
-    ui.painter().rect_filled(
-        mini_surface,
-        Rounding::same(RADIUS_BTN),
-        preview.bg_surface,
-    );
+    ui.painter()
+        .rect_filled(mini_surface, Rounding::same(RADIUS_BTN), preview.bg_surface);
     ui.painter().rect_filled(
         Rect::from_min_size(
             Pos2::new(mini_surface.left() + 8.0, mini_surface.top() + 6.0),

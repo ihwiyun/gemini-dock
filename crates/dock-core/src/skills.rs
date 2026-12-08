@@ -645,9 +645,8 @@ mod tests {
 
         let rules = discover_agent_rules(ws, Some(home));
         assert_eq!(rules.len(), 6);
-        let has_rule = |name: &str, src: &str| {
-            rules.iter().any(|r| r.filename == name && r.source == src)
-        };
+        let has_rule =
+            |name: &str, src: &str| rules.iter().any(|r| r.filename == name && r.source == src);
         assert!(has_rule("AGENTS.md", "Project"));
         assert!(has_rule("GEMINI.md", "Project"));
         assert!(has_rule("CLAUDE.md", "Project"));

@@ -216,7 +216,8 @@ const SUBTASK_FACETS: &[SubtaskFacet] = &[
         role: "Implementer",
         focus: "Implement the core code changes cleanly and fix the root cause.",
         keywords_en: "implement build create add fix bug crash refactor feature",
-        keywords_i18n: "구현 수정 버그 리팩터 리팩토링 기능 実装 修正 实现 修复 implementar corregir",
+        keywords_i18n:
+            "구현 수정 버그 리팩터 리팩토링 기능 実装 修正 实现 修复 implementar corregir",
     },
     SubtaskFacet {
         role: "Security & Review",

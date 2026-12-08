@@ -880,13 +880,15 @@ static JA: Strings = Strings {
     workflow_section_label: "ワークフロー",
     card_review_title: "コードレビュー",
     card_review_desc: "変更箇所のバグ・安全性・性能を点検",
-    card_review_prompt: "このワークスペースの主要ソースコードをレビューし、改善点を挙げてください。",
+    card_review_prompt:
+        "このワークスペースの主要ソースコードをレビューし、改善点を挙げてください。",
     card_bug_title: "バグ修正",
     card_bug_desc: "エラーログ追跡と安全な最小パッチ提案",
     card_bug_prompt: "最近のエラーログやテスト失敗を分析し、安全な最小パッチを提案してください。",
     card_folder_title: "フォルダ分析",
     card_folder_desc: "プロジェクト構成とモジュール役割を把握",
-    card_folder_prompt: "プロジェクトのディレクトリ構造と各主要モジュールの役割を要約してください。",
+    card_folder_prompt:
+        "プロジェクトのディレクトリ構造と各主要モジュールの役割を要約してください。",
     shortcut_hint_bar: concat!(
         "Alt+Space 切替  ·  Ctrl+K 検索  ·  @ 参照  ",
         "·  Ctrl+V 画像  ·  Ctrl+Shift+E エラスナップ"
@@ -1259,7 +1261,8 @@ static ZH_CN: Strings = Strings {
     skills_hdr: "已发现技能 (SKILL.md)",
     skills_pin_hint: "勾选的规则与技能会自动注入到每次对话提示词中。",
     mcp_hdr: "已发现 MCP 服务器",
-    no_skills: "将 SKILL.md 放入 ~/.gemini/skills、~/.gemini/antigravity/skills 或 .claude/skills。",
+    no_skills:
+        "将 SKILL.md 放入 ~/.gemini/skills、~/.gemini/antigravity/skills 或 .claude/skills。",
     no_mcp: "未检测到 mcp_config.json 或 .mcp.json 配置。",
     context_rules_label: "规则",
     context_skills_label: "技能",
@@ -1338,7 +1341,8 @@ static ZH_CN: Strings = Strings {
     toast_no_checkpoint: "暂无可回退的检查点",
     fullscreen_yield: "检测到全屏应用：已自动取消置顶",
 
-    demo_chat_user: "@crates/dock-core/src/security.rs 添加一个在发送前脱敏泄露 API 密钥的辅助函数。",
+    demo_chat_user:
+        "@crates/dock-core/src/security.rs 添加一个在发送前脱敏泄露 API 密钥的辅助函数。",
     demo_chat_assistant: concat!(
         "已添加发送前敏感密钥扫描器，在消息离开本机前自动脱敏 API 密钥与令牌：\n\n",
         "```rust\n",

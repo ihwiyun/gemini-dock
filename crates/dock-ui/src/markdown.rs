@@ -59,26 +59,26 @@ impl MarkdownPalette {
     /// Monochrome-first matte obsidian dark palette (matches `theme.rs`).
     pub const fn dark() -> Self {
         Self {
-            bg_code_header: Color32::from_rgb(24, 28, 36),   // #181C24
-            bg_code_body: Color32::from_rgb(18, 21, 27),     // #12151B
-            bg_inline_code: Color32::from_rgb(30, 35, 44),   // #1E232C
-            bg_hover: Color32::from_rgb(37, 43, 54),         // #252B36
-            border_subtle: Color32::from_rgb(30, 34, 43),    // #1E222B
-            border_hover: Color32::from_rgb(38, 43, 54),     // #262B36
-            text_primary: Color32::from_rgb(236, 239, 244),  // #ECEFF4
-            text_bold: Color32::from_rgb(248, 250, 252),     // #F8FAFC
+            bg_code_header: Color32::from_rgb(24, 28, 36), // #181C24
+            bg_code_body: Color32::from_rgb(18, 21, 27),   // #12151B
+            bg_inline_code: Color32::from_rgb(30, 35, 44), // #1E232C
+            bg_hover: Color32::from_rgb(37, 43, 54),       // #252B36
+            border_subtle: Color32::from_rgb(30, 34, 43),  // #1E222B
+            border_hover: Color32::from_rgb(38, 43, 54),   // #262B36
+            text_primary: Color32::from_rgb(236, 239, 244), // #ECEFF4
+            text_bold: Color32::from_rgb(248, 250, 252),   // #F8FAFC
             text_secondary: Color32::from_rgb(156, 163, 175), // #9CA3AF
-            text_muted: Color32::from_rgb(107, 114, 128),    // #6B7280
-            accent: Color32::from_rgb(76, 130, 247),         // #4C82F7
-            accent_soft: Color32::from_rgb(126, 168, 252),   // #7EA8FC
-            green: Color32::from_rgb(52, 211, 153),          // #34D399
-            green_tint: Color32::from_rgb(19, 35, 30),       // #13231E
+            text_muted: Color32::from_rgb(107, 114, 128),  // #6B7280
+            accent: Color32::from_rgb(76, 130, 247),       // #4C82F7
+            accent_soft: Color32::from_rgb(126, 168, 252), // #7EA8FC
+            green: Color32::from_rgb(52, 211, 153),        // #34D399
+            green_tint: Color32::from_rgb(19, 35, 30),     // #13231E
             syntax_keyword: Color32::from_rgb(192, 132, 252), // #C084FC
             syntax_string: Color32::from_rgb(110, 231, 183), // #6EE7B7
             syntax_number: Color32::from_rgb(253, 186, 116), // #FDBA74
-            syntax_type: Color32::from_rgb(125, 211, 252),   // #7DD3FC
+            syntax_type: Color32::from_rgb(125, 211, 252), // #7DD3FC
             syntax_comment: Color32::from_rgb(107, 114, 128), // #6B7280
-            syntax_plain: Color32::from_rgb(226, 232, 240),  // #E2E8F0
+            syntax_plain: Color32::from_rgb(226, 232, 240), // #E2E8F0
         }
     }
 
