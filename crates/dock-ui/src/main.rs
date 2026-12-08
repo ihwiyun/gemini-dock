@@ -16,6 +16,9 @@ use dock_backend::{
     OpenAiCompatConfig, QuotaFallbackChain, StreamEvent,
 };
 use dock_core::{search_workspace_files, SecurityGuard, SessionStore};
+use dock_platform::{
+    acquire_single_instance, primary_monitor_work_area_pt, SingleInstanceOutcome, WinChromeStatus,
+};
 use i18n::Lang;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -24,10 +27,12 @@ use std::sync::Arc;
 use theme::ThemeMode;
 use tokio::sync::mpsc;
 
-const DEFAULT_WIDTH: f32 = 1120.0;
-const DEFAULT_HEIGHT: f32 = 760.0;
+const DEFAULT_WIDTH: f32 = 1060.0;
+const DEFAULT_HEIGHT: f32 = 700.0;
+const MIN_WIDTH: f32 = 400.0;
+const MIN_HEIGHT: f32 = 420.0;
 const SIDEBAR_DEMO_WIDTH: f32 = 440.0;
-const SIDEBAR_DEMO_HEIGHT: f32 = 760.0;
+const SIDEBAR_DEMO_HEIGHT: f32 = 700.0;
 
 fn load_window_icon() -> Option<egui::IconData> {
     let bytes = include_bytes!("../icons/icon.png");
@@ -128,18 +133,33 @@ fn run_cli_ask(args: &[String]) -> i32 {
     let settings = AppSettings::load();
     let model_id = model.unwrap_or_else(|| settings.model_id.clone());
     let model_low = model_id.to_ascii_lowercase();
+    let has_direct_api_key = settings
+        .gemini_api_key
+        .as_deref()
+        .is_some_and(|k| !k.trim().is_empty());
     let primary_kind = if model_low.starts_with("agy") {
         BackendKind::AntigravityCli
     } else if model_low == "local" || model_low.starts_with("local-") {
         BackendKind::LocalOpenAi
-    } else if GeminiCliBackend::default().resolve_binary().is_ok() {
+    } else if has_direct_api_key || GeminiCliBackend::default().resolve_binary().is_ok() {
         BackendKind::GeminiCli
     } else if AntigravityCliBackend::default().resolve_binary().is_ok() {
         BackendKind::AntigravityCli
     } else {
-        BackendKind::LocalOpenAi
+        BackendKind::GeminiCli
     };
 
+    let allow_local_fallback = settings.backend_kind == Some(BackendKind::LocalOpenAi)
+        || (!settings.local_base_url.trim().is_empty()
+            && !settings
+                .local_base_url
+                .trim()
+                .trim_end_matches('/')
+                .eq_ignore_ascii_case(
+                    OpenAiCompatConfig::default()
+                        .base_url
+                        .trim_end_matches('/'),
+                ));
     let local_cfg = OpenAiCompatConfig {
         base_url: settings.local_base_url,
         model: settings.local_model,
@@ -147,6 +167,7 @@ fn run_cli_ask(args: &[String]) -> i32 {
     };
 
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let api_key_opt = settings.gemini_api_key.filter(|k| !k.trim().is_empty());
     let req = ChatRequest {
         messages: vec![ChatMessage::user(prompt)],
         model: Some(model_id.clone()),
@@ -154,7 +175,7 @@ fn run_cli_ask(args: &[String]) -> i32 {
         context_limit: 128_000,
         attachments: Vec::new(),
         auto_edit: false,
-        gemini_api_key: settings.gemini_api_key.filter(|k| !k.trim().is_empty()),
+        gemini_api_key: api_key_opt.clone(),
     };
 
     let rt = match tokio::runtime::Builder::new_current_thread()
@@ -173,6 +194,8 @@ fn run_cli_ask(args: &[String]) -> i32 {
         let cancel = Arc::new(AtomicBool::new(false));
         let chain = QuotaFallbackChain {
             enabled: !no_fallback,
+            allow_local_fallback,
+            gemini_api_key: api_key_opt,
             ..Default::default()
         };
 
@@ -239,7 +262,7 @@ fn run_cli_search(args: &[String]) -> i32 {
     }
 
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let history_hits = SessionStore::open_default()
+    let history_hits = SessionStore::open_default_readonly()
         .ok()
         .and_then(|st| st.search_history(&query, 10).ok())
         .unwrap_or_default();
@@ -286,12 +309,64 @@ fn attach_parent_console() {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn extract_native_hwnd(cc: &eframe::CreationContext<'_>) -> Option<isize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = cc.window_handle().ok()?;
+    match handle.as_raw() {
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+        _ => None,
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn extract_native_hwnd(_cc: &eframe::CreationContext<'_>) -> Option<isize> {
+    None
+}
+
+fn clamp_initial_window_size(
+    desired_w: f32,
+    desired_h: f32,
+    work_area: Option<(f32, f32)>,
+) -> (f32, f32) {
+    let (max_w, max_h) = match work_area {
+        Some((wa_w, wa_h)) if wa_w > 200.0 && wa_h > 200.0 => {
+            ((wa_w * 0.88).max(MIN_WIDTH), (wa_h * 0.88).max(MIN_HEIGHT))
+        }
+        _ => (DEFAULT_WIDTH, DEFAULT_HEIGHT),
+    };
+    let w = desired_w.clamp(MIN_WIDTH, max_w.max(MIN_WIDTH));
+    let h = desired_h.clamp(MIN_HEIGHT, max_h.max(MIN_HEIGHT));
+    (w, h)
+}
+
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
 
-    // Headless companion CLI subcommands (`ask`, `search`) execute before launching GUI.
+    // Headless companion CLI subcommands & version/help flags execute before launching GUI.
     if let Some(sub) = args.get(1).map(String::as_str) {
         match sub {
+            "-h" | "--help" => {
+                #[cfg(target_os = "windows")]
+                attach_parent_console();
+                println!(
+                    "gemini-dock {} — Fast, privacy-first Gemini desktop dock\n\n\
+                     Usage:\n  \
+                       gemini-dock                     Launch the desktop app\n  \
+                       gemini-dock ask \"<prompt>\"      Send a single prompt from the terminal\n  \
+                       gemini-dock search \"<query>\"    Search saved chats & workspace files\n  \
+                       gemini-dock -V, --version       Print version\n  \
+                       gemini-dock -h, --help          Print this help",
+                    env!("CARGO_PKG_VERSION")
+                );
+                std::process::exit(0);
+            }
+            "-V" | "--version" => {
+                #[cfg(target_os = "windows")]
+                attach_parent_console();
+                println!("gemini-dock {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
             "ask" => {
                 #[cfg(target_os = "windows")]
                 attach_parent_console();
@@ -314,25 +389,43 @@ fn main() -> eframe::Result<()> {
         .init();
 
     let launch_opts = parse_launch_options(&args);
+
+    // Prevent duplicate GUI instances (skip only in automated headless screenshot capture).
+    let _single_instance_guard = if launch_opts.screenshot_out.is_none() {
+        match acquire_single_instance() {
+            SingleInstanceOutcome::Primary(guard) => Some(guard),
+            SingleInstanceOutcome::AlreadyRunning => {
+                std::process::exit(0);
+            }
+        }
+    } else {
+        None
+    };
+
     let saved_settings = AppSettings::load();
 
     let is_sidebar_demo = launch_opts.screenshot_state.as_deref() == Some("sidebar");
-    let init_w = launch_opts
-        .screenshot_width
-        .unwrap_or(if is_sidebar_demo {
-            SIDEBAR_DEMO_WIDTH
-        } else {
-            DEFAULT_WIDTH
-        })
-        .max(400.0);
-    let init_h = launch_opts
-        .screenshot_height
-        .unwrap_or(if is_sidebar_demo {
-            SIDEBAR_DEMO_HEIGHT
-        } else {
-            DEFAULT_HEIGHT
-        })
-        .max(520.0);
+    let work_area = primary_monitor_work_area_pt();
+    let (init_w, init_h) = if let (Some(sw), Some(sh)) =
+        (launch_opts.screenshot_width, launch_opts.screenshot_height)
+    {
+        (sw.max(MIN_WIDTH), sh.max(MIN_HEIGHT))
+    } else if is_sidebar_demo {
+        clamp_initial_window_size(SIDEBAR_DEMO_WIDTH, SIDEBAR_DEMO_HEIGHT, work_area)
+    } else {
+        let desired_w = saved_settings
+            .window_width
+            .unwrap_or(DEFAULT_WIDTH)
+            .min(1800.0);
+        let desired_h = saved_settings
+            .window_height
+            .unwrap_or(DEFAULT_HEIGHT)
+            .min(1200.0);
+        clamp_initial_window_size(desired_w, desired_h, work_area)
+    };
+    let init_maximized = launch_opts.screenshot_out.is_none()
+        && !is_sidebar_demo
+        && saved_settings.window_maximized;
 
     let init_lang = launch_opts
         .screenshot_lang
@@ -345,8 +438,9 @@ fn main() -> eframe::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("gemini-dock")
         .with_inner_size([init_w, init_h])
-        .with_min_inner_size([400.0, 520.0])
-        .with_decorations(false)
+        .with_min_inner_size([MIN_WIDTH, MIN_HEIGHT])
+        .with_maximized(init_maximized)
+        .with_decorations(cfg!(target_os = "windows"))
         .with_transparent(false)
         .with_resizable(true);
     if let Some(icon) = load_window_icon() {
@@ -364,10 +458,25 @@ fn main() -> eframe::Result<()> {
         Box::new(move |cc| {
             fonts::configure_fonts(&cc.egui_ctx, init_lang.code());
             theme::apply_theme(&cc.egui_ctx, init_theme);
+            let native_hwnd = extract_native_hwnd(cc);
+            let chrome_status = if let Some(hwnd) = native_hwnd {
+                dock_platform::install_and_apply_win_chrome(
+                    hwnd,
+                    init_theme.is_dark(),
+                    init_maximized,
+                )
+            } else {
+                WinChromeStatus {
+                    applied: false,
+                    native_dwm_border: false,
+                }
+            };
             Ok(Box::new(GeminiDockApp::new(
                 cc,
                 launch_opts,
                 saved_settings,
+                native_hwnd,
+                chrome_status,
             )))
         }),
     )

@@ -7,25 +7,39 @@ description: Companion skill for invoking `gemini-dock` headless CLI commands (`
 
 Use this lightweight skill when you want to delegate a focused query to the local `gemini-dock` binary or search past local conversations and workspace files without leaving your Antigravity workflow.
 
-> **TOS & Privacy Safe**: `gemini-dock` is an unofficial, independent open-source tool (not affiliated with Google LLC). It uses only the user's installed official CLI (`gemini` / `agy`) or local OpenAI-compatible AI server and local SQLite storage — zero unofficial OAuth extraction, private API hooking, or telemetry.
+> **TOS & Privacy Safe**: `gemini-dock` is an unofficial, independent open-source tool (not affiliated with Google LLC). It uses only Google's official Gemini API (`GEMINI_API_KEY`), the user's installed official CLI (`gemini` / `agy`), or a local OpenAI-compatible AI server and local SQLite storage — zero unofficial OAuth extraction, private API hooking, or telemetry.
 
 ## Installation
 
 Copy this directory (`integrations/antigravity-skill`) into one of Antigravity's skill roots:
 
-- **Global (all workspaces)**: `~/.gemini/antigravity/skills/gemini-dock/SKILL.md`
-- **Project-local**: `<workspace>/.gemini/skills/gemini-dock/SKILL.md`
+- **Global (Linux / macOS)**: `~/.gemini/antigravity/skills/gemini-dock/SKILL.md`
+- **Global (Windows)**: `%USERPROFILE%\.gemini\antigravity\skills\gemini-dock\SKILL.md`
+- **Project-local (all OS)**: `<workspace>/.gemini/skills/gemini-dock/SKILL.md`
 
-Ensure `gemini-dock` is available on your `PATH` (or reference the full path to the portable binary).
+Ensure `gemini-dock` is installed (prebuilt binaries & 1-line installers: <https://github.com/ihwiyun/gemini-dock/releases/latest>).
+
+## Locating the `gemini-dock` Binary
+
+An already-open shell may not yet have the installer directory on `PATH`. Probe in this order before concluding it is missing:
+
+- **Windows (PowerShell)**:
+  1. `Get-Command gemini-dock -ErrorAction SilentlyContinue`
+  2. Fallback install path: `$env:LOCALAPPDATA\gemini-dock\gemini-dock.exe` (i.e. `%LOCALAPPDATA%\gemini-dock\gemini-dock.exe`)
+  3. Any custom portable executable path provided by the user
+- **Linux / macOS**:
+  1. `command -v gemini-dock`
+  2. Fallback install path: `~/.local/bin/gemini-dock`
+  3. Any custom portable executable path provided by the user
 
 ## Available Commands
 
 ### 1. Ask with Secret Guard & Automatic Rate-Limit Fallback
 
-Run a one-shot prompt through `gemini-dock`'s Secret Guard (which scrubs accidentally pasted API keys/tokens before sending) and automatic backend fallback chain (`Gemini Pro` → `Gemini Flash` → `Antigravity CLI` → local AI server on rate limits or timeouts):
+Run a one-shot prompt through `gemini-dock`'s Secret Guard (which scrubs accidentally pasted API keys/tokens before sending) and automatic backend fallback chain (`Gemini Pro` → `Gemini Flash` → `Antigravity CLI` → local AI server when configured):
 
 ```bash
-gemini-dock ask "Summarize the error handling pattern in crates/dock-core/src/security.rs"
+gemini-dock ask "Summarize the error handling pattern in src/auth.rs"
 ```
 
 Optional flags:
@@ -54,6 +68,6 @@ gemini-dock search "rate limit fallback"
 
 ## Guidelines for Agents
 
-1. Verify `gemini-dock` is installed (`which gemini-dock` or `Get-Command gemini-dock`) before invoking it; if missing, inform the user how to download or build it.
+1. Probe for `gemini-dock` on `PATH` (`Get-Command gemini-dock` on Windows, `command -v gemini-dock` on Unix) and check the default install locations (`%LOCALAPPDATA%\gemini-dock\gemini-dock.exe` on Windows, `~/.local/bin/gemini-dock` on Unix) before invoking it; if missing, direct the user to download or install it from <https://github.com/ihwiyun/gemini-dock/releases/latest>.
 2. Keep prompts passed to `gemini-dock ask` focused and self-contained; avoid passing raw secrets even though Secret Guard is active.
 3. Treat `gemini-dock search` output as read-only local context from the user's machine.

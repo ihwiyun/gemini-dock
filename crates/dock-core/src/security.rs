@@ -68,6 +68,23 @@ fn untrusted_close_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"(?i)</untrusted_data>").expect("valid regex"))
 }
 
+fn dev_null_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(^|[\s><&|;])/dev/null($|[\s;&|])").expect("valid regex"))
+}
+
+fn scrub_benign_dev_null(input: &str) -> String {
+    let re = dev_null_re();
+    let mut cur = input.to_string();
+    loop {
+        let next = re.replace_all(&cur, "$1 $2").into_owned();
+        if next == cur {
+            return next;
+        }
+        cur = next;
+    }
+}
+
 fn dangerous_command_patterns() -> &'static [(&'static str, Regex)] {
     static PATTERNS: OnceLock<Vec<(&'static str, Regex)>> = OnceLock::new();
     PATTERNS.get_or_init(|| {
@@ -90,7 +107,7 @@ fn dangerous_command_patterns() -> &'static [(&'static str, Regex)] {
             ),
             (
                 "disk formatting command (`format`)",
-                Regex::new(r"\bformat\s+").expect("valid regex"),
+                Regex::new(r"(^|[;&|]\s*)format(\.com|\.exe)?\s+[a-z]:").expect("valid regex"),
             ),
             (
                 "filesystem creation command (`mkfs`)",
@@ -190,14 +207,23 @@ impl SecurityGuard {
         &self.workspace_root
     }
 
+    /// Returns `workspace_root` with Windows `\\?\` verbatim prefixes stripped so external tools
+    /// (`git`, `WalkBuilder`, `strip_prefix`) operate cleanly on every Windows machine.
+    pub fn display_workspace_root(&self) -> PathBuf {
+        Self::clean_display_path(self.workspace_root.clone())
+    }
+
     pub fn set_allowed_roots(&mut self, roots: Vec<PathBuf>) {
         let mut normalized = Vec::new();
+        let mut seen_keys = Vec::new();
         for root in roots {
             if root.as_os_str().is_empty() {
                 continue;
             }
             let resolved = root.canonicalize().unwrap_or(root);
-            if !normalized.contains(&resolved) {
+            let key = Self::normalize_for_prefix_compare(&resolved);
+            if !seen_keys.contains(&key) {
+                seen_keys.push(key);
                 normalized.push(resolved);
             }
         }
@@ -247,12 +273,29 @@ impl SecurityGuard {
         path.components().any(|c| c == Component::ParentDir)
     }
 
+    fn normalize_for_prefix_compare(path: &Path) -> PathBuf {
+        #[cfg(target_os = "windows")]
+        {
+            let cleaned = Self::clean_display_path(path.to_path_buf());
+            let lower = cleaned
+                .to_string_lossy()
+                .replace('/', "\\")
+                .to_ascii_lowercase();
+            PathBuf::from(lower)
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            path.to_path_buf()
+        }
+    }
+
     fn is_within_allowed_roots(&self, resolved: &Path) -> bool {
-        if resolved.starts_with(&self.workspace_root) {
+        let norm_resolved = Self::normalize_for_prefix_compare(resolved);
+        if norm_resolved.starts_with(Self::normalize_for_prefix_compare(&self.workspace_root)) {
             return true;
         }
         for root in &self.allowed_roots {
-            if resolved.starts_with(root) {
+            if norm_resolved.starts_with(Self::normalize_for_prefix_compare(root)) {
                 return true;
             }
         }
@@ -387,8 +430,10 @@ impl SecurityGuard {
         let raw_lower = cmd.to_ascii_lowercase();
         let cleaned = raw_lower.replace(['^', '\'', '"'], "");
         let no_bs = cleaned.replace('\\', "");
-        let normalized = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-        let normalized_no_bs = no_bs.split_whitespace().collect::<Vec<_>>().join(" ");
+        let norm_raw = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+        let no_bs_raw = no_bs.split_whitespace().collect::<Vec<_>>().join(" ");
+        let normalized = scrub_benign_dev_null(&norm_raw);
+        let normalized_no_bs = scrub_benign_dev_null(&no_bs_raw);
 
         for (reason, re) in dangerous_command_patterns() {
             if re.is_match(&normalized) || re.is_match(&normalized_no_bs) {
@@ -613,5 +658,48 @@ mod tests {
             guard.validate_workspace_path(&link),
             Err(SecurityError::PathEscape(_))
         ));
+    }
+
+    #[test]
+    fn allows_git_format_and_dev_null_while_blocking_disk_format_and_devices() {
+        let dir = tempdir().expect("tempdir");
+        let guard = SecurityGuard::new(dir.path()).expect("guard");
+
+        for benign in [
+            "git log --format \"%H %s\"",
+            "docker ps --format \"{{.Names}}\"",
+            "git status 2>/dev/null",
+            "ls -la >/dev/null 2>/dev/null",
+        ] {
+            assert_eq!(
+                guard.assess_shell_command(benign, false),
+                CommandDecision::Allow,
+                "expected benign command to be allowed: {benign}"
+            );
+        }
+
+        for dangerous in [
+            "format c:",
+            "echo y | format d: /q",
+            "echo hi > /dev/sda",
+            "dd if=/dev/zero of=/dev/nvme0n1",
+        ] {
+            assert!(
+                matches!(
+                    guard.assess_shell_command(dangerous, false),
+                    CommandDecision::RequireApproval { .. }
+                ),
+                "expected dangerous command to require approval: {dangerous}"
+            );
+        }
+    }
+
+    #[test]
+    fn display_workspace_root_strips_windows_verbatim_prefix() {
+        let dir = tempdir().expect("tempdir");
+        let guard = SecurityGuard::new(dir.path()).expect("guard");
+        let display = guard.display_workspace_root();
+        let s = display.to_string_lossy();
+        assert!(!s.starts_with(r"\\?\"), "unexpected verbatim prefix: {s}");
     }
 }

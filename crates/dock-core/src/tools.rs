@@ -158,10 +158,10 @@ impl ToolRegistry {
         }
 
         // Best-effort git stash object creation when inside a git worktree (non-destructive).
-        if self.guard.workspace_root().join(".git").exists() {
+        let ws_root = self.guard.display_workspace_root();
+        if ws_root.join(".git").exists() {
             let mut cmd = std::process::Command::new("git");
-            cmd.args(["stash", "create", label])
-                .current_dir(self.guard.workspace_root());
+            cmd.args(["stash", "create", label]).current_dir(&ws_root);
             dock_platform::apply_no_window_std(&mut cmd);
             let _ = cmd.output();
         }
@@ -252,6 +252,7 @@ impl ToolRegistry {
     /// Tool 3a: `.gitignore`-aware directory listing with result cap.
     pub fn list_dir(&self, raw_path: &str, max_entries: usize) -> Result<ToolOutput, ToolError> {
         let dir = self.guard.validate_path(raw_path)?;
+        let ws_root = self.guard.display_workspace_root();
         let cap = max_entries.clamp(1, 300);
         let mut entries = Vec::new();
 
@@ -263,7 +264,8 @@ impl ToolRegistry {
             if let Ok(entry) = result {
                 let rel = entry
                     .path()
-                    .strip_prefix(self.guard.workspace_root())
+                    .strip_prefix(&ws_root)
+                    .or_else(|_| entry.path().strip_prefix(self.guard.workspace_root()))
                     .unwrap_or(entry.path());
                 if rel.as_os_str().is_empty() {
                     continue;
@@ -283,10 +285,11 @@ impl ToolRegistry {
     /// Tool 3b: `.gitignore`-aware text search with result cap.
     pub fn grep_search(&self, pattern: &str, max_matches: usize) -> Result<ToolOutput, ToolError> {
         let cap = max_matches.clamp(1, 200);
-        let needle = pattern.to_ascii_lowercase();
+        let needle = pattern.to_lowercase();
+        let ws_root = self.guard.display_workspace_root();
         let mut matches = Vec::new();
 
-        for result in WalkBuilder::new(self.guard.workspace_root()).build() {
+        for result in WalkBuilder::new(&ws_root).build() {
             if matches.len() >= cap {
                 matches.push(format!("... (capped at {cap} matches)"));
                 break;
@@ -304,10 +307,11 @@ impl ToolRegistry {
             let text = String::from_utf8_lossy(&bytes);
             let rel = entry
                 .path()
-                .strip_prefix(self.guard.workspace_root())
+                .strip_prefix(&ws_root)
+                .or_else(|_| entry.path().strip_prefix(self.guard.workspace_root()))
                 .unwrap_or(entry.path());
             for (idx, line) in text.lines().enumerate() {
-                if line.to_ascii_lowercase().contains(&needle) {
+                if line.to_lowercase().contains(&needle) {
                     matches.push(format!("{}:{}: {}", rel.display(), idx + 1, line.trim()));
                     if matches.len() >= cap {
                         break;
@@ -342,9 +346,8 @@ impl ToolRegistry {
             }
         }
 
-        let handle =
-            self.sandbox
-                .spawn_guarded(cmd, self.guard.workspace_root(), max_mem_mb, timeout_ms)?;
+        let ws_root = self.guard.display_workspace_root();
+        let handle = self.sandbox.spawn_guarded(cmd, &ws_root, max_mem_mb, timeout_ms)?;
         let out = handle.wait_with_output(MAX_SHELL_OUTPUT_BYTES)?;
         let mut combined = String::new();
         if !out.stdout.is_empty() {
@@ -434,6 +437,26 @@ mod tests {
         let out = reg.read_file(&path_str, 0, 10).expect("read extra");
         match out {
             ToolOutput::Text(t) => assert!(t.contains("multi-drive ok")),
+            _ => panic!("expected text output"),
+        }
+    }
+
+    #[test]
+    fn list_dir_strips_workspace_root_cleanly_on_windows() {
+        let ws = tempdir().expect("ws");
+        std::fs::create_dir_all(ws.path().join("src")).expect("mkdir src");
+        std::fs::write(ws.path().join("src").join("lib.rs"), "pub fn ok() {}\n").expect("write");
+
+        let reg = ToolRegistry::new(ws.path()).expect("registry");
+        let out = reg.list_dir(".", 50).expect("list_dir");
+        match out {
+            ToolOutput::Text(listing) => {
+                assert!(listing.contains("[DIR] src"), "listing was:\n{listing}");
+                assert!(
+                    listing.contains("lib.rs") && !listing.contains(r"\\?\"),
+                    "listing leaked verbatim path:\n{listing}"
+                );
+            }
             _ => panic!("expected text output"),
         }
     }

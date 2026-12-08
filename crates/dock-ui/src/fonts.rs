@@ -62,6 +62,95 @@ fn windows_user_fonts_dir() -> Option<PathBuf> {
     })
 }
 
+/// Resolves the per-user Linux/BSD Fonts directory (`~/.local/share/fonts`).
+fn linux_user_fonts_dir() -> Option<PathBuf> {
+    dirs::data_local_dir()
+        .map(|d| d.join("fonts"))
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share/fonts")))
+}
+
+fn linux_cjk_candidates(
+    bucket: LocaleBucket,
+    user_fonts: Option<&std::path::Path>,
+) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = match bucket {
+        LocaleBucket::Korean | LocaleBucket::Latin => vec![
+            PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansKR-Regular.otf"),
+            PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansKR-Regular.otf"),
+            PathBuf::from("/usr/share/fonts/google-noto-cjk/NotoSansKR-Regular.otf"),
+            PathBuf::from("/usr/share/fonts/google-noto-sans-cjk-vf-fonts/NotoSansCJK-VF.otf.ttc"),
+            PathBuf::from("/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansKR-Regular.otf"),
+            PathBuf::from("/usr/share/fonts/noto/NotoSansKR-Regular.ttf"),
+            PathBuf::from("/usr/share/fonts/truetype/nanum/NanumGothic.ttf"),
+        ],
+        LocaleBucket::Japanese => vec![
+            PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansJP-Regular.otf"),
+            PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansJP-Regular.otf"),
+            PathBuf::from("/usr/share/fonts/google-noto-cjk/NotoSansJP-Regular.otf"),
+            PathBuf::from("/usr/share/fonts/google-noto-sans-cjk-vf-fonts/NotoSansCJK-VF.otf.ttc"),
+            PathBuf::from("/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansJP-Regular.otf"),
+            PathBuf::from("/usr/share/fonts/noto/NotoSansJP-Regular.ttf"),
+        ],
+        LocaleBucket::SimplifiedChinese => vec![
+            PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansSC-Regular.otf"),
+            PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansSC-Regular.otf"),
+            PathBuf::from("/usr/share/fonts/google-noto-cjk/NotoSansSC-Regular.otf"),
+            PathBuf::from("/usr/share/fonts/google-noto-sans-cjk-vf-fonts/NotoSansCJK-VF.otf.ttc"),
+            PathBuf::from("/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansSC-Regular.otf"),
+            PathBuf::from("/usr/share/fonts/noto/NotoSansSC-Regular.ttf"),
+            PathBuf::from("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"),
+            PathBuf::from("/usr/share/fonts/wqy-zenhei/wqy-zenhei.ttc"),
+        ],
+    };
+    if let Some(uf) = user_fonts {
+        let fname = match bucket {
+            LocaleBucket::Korean | LocaleBucket::Latin => "NotoSansKR-Regular.otf",
+            LocaleBucket::Japanese => "NotoSansJP-Regular.otf",
+            LocaleBucket::SimplifiedChinese => "NotoSansSC-Regular.otf",
+        };
+        paths.insert(0, uf.join(fname));
+    }
+    paths
+}
+
+fn linux_cjk_ttc_candidates(user_fonts: Option<&std::path::Path>) -> Vec<PathBuf> {
+    let mut paths = vec![
+        PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
+        PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"),
+        PathBuf::from("/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc"),
+        PathBuf::from("/usr/share/fonts/google-noto-sans-cjk-fonts/NotoSansCJK-Regular.ttc"),
+        PathBuf::from("/usr/share/fonts/google-noto-sans-cjk-vf-fonts/NotoSansCJK-VF.otf.ttc"),
+        PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansCJK-VF.otf.ttc"),
+    ];
+    if let Some(uf) = user_fonts {
+        paths.insert(0, uf.join("NotoSansCJK-Regular.ttc"));
+    }
+    paths
+}
+
+/// Optional `fc-match` lookup for Linux distros with non-standard font trees (Fedora/NixOS/etc.).
+fn load_via_fc_match(fonts: &mut FontDefinitions, key: &str, pattern: &str) -> Option<String> {
+    let out = std::process::Command::new("fc-match")
+        .args(["-f", "%{file}\n%{index}", pattern])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut lines = text.lines();
+    let path_str = lines.next()?.trim();
+    if path_str.is_empty() {
+        return None;
+    }
+    let idx = lines
+        .next()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .unwrap_or(0);
+    let path = PathBuf::from(path_str);
+    load_first_available(fonts, key, &[path], idx)
+}
+
 /// Returns true when `path` is Windows Yu Gothic, whose tall ascender box benefits from
 /// a subtle downward baseline tweak to align cleanly with Segoe UI Latin glyphs.
 fn is_yugothic_font(path: &std::path::Path) -> bool {
@@ -186,82 +275,146 @@ pub fn configure_fonts(ctx: &egui::Context, lang_code: &str) {
             mono_prefix.push(name);
         }
 
-        let mac_cjk: Vec<PathBuf> = match bucket {
+        // Primary locale CJK font on macOS (avoid loading Simplified Chinese GB font for Japanese).
+        let mac_primary_cjk: Vec<PathBuf> = match bucket {
             LocaleBucket::Korean | LocaleBucket::Latin => vec![
                 PathBuf::from("/System/Library/Fonts/AppleSDGothicNeo.ttc"),
                 PathBuf::from("/System/Library/Fonts/PingFang.ttc"),
             ],
             LocaleBucket::Japanese => vec![
-                PathBuf::from("/System/Library/Fonts/Hiragino Sans GB.ttc"),
+                PathBuf::from("/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"),
+                PathBuf::from("/System/Library/Fonts/Hiragino Sans W3.ttc"),
+                PathBuf::from("/System/Library/Fonts/Supplemental/Hiragino Sans W3.ttc"),
                 PathBuf::from("/System/Library/Fonts/AppleSDGothicNeo.ttc"),
+                PathBuf::from("/System/Library/Fonts/PingFang.ttc"),
             ],
             LocaleBucket::SimplifiedChinese => vec![
                 PathBuf::from("/System/Library/Fonts/PingFang.ttc"),
                 PathBuf::from("/System/Library/Fonts/Hiragino Sans GB.ttc"),
             ],
         };
-        if let Some(name) = load_first_available(&mut fonts, "os_cjk_primary", &mac_cjk, 0) {
+        if let Some(name) = load_first_available(&mut fonts, "os_cjk_primary", &mac_primary_cjk, 0)
+        {
             prop_prefix.push(name);
         }
-    } else {
-        // Linux / BSD: prioritize JetBrains Mono / DejaVu Sans Mono + locale-specific Noto CJK
-        if let Some(name) = load_first_available(
-            &mut fonts,
-            "os_mono",
-            &[
-                PathBuf::from("/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf"),
-                PathBuf::from("/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf"),
-                PathBuf::from("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),
-                PathBuf::from("/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf"),
+
+        // Secondary CJK fallback(s) so mixed-script language labels (한국어/日本語/简体中文) never render tofu.
+        let mac_fallback_cjk: Vec<PathBuf> = match bucket {
+            LocaleBucket::Korean | LocaleBucket::Latin => vec![
+                PathBuf::from("/System/Library/Fonts/PingFang.ttc"),
+                PathBuf::from("/System/Library/Fonts/Hiragino Sans GB.ttc"),
             ],
-            0,
-        ) {
+            LocaleBucket::Japanese => vec![
+                PathBuf::from("/System/Library/Fonts/AppleSDGothicNeo.ttc"),
+                PathBuf::from("/System/Library/Fonts/PingFang.ttc"),
+            ],
+            LocaleBucket::SimplifiedChinese => {
+                vec![PathBuf::from("/System/Library/Fonts/AppleSDGothicNeo.ttc")]
+            }
+        };
+        if let Some(name) =
+            load_first_available(&mut fonts, "os_cjk_fallback", &mac_fallback_cjk, 0)
+        {
+            prop_prefix.push(name);
+        }
+        if bucket == LocaleBucket::Japanese {
+            let mac_sc = [
+                PathBuf::from("/System/Library/Fonts/PingFang.ttc"),
+                PathBuf::from("/System/Library/Fonts/Hiragino Sans GB.ttc"),
+            ];
+            if let Some(name) = load_first_available(&mut fonts, "os_cjk_sc", &mac_sc, 0) {
+                prop_prefix.push(name);
+            }
+        }
+    } else {
+        // Linux / BSD: cover Debian/Ubuntu, Fedora, Arch, NixOS, ~/.local/share/fonts, and fc-match fallback.
+        let user_fonts = linux_user_fonts_dir();
+        let mut mono_paths = vec![
+            PathBuf::from("/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf"),
+            PathBuf::from("/usr/share/fonts/jetbrains-mono-fonts/JetBrainsMono-Regular.ttf"),
+            PathBuf::from("/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf"),
+            PathBuf::from("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),
+            PathBuf::from("/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf"),
+            PathBuf::from("/usr/share/fonts/TTF/DejaVuSansMono.ttf"),
+            PathBuf::from("/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf"),
+            PathBuf::from("/usr/share/fonts/liberation-mono/LiberationMono-Regular.ttf"),
+            PathBuf::from("/usr/share/fonts/liberation-mono-fonts/LiberationMono-Regular.ttf"),
+        ];
+        if let Some(ref uf) = user_fonts {
+            mono_paths.insert(0, uf.join("JetBrainsMono-Regular.ttf"));
+        }
+        if let Some(name) = load_first_available(&mut fonts, "os_mono", &mono_paths, 0)
+            .or_else(|| load_via_fc_match(&mut fonts, "os_mono", "monospace"))
+        {
             mono_prefix.push(name);
         }
 
-        if let Some(name) = load_first_available(
-            &mut fonts,
-            "os_ui_latin",
-            &[
-                PathBuf::from("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
-                PathBuf::from("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
-            ],
-            0,
-        ) {
+        let mut latin_paths = vec![
+            PathBuf::from("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+            PathBuf::from("/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf"),
+            PathBuf::from("/usr/share/fonts/TTF/DejaVuSans.ttf"),
+            PathBuf::from("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
+            PathBuf::from("/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf"),
+            PathBuf::from("/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf"),
+            PathBuf::from("/usr/share/fonts/noto/NotoSans-Regular.ttf"),
+            PathBuf::from("/usr/share/fonts/google-noto/NotoSans-Regular.ttf"),
+        ];
+        if let Some(ref uf) = user_fonts {
+            latin_paths.insert(0, uf.join("NotoSans-Regular.ttf"));
+        }
+        if let Some(name) = load_first_available(&mut fonts, "os_ui_latin", &latin_paths, 0)
+            .or_else(|| load_via_fc_match(&mut fonts, "os_ui_latin", "sans-serif"))
+        {
             prop_prefix.push(name);
         }
 
-        let standalone_cjk: Vec<PathBuf> = match bucket {
-            LocaleBucket::Korean | LocaleBucket::Latin => vec![
-                PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansKR-Regular.otf"),
-                PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansKR-Regular.otf"),
-            ],
-            LocaleBucket::Japanese => vec![
-                PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansJP-Regular.otf"),
-                PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansJP-Regular.otf"),
-            ],
-            LocaleBucket::SimplifiedChinese => vec![
-                PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansSC-Regular.otf"),
-                PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansSC-Regular.otf"),
-                PathBuf::from("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"),
-            ],
+        let primary_cjk = linux_cjk_candidates(bucket, user_fonts.as_deref());
+        let primary_fc_pattern = match bucket {
+            LocaleBucket::Korean | LocaleBucket::Latin => "sans-serif:lang=ko",
+            LocaleBucket::Japanese => "sans-serif:lang=ja",
+            LocaleBucket::SimplifiedChinese => "sans-serif:lang=zh-cn",
         };
-
-        if let Some(name) = load_first_available(&mut fonts, "os_cjk_primary", &standalone_cjk, 0) {
+        let mut loaded_ttc_primary = false;
+        if let Some(name) = load_first_available(&mut fonts, "os_cjk_primary", &primary_cjk, 0) {
             prop_prefix.push(name);
-        } else {
-            // Fall back to NotoSansCJK-Regular.ttc with the exact locale face index
-            let ttc_paths = [
-                PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
-                PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"),
-            ];
-            if let Some(name) = load_first_available(
-                &mut fonts,
-                "os_cjk_ttc",
-                &ttc_paths,
-                bucket.noto_ttc_index(),
-            ) {
-                prop_prefix.push(name);
+        } else if let Some(name) = load_first_available(
+            &mut fonts,
+            "os_cjk_ttc",
+            &linux_cjk_ttc_candidates(user_fonts.as_deref()),
+            bucket.noto_ttc_index(),
+        ) {
+            prop_prefix.push(name);
+            loaded_ttc_primary = true;
+        } else if let Some(name) =
+            load_via_fc_match(&mut fonts, "os_cjk_primary", primary_fc_pattern)
+        {
+            prop_prefix.push(name);
+        }
+
+        // Secondary CJK fallback(s) so mixed-script language labels (한국어/日本語/简体中文) never render tofu.
+        if !loaded_ttc_primary {
+            let secondary_buckets: &[LocaleBucket] = match bucket {
+                LocaleBucket::Korean | LocaleBucket::Latin => &[LocaleBucket::SimplifiedChinese],
+                LocaleBucket::Japanese => &[LocaleBucket::Korean, LocaleBucket::SimplifiedChinese],
+                LocaleBucket::SimplifiedChinese => &[LocaleBucket::Korean],
+            };
+            for (i, &fb_bucket) in secondary_buckets.iter().enumerate() {
+                let key = if i == 0 {
+                    "os_cjk_fallback"
+                } else {
+                    "os_cjk_fallback_2"
+                };
+                let cands = linux_cjk_candidates(fb_bucket, user_fonts.as_deref());
+                let fc_pat = match fb_bucket {
+                    LocaleBucket::Korean | LocaleBucket::Latin => "sans-serif:lang=ko",
+                    LocaleBucket::Japanese => "sans-serif:lang=ja",
+                    LocaleBucket::SimplifiedChinese => "sans-serif:lang=zh-cn",
+                };
+                if let Some(name) = load_first_available(&mut fonts, key, &cands, 0)
+                    .or_else(|| load_via_fc_match(&mut fonts, key, fc_pat))
+                {
+                    prop_prefix.push(name);
+                }
             }
         }
     }
