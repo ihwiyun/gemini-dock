@@ -8160,8 +8160,9 @@ fn hidden_npm_command(args: &[&str]) -> Command {
             candidates.push(PathBuf::from(nvm).join("npm.cmd"));
         }
         if let Some(volta) = std::env::var_os("VOLTA_HOME") {
-            candidates.push(PathBuf::from(volta).join("bin").join("npm.exe"));
-            candidates.push(PathBuf::from(volta).join("bin").join("npm.cmd"));
+            let volta_bin = PathBuf::from(volta).join("bin");
+            candidates.push(volta_bin.join("npm.exe"));
+            candidates.push(volta_bin.join("npm.cmd"));
         }
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
             let l = PathBuf::from(local);
@@ -8634,7 +8635,7 @@ fn draw_install_status_inline(
     copy_node_cmd: &mut bool,
 ) {
     match state {
-        InstallState::Idle => return,
+        InstallState::Idle => (),
         InstallState::Installing => {
             ui.add_space(6.0);
             ui.add(
