@@ -16,9 +16,10 @@ pub mod tools;
 pub use attachments::{Attachment, AttachmentKind, AttachmentManager};
 pub use security::{CommandDecision, SecretMatch, SecurityError, SecurityGuard};
 pub use skills::{
-    create_starter_rule, create_starter_skill, discover_agent_rules, format_active_context,
-    user_dock_rules_dir, user_dock_skills_dir, AgentRuleEntry, McpRegistry, McpServerEntry,
-    SkillEntry, SkillLoader, MAX_AGENT_RULE_BYTES,
+    create_named_rule, create_starter_rule, create_starter_skill, delete_user_dock_rule,
+    delete_user_dock_skill, discover_agent_rules, format_active_context, is_user_dock_rule_path,
+    is_user_dock_skill_path, user_dock_rules_dir, user_dock_skills_dir, AgentRuleEntry,
+    McpRegistry, McpServerEntry, SkillEntry, SkillLoader, MAX_AGENT_RULE_BYTES,
 };
 pub use storage::{
     list_workspace_entries, search_workspace_filenames_cancellable, search_workspace_files,
