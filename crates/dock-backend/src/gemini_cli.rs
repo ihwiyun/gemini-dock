@@ -644,10 +644,34 @@ mod tests {
         std::fs::create_dir_all(&tmp).expect("create temp dir");
 
         assert!(!has_gemini_auth_from(None, None, None, None, Some(&tmp)));
-        assert!(has_gemini_auth_from(Some("AIzaKey"), None, None, None, Some(&tmp)));
-        assert!(has_gemini_auth_from(None, Some("AIzaEnv"), None, None, Some(&tmp)));
-        assert!(has_gemini_auth_from(None, None, Some("true"), None, Some(&tmp)));
-        assert!(!has_gemini_auth_from(None, None, Some("false"), Some("0"), Some(&tmp)));
+        assert!(has_gemini_auth_from(
+            Some("AIzaKey"),
+            None,
+            None,
+            None,
+            Some(&tmp)
+        ));
+        assert!(has_gemini_auth_from(
+            None,
+            Some("AIzaEnv"),
+            None,
+            None,
+            Some(&tmp)
+        ));
+        assert!(has_gemini_auth_from(
+            None,
+            None,
+            Some("true"),
+            None,
+            Some(&tmp)
+        ));
+        assert!(!has_gemini_auth_from(
+            None,
+            None,
+            Some("false"),
+            Some("0"),
+            Some(&tmp)
+        ));
 
         let gemini_dir = tmp.join(".gemini");
         std::fs::create_dir_all(&gemini_dir).expect("create .gemini dir");
@@ -665,10 +689,16 @@ mod tests {
     fn auth_and_trust_errors_skip_retries_and_add_hint() {
         assert!(is_non_retryable_cli_error(Some(41), ""));
         assert!(is_non_retryable_cli_error(Some(55), ""));
-        assert!(is_non_retryable_cli_error(Some(1), "Please set an Auth method"));
+        assert!(is_non_retryable_cli_error(
+            Some(1),
+            "Please set an Auth method"
+        ));
         let bad_key = "API key not valid. Please pass a valid API key.";
         assert!(is_non_retryable_cli_error(Some(1), bad_key));
-        assert!(!is_non_retryable_cli_error(Some(1), "429 RESOURCE_EXHAUSTED"));
+        assert!(!is_non_retryable_cli_error(
+            Some(1),
+            "429 RESOURCE_EXHAUSTED"
+        ));
 
         let msg = format_cli_failure(Some(41), "exit code: 41", "Please set an Auth method");
         assert!(msg.contains("Official CLI Login"));
