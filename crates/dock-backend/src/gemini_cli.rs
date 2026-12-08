@@ -13,6 +13,11 @@ use tokio::sync::mpsc;
 
 pub const GEMINI_CLI_INSTALL_CMD: &str = "npm install -g @google/gemini-cli";
 
+/// Resolves the installed official `gemini` CLI path via `PATH` or standard Windows locations.
+pub fn resolved_gemini_path() -> Option<PathBuf> {
+    GeminiCliBackend::default().resolve_binary().ok()
+}
+
 /// Official `@google/gemini-cli` subprocess backend.
 ///
 /// Uses only the user's installed official `gemini` CLI binary and its authenticated session.
@@ -38,16 +43,77 @@ impl GeminiCliBackend {
         }
     }
 
-    /// Locates the `gemini` CLI binary via user override or system `PATH`.
+    /// Locates the `gemini` CLI binary via user override, system `PATH`, or standard install dirs.
     pub fn resolve_binary(&self) -> Result<PathBuf, BackendError> {
         if let Some(ref custom) = self.custom_path {
             if custom.exists() {
                 return Ok(custom.clone());
             }
         }
-        which::which("gemini").map_err(|_| BackendError::GeminiCliNotFound {
+        if let Ok(found) = which::which("gemini") {
+            return Ok(found);
+        }
+        #[cfg(target_os = "windows")]
+        {
+            for candidate in Self::windows_fallback_candidates() {
+                if candidate.is_file() {
+                    return Ok(candidate);
+                }
+            }
+        }
+        Err(BackendError::GeminiCliNotFound {
             install_cmd: GEMINI_CLI_INSTALL_CMD.to_string(),
         })
+    }
+
+    #[cfg(any(target_os = "windows", test))]
+    fn windows_fallback_candidates_from(
+        appdata: Option<&str>,
+        localappdata: Option<&str>,
+        userprofile: Option<&str>,
+    ) -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        if let Some(dir) = appdata.filter(|s| !s.is_empty()) {
+            let npm = PathBuf::from(dir).join("npm");
+            paths.push(npm.join("gemini.cmd"));
+            paths.push(npm.join("gemini.exe"));
+        }
+        if let Some(dir) = localappdata.filter(|s| !s.is_empty()) {
+            paths.push(PathBuf::from(dir).join("npm").join("gemini.cmd"));
+        }
+        if let Some(home) = userprofile.filter(|s| !s.is_empty()) {
+            let home_path = PathBuf::from(home);
+            paths.push(home_path.join(".volta").join("bin").join("gemini.cmd"));
+            paths.push(home_path.join("scoop").join("shims").join("gemini.cmd"));
+        }
+        paths
+    }
+
+    #[cfg(target_os = "windows")]
+    fn windows_fallback_candidates() -> Vec<PathBuf> {
+        let appdata = std::env::var("APPDATA").ok();
+        let localappdata = std::env::var("LOCALAPPDATA").ok();
+        let userprofile = std::env::var("USERPROFILE").ok();
+        Self::windows_fallback_candidates_from(
+            appdata.as_deref(),
+            localappdata.as_deref(),
+            userprofile.as_deref(),
+        )
+    }
+
+    fn build_cli_args(request: &ChatRequest, prompt: &str) -> Vec<String> {
+        let mut args = vec!["-p".to_string(), prompt.to_string()];
+        if let Some(ref model) = request.model {
+            if !model.trim().is_empty() {
+                args.push("-m".to_string());
+                args.push(model.clone());
+            }
+        }
+        if request.auto_edit {
+            args.push("--approval-mode".to_string());
+            args.push("auto_edit".to_string());
+        }
+        args
     }
 
     fn unreferenced_attachments(request: &ChatRequest) -> Vec<String> {
@@ -137,16 +203,10 @@ impl ModelBackend for GeminiCliBackend {
                 }
 
                 let mut cmd = Command::new(&binary);
-                cmd.arg("-p")
-                    .arg(&prompt)
+                cmd.args(Self::build_cli_args(&request, &prompt))
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped());
 
-                if let Some(ref model) = request.model {
-                    if !model.trim().is_empty() {
-                        cmd.arg("-m").arg(model);
-                    }
-                }
                 if let Some(ref cwd) = request.working_dir {
                     cmd.current_dir(cwd);
                 }
@@ -229,6 +289,7 @@ mod tests {
             working_dir: None,
             context_limit: 128_000,
             attachments: vec![PathBuf::from("src/main.rs"), PathBuf::from("Cargo.toml")],
+            auto_edit: false,
         };
         let prompt = GeminiCliBackend::format_prompt(&req);
         assert!(prompt.contains("[ATTACHMENTS]\n- Cargo.toml\n"));
@@ -248,9 +309,40 @@ mod tests {
                 PathBuf::from("E:\\repo\\clip.png"),
                 PathBuf::from("E:\\repo\\clip.png"),
             ],
+            auto_edit: false,
         };
         let prompt = GeminiCliBackend::format_prompt(&req);
         assert!(!prompt.contains("[ATTACHMENTS]"));
         assert_eq!(prompt.matches("E:\\repo\\clip.png").count(), 1);
+    }
+
+    #[test]
+    fn build_cli_args_includes_auto_edit_flag_only_when_opted_in() {
+        let mut req = ChatRequest::new(vec![ChatMessage::user("hi")], 128_000);
+        req.model = Some("gemini-2.5-pro".to_string());
+        let safe_args = GeminiCliBackend::build_cli_args(&req, "hi");
+        assert!(!safe_args.iter().any(|a| a == "--approval-mode"));
+
+        req.auto_edit = true;
+        let edit_args = GeminiCliBackend::build_cli_args(&req, "hi");
+        let has_auto_edit = edit_args
+            .windows(2)
+            .any(|w| w[0] == "--approval-mode" && w[1] == "auto_edit");
+        assert!(has_auto_edit);
+    }
+
+    #[test]
+    fn windows_fallback_candidates_cover_npm_volta_and_scoop() {
+        let paths = GeminiCliBackend::windows_fallback_candidates_from(
+            Some("C:\\Users\\dev\\AppData\\Roaming"),
+            Some("C:\\Users\\dev\\AppData\\Local"),
+            Some("C:\\Users\\dev"),
+        );
+        assert_eq!(paths.len(), 5);
+        assert!(paths[0].ends_with("gemini.cmd"));
+        assert!(paths[1].ends_with("gemini.exe"));
+        assert!(paths[2].ends_with("gemini.cmd"));
+        assert!(paths[3].ends_with("gemini.cmd"));
+        assert!(paths[4].ends_with("gemini.cmd"));
     }
 }

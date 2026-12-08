@@ -21,10 +21,10 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::sync::mpsc;
 
-pub use antigravity_cli::{AntigravityCliBackend, ANTIGRAVITY_CLI_HINT};
+pub use antigravity_cli::{resolved_agy_path, AntigravityCliBackend, ANTIGRAVITY_CLI_HINT};
 pub use compaction::{CompactionResult, ContextManager, DEFAULT_COMPACTION_THRESHOLD};
 pub use fallback::{FallbackRoute, QuotaFallbackChain};
-pub use gemini_cli::{GeminiCliBackend, GEMINI_CLI_INSTALL_CMD};
+pub use gemini_cli::{resolved_gemini_path, GeminiCliBackend, GEMINI_CLI_INSTALL_CMD};
 pub use openai_compat::{OpenAiCompatBackend, OpenAiCompatConfig};
 
 #[derive(Debug, Error)]
@@ -141,13 +141,28 @@ impl ChatMessage {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatRequest {
     pub messages: Vec<ChatMessage>,
     pub model: Option<String>,
     pub working_dir: Option<PathBuf>,
     pub context_limit: u64,
     pub attachments: Vec<PathBuf>,
+    #[serde(default)]
+    pub auto_edit: bool,
+}
+
+impl ChatRequest {
+    pub fn new(messages: Vec<ChatMessage>, context_limit: u64) -> Self {
+        Self {
+            messages,
+            model: None,
+            working_dir: None,
+            context_limit,
+            attachments: Vec::new(),
+            auto_edit: false,
+        }
+    }
 }
 
 /// Streaming events emitted by any `ModelBackend`.

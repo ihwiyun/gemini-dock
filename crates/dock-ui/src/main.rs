@@ -24,10 +24,10 @@ use std::sync::Arc;
 use theme::ThemeMode;
 use tokio::sync::mpsc;
 
-const DEFAULT_WIDTH: f32 = 980.0;
-const DEFAULT_HEIGHT: f32 = 680.0;
-const SIDEBAR_DEMO_WIDTH: f32 = 400.0;
-const SIDEBAR_DEMO_HEIGHT: f32 = 720.0;
+const DEFAULT_WIDTH: f32 = 1120.0;
+const DEFAULT_HEIGHT: f32 = 760.0;
+const SIDEBAR_DEMO_WIDTH: f32 = 440.0;
+const SIDEBAR_DEMO_HEIGHT: f32 = 760.0;
 
 fn load_window_icon() -> Option<egui::IconData> {
     let bytes = include_bytes!("../icons/icon.png");
@@ -153,6 +153,7 @@ fn run_cli_ask(args: &[String]) -> i32 {
         working_dir: Some(cwd),
         context_limit: 128_000,
         attachments: Vec::new(),
+        auto_edit: false,
     };
 
     let rt = match tokio::runtime::Builder::new_current_thread()
@@ -301,7 +302,7 @@ fn main() -> eframe::Result<()> {
         } else {
             DEFAULT_WIDTH
         })
-        .max(360.0);
+        .max(400.0);
     let init_h = launch_opts
         .screenshot_height
         .unwrap_or(if is_sidebar_demo {
@@ -314,7 +315,7 @@ fn main() -> eframe::Result<()> {
     let init_lang = launch_opts
         .screenshot_lang
         .or(saved_settings.lang)
-        .unwrap_or_else(Lang::detect_os);
+        .unwrap_or_else(Lang::detect_system);
     let init_theme = launch_opts
         .screenshot_theme
         .unwrap_or(saved_settings.theme_mode);
@@ -322,7 +323,7 @@ fn main() -> eframe::Result<()> {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("gemini-dock")
         .with_inner_size([init_w, init_h])
-        .with_min_inner_size([360.0, 520.0])
+        .with_min_inner_size([400.0, 520.0])
         .with_decorations(false)
         .with_transparent(false)
         .with_resizable(true);

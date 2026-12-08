@@ -13,6 +13,11 @@ use tokio::sync::mpsc;
 
 pub const ANTIGRAVITY_CLI_HINT: &str = "agy";
 
+/// Resolves the installed official `agy` CLI path (checking `PATH` and standard Windows locations).
+pub fn resolved_agy_path() -> Option<PathBuf> {
+    AntigravityCliBackend::default().resolve_binary().ok()
+}
+
 /// Official Antigravity CLI (`agy`) subprocess backend.
 ///
 /// Invokes only the installed `agy` CLI binary without any token extraction or hooking.
@@ -43,7 +48,60 @@ impl AntigravityCliBackend {
                 return Ok(custom.clone());
             }
         }
-        which::which("agy").map_err(|_| BackendError::AntigravityCliNotFound)
+        if let Ok(found) = which::which("agy") {
+            return Ok(found);
+        }
+        #[cfg(target_os = "windows")]
+        {
+            for candidate in Self::windows_fallback_candidates() {
+                if candidate.is_file() {
+                    return Ok(candidate);
+                }
+            }
+        }
+        Err(BackendError::AntigravityCliNotFound)
+    }
+
+    #[cfg(any(target_os = "windows", test))]
+    fn windows_fallback_candidates_from(
+        localappdata: Option<&str>,
+        appdata: Option<&str>,
+        userprofile: Option<&str>,
+    ) -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        if let Some(dir) = localappdata.filter(|s| !s.is_empty()) {
+            let bin = PathBuf::from(dir)
+                .join("Programs")
+                .join("Antigravity")
+                .join("bin");
+            paths.push(bin.join("agy.cmd"));
+            paths.push(bin.join("agy.exe"));
+        }
+        if let Some(dir) = appdata.filter(|s| !s.is_empty()) {
+            paths.push(PathBuf::from(dir).join("npm").join("agy.cmd"));
+        }
+        if let Some(home) = userprofile.filter(|s| !s.is_empty()) {
+            paths.push(
+                PathBuf::from(home)
+                    .join(".gemini")
+                    .join("antigravity")
+                    .join("bin")
+                    .join("agy.exe"),
+            );
+        }
+        paths
+    }
+
+    #[cfg(target_os = "windows")]
+    fn windows_fallback_candidates() -> Vec<PathBuf> {
+        let localappdata = std::env::var("LOCALAPPDATA").ok();
+        let appdata = std::env::var("APPDATA").ok();
+        let userprofile = std::env::var("USERPROFILE").ok();
+        Self::windows_fallback_candidates_from(
+            localappdata.as_deref(),
+            appdata.as_deref(),
+            userprofile.as_deref(),
+        )
     }
 
     fn format_prompt(request: &ChatRequest) -> String {
@@ -180,5 +238,24 @@ impl ModelBackend for AntigravityCliBackend {
             let msg = last_err.unwrap_or_else(|| "unknown agy CLI failure".to_string());
             Err(BackendError::Process(msg))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_agy_fallback_candidates_cover_standard_locations() {
+        let paths = AntigravityCliBackend::windows_fallback_candidates_from(
+            Some("C:\\Users\\dev\\AppData\\Local"),
+            Some("C:\\Users\\dev\\AppData\\Roaming"),
+            Some("C:\\Users\\dev"),
+        );
+        assert_eq!(paths.len(), 4);
+        assert!(paths[0].ends_with("agy.cmd"));
+        assert!(paths[1].ends_with("agy.exe"));
+        assert!(paths[2].ends_with("agy.cmd"));
+        assert!(paths[3].ends_with("agy.exe"));
     }
 }
