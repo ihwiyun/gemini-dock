@@ -2405,10 +2405,8 @@ impl GeminiDockApp {
                                             .monospace()
                                             .color(p.text_muted),
                                     );
-                                    let (bar_r, _) = ui.allocate_exact_size(
-                                        Vec2::new(36.0, 4.0),
-                                        Sense::hover(),
-                                    );
+                                    let (bar_r, _) = ui
+                                        .allocate_exact_size(Vec2::new(36.0, 4.0), Sense::hover());
                                     ui.painter().rect_filled(
                                         bar_r,
                                         Rounding::same(2.0),
@@ -2420,7 +2418,8 @@ impl GeminiDockApp {
                                         Vec2::new(fill_w, bar_r.height()),
                                     );
                                     let bar_col = if ctx_pct >= 80.0 { p.amber } else { p.accent };
-                                    ui.painter().rect_filled(fill_r, Rounding::same(2.0), bar_col);
+                                    ui.painter()
+                                        .rect_filled(fill_r, Rounding::same(2.0), bar_col);
                                 });
                             })
                             .response
@@ -4381,9 +4380,10 @@ impl GeminiDockApp {
                                 let is_running =
                                     self.swarm.active_worker().status == WorkerStatus::Running;
                                 let tip = if is_running { s.steer_send } else { s.send };
-                                let has_auto_wf = self.active_workflows.iter().any(|w| {
-                                    matches!(w, WorkflowKind::Review | WorkflowKind::Fix)
-                                });
+                                let has_auto_wf = self
+                                    .active_workflows
+                                    .iter()
+                                    .any(|w| matches!(w, WorkflowKind::Review | WorkflowKind::Fix));
                                 let can_send = !self.input.trim().is_empty()
                                     || !self.chips.is_empty()
                                     || has_auto_wf;
@@ -4508,12 +4508,17 @@ impl GeminiDockApp {
             .agent_rules
             .iter()
             .filter(|r| self.enabled_rule_paths.contains(&r.path))
-            .map(|r| (r.path.clone(), r.filename.clone(), r.source.clone(), r.content.len()))
+            .map(|r| {
+                (
+                    r.path.clone(),
+                    r.filename.clone(),
+                    r.source.clone(),
+                    r.content.len(),
+                )
+            })
             .collect();
 
-        if self.active_workflows.is_empty()
-            && pinned_skills.is_empty()
-            && enabled_rules.is_empty()
+        if self.active_workflows.is_empty() && pinned_skills.is_empty() && enabled_rules.is_empty()
         {
             return;
         }
@@ -4894,9 +4899,7 @@ impl GeminiDockApp {
                                         .color(p.text_muted),
                                 );
                             } else {
-                                for (idx, (wf_opt, sk_opt)) in
-                                    skill_wf_matches.iter().enumerate()
-                                {
+                                for (idx, (wf_opt, sk_opt)) in skill_wf_matches.iter().enumerate() {
                                     let is_sel = idx == self.search_selected;
                                     if let Some(wf) = wf_opt {
                                         let active = self.active_workflows.contains(wf);
@@ -5042,8 +5045,7 @@ impl GeminiDockApp {
                                                         self.enabled_rule_paths
                                                             .insert(rule.path.clone());
                                                     } else {
-                                                        self.enabled_rule_paths
-                                                            .remove(&rule.path);
+                                                        self.enabled_rule_paths.remove(&rule.path);
                                                     }
                                                 }
                                                 ui.label(
@@ -7729,8 +7731,11 @@ fn model_picker_pill(
         ui.painter()
             .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
     }
-    ui.painter()
-        .circle_filled(Pos2::new(rect.left() + 12.0, rect.center().y), 3.0, dot_color);
+    ui.painter().circle_filled(
+        Pos2::new(rect.left() + 12.0, rect.center().y),
+        3.0,
+        dot_color,
+    );
     let fg = if is_open || resp.hovered() {
         p.text_primary
     } else {
@@ -7826,7 +7831,10 @@ fn model_picker_pill(
                 cfg_fg,
             );
             ui.painter().galley(
-                Pos2::new(icon_r.right() + 7.0, cfg_r.center().y - cfg_g.size().y * 0.5),
+                Pos2::new(
+                    icon_r.right() + 7.0,
+                    cfg_r.center().y - cfg_g.size().y * 0.5,
+                ),
                 cfg_g,
                 cfg_fg,
             );
@@ -8390,10 +8398,8 @@ mod tests {
         fn new(tag: &str) -> Self {
             static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::temp_dir().join(format!(
-                "gemini-dock-ui-{tag}-{}-{n}",
-                std::process::id()
-            ));
+            let dir = std::env::temp_dir()
+                .join(format!("gemini-dock-ui-{tag}-{}-{n}", std::process::id()));
             let _ = std::fs::create_dir_all(&dir);
             Self(dir)
         }
@@ -8535,7 +8541,8 @@ mod tests {
         let ctx = egui::Context::default();
         theme::apply_theme(&ctx, ThemeMode::Light);
         let mut app = make_test_app(ctx.clone(), tmp.0.clone(), None);
-        app.skills.scan_directory_with_origin(&skills_dir, "Project");
+        app.skills
+            .scan_directory_with_origin(&skills_dir, "Project");
         assert_eq!(app.skills.skills().len(), 50);
         app.overlay = OverlayKind::SkillsMcp;
 
@@ -8575,7 +8582,8 @@ mod tests {
 
         let ctx = egui::Context::default();
         let mut app = make_test_app(ctx, tmp.0.clone(), None);
-        app.skills.scan_directory_with_origin(&skills_dir, "Project");
+        app.skills
+            .scan_directory_with_origin(&skills_dir, "Project");
 
         let key_of = |name: &str| {
             app.skills

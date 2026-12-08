@@ -414,9 +414,8 @@ fn install_frameless_subclass(hwnd: Hwnd) -> bool {
 
     if SUBCLASSED_HWND.load(Ordering::Acquire) != raw {
         // SAFETY: `hwnd` is a verified top-level window owned by the current process.
-        let ok = unsafe {
-            SetWindowSubclass(hwnd, frameless_subclass_proc, FRAMELESS_SUBCLASS_ID, 0)
-        };
+        let ok =
+            unsafe { SetWindowSubclass(hwnd, frameless_subclass_proc, FRAMELESS_SUBCLASS_ID, 0) };
         if ok != 0 {
             SUBCLASSED_HWND.store(raw, Ordering::Release);
             frame_changed = true;
