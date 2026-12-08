@@ -4,7 +4,7 @@
 
 # gemini-dock
 
-**La barra lateral nativa de IA independiente del editor, escrita en Rust puro — funciona al instante con Gemini Web (sin clave API ni Node.js) o en Modo Directo (API / IA local / CLI), acoplada junto a cualquier editor sin el peso de Electron.**
+**La barra lateral nativa de IA independiente del editor, escrita en Rust puro (~12 MB, cero Electron) — Gemini Web integrado en una sola ventana con sesión persistente e inyección en 1 clic de Habilidades/Reglas/`@file` en Windows, modo `--app` emparejado limpio en Linux y Modo Directo (API / IA local / CLI) en cualquier momento.**
 
 **[English](README.md) · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md)**
 
@@ -50,32 +50,37 @@
 
 ---
 
-## ¿Por qué elegir `gemini-dock`?
+## ¿Por qué `gemini-dock` Supera a los Envoltorios Simples de Escritorio de Gemini?
 
-La mayoría de las aplicaciones de escritorio de IA empaquetan un navegador web completo solo para mostrar un chat o te atan a un único IDE. **`gemini-dock`** es un solo ejecutable portátil escrito en Rust nativo que se acopla junto a **cualquier editor o terminal**, alterna entre **tema Claro y Oscuro** en un clic y mantiene tus datos privados en tu equipo.
+La mayoría de los envoltorios de escritorio para Gemini empaquetan un pesado paquete Electron de ~300 MB solo para abrir una pestaña web sin integración con tu proyecto local, o te atan a un único IDE. **`gemini-dock`** es un ejecutable portátil en Rust puro de ~12 MB que reúne **Gemini Web en una sola ventana** con tus habilidades locales, reglas, código `@file` multi-unidad, `git diff`, Escudo de Secretos y Modo Directo — acoplado junto a **cualquier editor o terminal**.
 
-| Capacidad | `gemini-dock` | CLI en Terminal | Gemini en el Navegador | Barras Laterales Electron / por IDE |
+| Capacidad | `gemini-dock` | Envoltorios Simples de Gemini (Electron) | Gemini en el Navegador | CLI en Terminal |
 | :--- | :--- | :--- | :--- | :--- |
-| **Inicio sin Clave API** | **Modo Gemini Web funciona de inmediato** (sin clave API ni Node.js) + API Directa / IA Local / CLI | Requiere clave API o cuenta empresarial y Node.js | Solo acceso web; sin archivos locales, reglas ni habilidades | Requiere cuenta del proveedor o clave API |
-| **Tamaño y Memoria** | Binario portátil único de ~11 MB y memoria nativa ligera | Ligero, pero solo texto | Carga adicional de pestañas | Motor de navegador pesado y alto consumo |
-| **Compatible con Todo** | JetBrains, Neovim, VS Code, Unity, terminales y más | Solo dentro de la terminal | Ventana aparte con cambio constante | Atado a un solo editor |
-| **Capturas y Errores** | `Ctrl+V` para capturas y `Ctrl+Shift+E` (error + diff en 1 seg) | Flujo basado solo en texto | Subida manual y copiar/pegar | Varía según el complemento |
-| **Código y Traspaso** | Tarjetas con resaltado, Copiar en 1 clic, **Copy Handoff** y **Copiar como Instrucciones Gem** | Texto plano en terminal | Copiado manual sin contexto local | Fragmentos limitados al editor |
-| **Seguridad y Deshacer** | Escudo de Secretos previo al envío + Diff visual + **Deshacer en 1 clic** | Revisión manual | Riesgo de filtrar claves; sin deshacer | Varía |
-| **Resiliencia a Límites** | Gemini Web + respaldo automático Directo (`Gemini Pro` → `Flash` → `agy` → IA local) | Reintento manual | Cambio manual de modelo | Normalmente un solo proveedor |
-| **Privacidad y Búsqueda** | Búsqueda local 100% privada (`Ctrl+K`), cero telemetría | Según configuración | Historial en la nube | Suele incluir telemetría |
+| **Gemini Web en Una Ventana** | **Edge WebView2 integrado en Windows** (sesión de Google persistente + ventana externa en 1 clic) y **modo `--app` emparejado limpio en Linux** | Solo envuelve una pestaña web; sin Modo Directo | Pestaña separada del navegador | Sin interfaz Gemini Web |
+| **Tamaño y Arranque** | **~12 MB en Rust puro**, binario portátil único (cero Electron; cero carga GTK/WebKitGTK en Linux) | Paquete Electron de ~300 MB y alto consumo de RAM | Carga adicional de pestañas | Ligero, pero solo texto |
+| **Habilidades, Reglas y `@file`** | **Inyección directa en 1 clic** de `AGENTS.md`, carpetas `SKILL.md`, 7 flujos (`/goal`..`/fix`), `@file` multi-unidad y `git diff` en la caja de entrada de Gemini (Windows; flujo emparejado de 1 pegado en Linux) | Ninguna — copiar y pegar manualmente cada archivo e instrucción | Ninguna — copiar/pegar y subidas manuales | Sin entorno visual Gemini Web ni gestor de habilidades |
+| **Modo Directo y Resiliencia** | Cambia cuando quieras a **Modo Directo** (`GEMINI_API_KEY`, Ollama/LM Studio, Antigravity `agy`, Gemini CLI) con respaldo automático | Limitado solo al plan web | Cambio manual de modelo | Requiere clave API o cuenta empresarial y Node.js |
+| **Compatible con Todo** | Se acopla junto a JetBrains, Neovim, VS Code, Unity, terminales — nunca atado a un solo IDE | Ventana aislada sin flujo acoplado al editor | Ventana aparte con cambio constante | Solo dentro de la terminal |
+| **Capturas y Errores** | `Ctrl+V` para capturas y `Ctrl+Shift+E` (error + `git diff` en 1 seg) | Solo subida manual | Subida manual y copiar/pegar | Flujo basado solo en texto |
+| **Código, Traspaso y Gems** | Tarjetas con resaltado, Copiar en 1 clic, **Copy Handoff** y **Copiar como Instrucciones Gem** | Solo la interfaz web básica | Copiado manual sin contexto local | Texto plano en terminal |
+| **Seguridad y Deshacer** | Enmascarado del **Escudo de Secretos** previo al envío + Diff visual + **Deshacer en 1 clic** | Riesgo de filtrar claves; sin deshacer local | Riesgo de filtrar claves; sin deshacer local | Revisión manual |
+| **Privacidad y Términos de Google** | WebView2 estándar del sistema / navegador `--app` genuino, búsqueda SQLite 100% local (`Ctrl+K`), tú siempre pulsas Enviar, cero telemetría | Solo historial en la nube | Solo historial en la nube | Según configuración |
 
 ---
 
 ## Características Destacadas
 
-- **Modo Gemini Web (Predeterminado · Sin Clave API · Sin CLI · Sin Node.js)**: Abre tu navegador genuino **Chrome, Edge, Brave o Chromium** en modo limpio sin marcos `--app=https://gemini.google.com/app` acoplado lado a lado con `gemini-dock`, para que el **inicio de sesión de Google, 2FA y Passkeys** funcionen 100% de forma nativa sin bloqueos de WebView. Todas las funciones de `gemini-dock` funcionan a la perfección con Gemini Web: **Habilidades (`SKILL.md`)**, **Reglas (`AGENTS.md` / `GEMINI.md` / `CLAUDE.md`)**, **7 Flujos combinables (`/goal`..`/fix`)**, **empaquetado de código local `@file`**, **enmascarado del Escudo de Secretos**, **Copiar como Instrucciones Gem en 1 clic** e **Historial Local Buscable** (con guardado en 1 clic de respuestas desde el portapapeles).
-- **Modo Directo (Usuarios Avanzados) y Cambio Instantáneo entre 2 Modos**: Alterna entre **Gemini Web** y **Modo Directo** desde el propio compositor cuando quieras respuestas en streaming directo mediante **`GEMINI_API_KEY` Oficial** (plan gratuito en [Google AI Studio](https://aistudio.google.com/apikey), sin terminal ni Node.js), **IA Local** (Ollama, LM Studio, llama.cpp — 100% sin conexión), **[Antigravity CLI (`agy`)](https://antigravity.google)** o **Gemini CLI Oficial** (cuentas Vertex AI / empresariales; Google finalizó el inicio de sesión OAuth individual de Google para Gemini Code Assist), con respaldo automático ante límites.
-- **Ajustes en 2 Columnas, Sesiones Agrupadas por Carpeta y Temas Claro/Oscuro**: Cambia entre tema Claro y Oscuro, organiza tus conversaciones en **sesiones agrupadas por carpeta**, personaliza o activa/desactiva el atajo global, gestiona Carpetas Permitidas y alterna modos o prueba motores desde un limpio **diálogo de Ajustes en 2 columnas**, con bloques de código resaltados y botón **Copiar** instantáneo.
+- **Gemini Web Integrado en Una Sola Ventana (Predeterminado · Sin Clave API · Sin CLI · Sin Node.js)**:
+  - **Windows**: Integra `gemini.google.com` directamente dentro de la ventana única de `gemini-dock` mediante **Edge WebView2** nativo del sistema con un **perfil persistente de inicio de sesión de Google** (~12 MB en Rust puro — ¡NO un paquete Electron de 300 MB!). Incluye además un botón de **Ventana Externa en 1 clic** (navegador genuino Chrome/Edge/Brave en modo `--app`) siempre que prefieras una ventana aparte.
+  - **Inyección Directa en 1 Clic (Sin Copiar ni Pegar en Windows)**: Combina reglas `AGENTS.md` / `GEMINI.md` / `CLAUDE.md`, carpetas `SKILL.md`, 7 flujos combinables (`/goal`..`/fix`), código local `@file` en varias unidades, `git diff` y enmascarado del **Escudo de Secretos** — un clic inserta tu prompt sanitizado directamente en el cuadro de entrada de Gemini (con copia de respaldo al portapapeles) para que solo lo revises y pulses **Enter**.
+  - **Linux**: Abre tu navegador genuino **Chrome, Edge, Brave o Chromium** en modo emparejado sin marcos `--app=https://gemini.google.com/app` con **cero carga de GTK / WebKitGTK** (`glibc >= 2.35`), manteniendo el binario diminuto y portátil en cualquier distribución.
+  - Todas las utilidades de `gemini-dock` funcionan a la perfección con Gemini Web, incluidas **Copiar como Instrucciones Gem en 1 clic** e **Historial Local Buscable (`Ctrl+K`)** con archivado de respuestas en 1 clic desde el portapapeles.
+- **Modo Directo (Usuarios Avanzados) y Cambio Instantáneo entre 2 Modos**: Alterna entre **Gemini Web** y **Modo Directo** en cualquier momento tanto en Windows como en Linux para respuestas en streaming directo mediante **`GEMINI_API_KEY` Oficial** (plan gratuito en [Google AI Studio](https://aistudio.google.com/apikey), sin terminal ni Node.js), **IA Local** (Ollama, LM Studio, llama.cpp — 100% sin conexión), **[Antigravity CLI (`agy`)](https://antigravity.google)** o **Gemini CLI Oficial** (cuentas Vertex AI / empresariales; Google finalizó el inicio de sesión OAuth individual de Google para Gemini Code Assist), con respaldo automático ante límites.
+- **Ajustes en 2 Columnas, Sesiones Agrupadas por Carpeta y Temas Claro/Oscuro**: Cambia entre tema Claro y Oscuro, organiza tus conversaciones en **sesiones agrupadas por carpeta**, personaliza o activa/desactiva el atajo global, gestiona Carpetas Permitidas multi-unidad, abre tu carpeta de perfil persistente de Gemini Web y alterna modos o prueba motores desde un limpio **diálogo de Ajustes en 2 columnas**, con bloques de código resaltados y botón **Copiar** instantáneo.
 - **Panel con Pestañas de Habilidades / Reglas / Flujos, Instrucciones Gem y Selector Nativo**: Abre tu panel dedicado de **Habilidades / Reglas / Flujos** para crear habilidades o reglas en línea (con **Cancelar**, **Eliminar** seguro para elementos propios y **Deseleccionar todo**), exportar reglas y habilidades en 1 clic con **Copiar como Instrucciones Gem**, abrir la carpeta en 1 clic, detectar automáticamente `AGENTS.md` / `GEMINI.md` / `CLAUDE.md` y gestionar carpetas permitidas multi-unidad con el selector nativo del sistema.
 - **7 Flujos Combinables con `/` y Comandos Rápidos**: Escribe `/` tanto en Gemini Web como en Modo Directo para combinar chips de flujo — `/goal` (ejecución profunda de principio a fin), `/swarm` (divide tareas complejas en subtareas paralelas o análisis estructurado multi-perspectiva), `/boost` (razonamiento profundo), `/plan` (plan paso a paso), `/grill-me` (entrevista interactiva de diseño), `/review` (revisión automática de cambios) y `/fix` (diagnóstico de errores + diff) — junto con comandos útiles como `/compact`, `/find`, `/undo`, `/model`, `/lang` y `/clear`.
-- **Modo Opcional Auto-Edit + Escudo de Secretos**: Funciona en modo seguro **Lectura / Sugerencia** por defecto, o activa **Auto-Edit** en Modo Directo para permitir que la CLI oficial de Gemini edite archivos locales directamente con punto de control Git automático, vista Diff y **Deshacer en 1 clic**. El Escudo de Secretos analiza el mensaje y los archivos de texto adjuntos en ambos modos para detectar y enmascarar claves API en un clic.
-- **Contexto `@`, Capturas `Ctrl+V` y Búsqueda `Ctrl+K` por Pestañas**: Usa `@` para adjuntar archivos, habilidades, `@clipboard`, `@git_diff` o `@recent_errors`; pega capturas con `Ctrl+V` o usa `Ctrl+Shift+E` para adjuntar error + `git diff` en 1 segundo; busca localmente al instante con `Ctrl+K` en pestañas (**`Chats`** / **`Nombres de archivo`** / **`Contenido de archivos`**).
+- **Modo Opcional Auto-Edit + Escudo de Secretos**: Funciona en modo seguro **Lectura / Sugerencia** por defecto, o activa **Auto-Edit** en Modo Directo para permitir que la CLI oficial de Gemini edite archivos locales directamente con punto de control Git automático, vista Diff y **Deshacer en 1 clic**. El Escudo de Secretos analiza el mensaje y los archivos de texto adjuntos en ambos modos para detectar y enmascarar claves API en un clic antes de que nada llegue a Gemini.
+- **Contexto `@`, Capturas `Ctrl+V` y Búsqueda `Ctrl+K` por Pestañas**: Usa `@` para adjuntar archivos multi-unidad, habilidades, `@clipboard`, `@git_diff` o `@recent_errors`; pega capturas con `Ctrl+V` o usa `Ctrl+Shift+E` para adjuntar error + `git diff` en 1 segundo; busca localmente al instante con `Ctrl+K` en pestañas (**`Chats`** / **`Nombres de archivo`** / **`Contenido de archivos`**).
 - **Amigable con tu Enfoque y Pantalla Completa + 5 Idiomas**: Las tareas en segundo plano nunca roban el foco, "Siempre visible" se aparta automáticamente durante juegos o vídeos a pantalla completa y soporta **Español, English, 한국어, 日本語 y 简体中文**.
 
 ---
@@ -104,9 +109,9 @@ La mayoría de las aplicaciones de escritorio de IA empaquetan un navegador web 
      ```powershell
      irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
      ```
-     *(Opcional: define `$env:GEMINI_DOCK_NO_DESKTOP_SHORTCUT = "1"` antes para omitir el acceso directo del Escritorio. En Windows 10 antiguo con PowerShell 5.1 donde TLS 1.2 no está activado por defecto, antepón `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12;`. El instalador verifica `SHA256SUMS.txt` y cancela la instalación si falta o no coincide la suma.)*
+     *(Utiliza el entorno de ejecución Microsoft Edge WebView2 preinstalado en Windows 11 y Windows 10 moderno, con respaldo automático al modo `--app` de Chrome/Edge/Brave genuino si WebView2 no está disponible. Opcional: define `$env:GEMINI_DOCK_NO_DESKTOP_SHORTCUT = "1"` antes para omitir el acceso directo del Escritorio. En Windows 10 antiguo con PowerShell 5.1 donde TLS 1.2 no está activado por defecto, antepón `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12;`. El instalador verifica `SHA256SUMS.txt` y cancela la instalación si falta o no coincide la suma.)*
      > **Nota sobre Windows SmartScreen**: Los ejecutables de lanzamiento son binarios de código abierto sin firma compilados directamente en GitHub Actions, por lo que SmartScreen puede mostrar una advertencia la primera vez. Verifica el hash con `SHA256SUMS.txt` y haz clic en **Más información → Ejecutar de todas formas**.
-   - **Linux x86_64 (`glibc >= 2.35`, Ubuntu 22.04+ / Debian 12+ — crea entrada de lanzador `.desktop`)**:
+   - **Linux x86_64 (`glibc >= 2.35`, Ubuntu 22.04+ / Debian 12+ — cero carga GTK/WebKitGTK, crea entrada de lanzador `.desktop`)**:
      ```bash
      curl -fsSL https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.sh | sh
      # O con wget (preinstalado en Ubuntu/Debian):
@@ -116,9 +121,11 @@ La mayoría de las aplicaciones de escritorio de IA empaquetan un navegador web 
    - **O Descarga Portátil**: Obtén **`gemini-dock-windows-x86_64.exe`** o **`gemini-dock-linux-x86_64`** (con `SHA256SUMS.txt`) desde el [Último Lanzamiento](https://github.com/ihwiyun/gemini-dock/releases/latest).
 2. **Inicia y Elige tu Modo**: Abre `gemini-dock` desde Menú Inicio / Escritorio (o ejecuta `gemini-dock`):
    - **Modo 1 — Gemini Web (Predeterminado · Sin Clave API · Sin CLI · Sin Node.js)**:
-     Haz clic en **Abrir Gemini Web y comenzar** — `gemini-dock` abre tu navegador genuino **Chrome, Edge o Brave** en modo limpio sin marcos `--app=https://gemini.google.com/app` acoplado lado a lado con `gemini-dock`, para que tu **inicio de sesión de Google, 2FA y Passkeys** funcionen 100% de forma nativa sin bloqueos de WebView. Redacta en `gemini-dock` con **Habilidades (`SKILL.md`)**, **Reglas (`AGENTS.md`)**, **7 Flujos combinables (`/goal`..`/fix`)**, **empaquetado de código local `@file`** y **enmascarado del Escudo de Secretos** — al enviar, empaqueta y copia de forma segura al portapapeles y enfoca Gemini Web para que solo pulses `Ctrl+V`. Usa **Copiar como Instrucciones Gem en 1 clic** para Gemini Gems y archiva respuestas en tu **Historial Local Buscable (`Ctrl+K`)**.
+     - **Windows (Integrado en Una Sola Ventana)**: Haz clic en **Iniciar Gemini Web** para iniciar sesión en `gemini.google.com` directamente dentro de la ventana única de `gemini-dock` con perfil persistente de Google. Adjunta **Habilidades (`SKILL.md`)**, **Reglas (`AGENTS.md`)**, **7 Flujos combinables (`/goal`..`/fix`)**, **código local `@file` multi-unidad** y **`git diff`** — el **Escudo de Secretos** revisa y enmascara claves sensibles y 1 clic **inyecta tu prompt directamente en la caja de entrada de Gemini** (sin copiar ni pegar; solo revísalo y pulsa **Enter**). También tienes un botón de **Ventana Externa** en la barra superior si prefieres abrir un navegador Chrome/Edge/Brave `--app` independiente.
+     - **Linux (Modo `--app` Emparejado con Navegador Genuino)**: Haz clic en **Abrir Gemini Web y comenzar** para lanzar tu navegador genuino **Chrome, Edge o Brave** en modo sin marcos `--app=https://gemini.google.com/app` acoplado lado a lado (cero carga GTK/WebKitGTK); al enviar, copia de forma segura tu prompt al portapapeles y enfoca Gemini Web para que pulses `Ctrl+V` y revises antes de enviar.
+     - En ambos sistemas, usa **Copiar como Instrucciones Gem en 1 clic** para Gemini Gems y archiva respuestas en tu **Historial Local Buscable (`Ctrl+K`)**.
    - **Modo 2 — Modo Directo (Usuarios Avanzados)**:
-     Cambia a **Directo** en el compositor (o entra en **Ajustes → Cuenta y Backends**) para streaming directo dentro de `gemini-dock`:
+     Cambia a **Directo** en el compositor (o entra en **Ajustes → Cuenta y Backends**) en cualquier momento en Windows o Linux para streaming directo dentro de `gemini-dock`:
      - **`GEMINI_API_KEY` Oficial (Google AI Studio — Plan Gratuito, Sin Terminal, Sin Node.js)**: Obtén una clave API gratuita en [Google AI Studio](https://aistudio.google.com/apikey), pégala y pulsa **Conectar y guardar**.
      - **IA Local (Ollama / LM Studio / llama.cpp — 100% Sin Conexión, Sin Node.js)**: Introduce la URL de tu servidor local (p. ej. `http://127.0.0.1:11434/v1` para Ollama o `http://127.0.0.1:1234/v1` para LM Studio) y pulsa **Probar conexión**.
      - **Antigravity CLI (`agy`)**: Instala [Antigravity](https://antigravity.google) (`agy`) — `gemini-dock` la detecta automáticamente para chatear y como respaldo ante límites de uso.
@@ -136,21 +143,21 @@ cd gemini-dock
 cargo build --release --bin gemini-dock
 ```
 
-En Linux, instala primero los paquetes de desarrollo de Wayland/X11 (consulta la lista exacta de `apt` en [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+En Linux, instala primero los paquetes de desarrollo de Wayland/X11 (consulta la lista exacta de `apt` en [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — no requiere paquetes de GTK ni WebKitGTK).
 
 ### Desinstalar
 
-> **Aviso sobre Datos (Windows)**: `%LOCALAPPDATA%\gemini-dock` almacena tanto `gemini-dock.exe` como tu historial de chats (`sessions.db`) y ajustes (`settings.conf`). Elimina solo el ejecutable y los accesos directos para conservar tus datos, o borra toda la carpeta para eliminar todo.
+> **Aviso sobre Datos (Windows)**: `%LOCALAPPDATA%\gemini-dock` almacena `gemini-dock.exe` junto con tu historial de chats (`sessions.db`), ajustes (`settings.conf`) y tu perfil persistente de inicio de sesión de Gemini Web integrado. Elimina solo el ejecutable y los accesos directos para conservar tus datos, o borra toda la carpeta para eliminar todo.
 
 - **Windows (PowerShell)** *(cierra `gemini-dock` primero)*:
   ```powershell
-  # 1. Eliminar solo el binario y accesos directos (conserva chats y ajustes guardados):
+  # 1. Eliminar solo el binario y accesos directos (conserva chats, ajustes y perfil de sesión):
   $dir = Join-Path $env:LOCALAPPDATA "gemini-dock"
   Remove-Item (Join-Path $dir "gemini-dock.exe") -Force -ErrorAction SilentlyContinue
   Remove-Item (Join-Path ([Environment]::GetFolderPath("Programs")) "gemini-dock.lnk") -Force -ErrorAction SilentlyContinue
   Remove-Item (Join-Path ([Environment]::GetFolderPath("Desktop")) "gemini-dock.lnk") -Force -ErrorAction SilentlyContinue
 
-  # Opcional — Eliminación completa (TAMBIÉN borra chats y ajustes en %LOCALAPPDATA%\gemini-dock):
+  # Opcional — Eliminación completa (TAMBIÉN borra chats, ajustes y perfil de sesión en %LOCALAPPDATA%\gemini-dock):
   # Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
 
   # Limpiar PATH de usuario de forma segura sin alterar otras variables %VAR%:
@@ -176,7 +183,7 @@ En Linux, instala primero los paquetes de desarrollo de Wayland/X11 (consulta la
 | Atajo | Acción |
 | :--- | :--- |
 | **`Alt + Shift + Space`** | Mostrar u ocultar `gemini-dock` desde cualquier lugar *(personalizable o activable/desactivable en Ajustes; depende del compositor en Linux Wayland)* |
-| **`@`** | Adjuntar archivos del proyecto, habilidades, `@clipboard`, `@git_diff` o `@recent_errors` |
+| **`@`** | Adjuntar archivos del proyecto en varias unidades, habilidades, `@clipboard`, `@git_diff` o `@recent_errors` |
 | **`/`** | Flujos combinables (`/goal`, `/swarm`, `/boost`, `/plan`, `/grill-me`, `/review`, `/fix`), comandos (`/compact`, `/find`, `/undo`, `/model`, `/lang`, `/clear`) y habilidades |
 | **`Ctrl + K`** | Búsqueda local con pestañas en **`Chats`**, **`Nombres de archivo`** y **`Contenido de archivos`** |
 | **`Ctrl + V`** | Pegar una captura de pantalla directamente desde el portapapeles |
@@ -188,8 +195,8 @@ En Linux, instala primero los paquetes de desarrollo de Wayland/X11 (consulta la
 ## Privacidad, Términos de Google y Aviso de Marcas
 
 - **Aviso de No Afiliación y Marcas Registradas**: **Proyecto de código abierto no oficial; no está afiliado, respaldado ni patrocinado por Google LLC. Gemini es una marca comercial de Google LLC.** *(Unofficial open-source project; not affiliated with, endorsed by, or sponsored by Google LLC. Gemini is a trademark of Google LLC.)* Todos los demás nombres de productos y marcas pertenecen a sus respectivos propietarios y se mencionan únicamente para describir la interoperabilidad.
-- **100% Local y Cero Telemetría**: `gemini-dock` nunca rastrea tu uso, nunca envía datos a terceros y almacena todo el historial e índices de búsqueda localmente en tu dispositivo.
-- **100% Conforme con los Términos de Google: Ventana `--app` de Navegador Genuino y Solo API / CLI Oficial**: En el **Modo Gemini Web**, `gemini-dock` simplemente abre `https://gemini.google.com/app` en tu propio navegador instalado (modo `--app`) y prepara tu mensaje en el portapapeles local para que tú lo pegues (`Ctrl+V`) — con **cero** raspado del DOM, **cero** extracción de cookies o tokens de sesión, **cero** ingeniería inversa de APIs privadas, **cero** inyección sintética de pulsaciones de teclado y **cero** marcas de depuración remota o automatización. En **Modo Directo**, `gemini-dock` usa únicamente la API oficial de Google Gemini, tu endpoint local configurado o las CLIs oficiales [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) (Vertex AI / empresarial) / [Antigravity](https://antigravity.google) (`agy`) instaladas por ti, sin ganchos (hooks) sobre editores; cualquier `GEMINI_API_KEY` (o clave de IA local) se guarda localmente en `settings.conf` de uso exclusivo para tu usuario (`0600` en Unix).
+- **100% Local y Cero Telemetría**: `gemini-dock` nunca rastrea tu uso, nunca envía datos a terceros y almacena todo el historial, índices de búsqueda y perfil de sesión persistente localmente en tu dispositivo.
+- **100% Conforme con los Términos de Google: WebView2 Estándar del Sistema / Navegador `--app` Genuino y Solo API / CLI Oficial**: En el **Modo Gemini Web**, `gemini-dock` muestra `https://gemini.google.com/app` utilizando únicamente el componente estándar del sistema **Edge WebView2** (Windows, con un perfil de usuario local aislado) o tu propio navegador instalado en modo `--app` (Linux y respaldo externo en Windows). En Windows, la inserción en 1 clic simplemente coloca el texto elegido y verificado por el Escudo de Secretos en la caja de entrada visible de Gemini (con copia de seguridad en el portapapeles) para que **tú siempre revises el mensaje y pulses Enviar** — con **cero** extracción de cookies o tokens OAuth/sesión, **cero** ingeniería inversa de APIs privadas, **cero** envíos automatizados por bot, **cero** marcas de depuración remota y **cero** telemetría. En **Modo Directo**, `gemini-dock` usa únicamente la API oficial de Google Gemini, tu endpoint local configurado o las CLIs oficiales [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) (Vertex AI / empresarial) / [Antigravity](https://antigravity.google) (`agy`) instaladas por ti, sin ganchos (hooks) sobre editores; cualquier `GEMINI_API_KEY` (o clave de IA local) se guarda localmente en `settings.conf` de uso exclusivo para tu usuario (`0600` en Unix).
   > *Nota: Diseñado para cumplir con los Términos de Servicio de Google según revisión del 8 de diciembre de 2026. Dado que las políticas de terceros pueden cambiar sin previo aviso, no se puede garantizar el cumplimiento perpetuo y corresponde al usuario revisar los términos vigentes.*
 
 ---

@@ -28,8 +28,8 @@ use dock_platform::{
     is_other_app_fullscreen, is_wayland_session, launch_or_focus_gemini_web, open_in_file_manager,
     pick_file_dialog_checked, pick_folder_dialog_checked, primary_monitor_work_area_pt,
     right_dock_rect_for_monitor, set_window_outer_rect_px, spawn_hotkey_listener,
-    GlobalHotkeyHandle, HotkeyListener, LaunchSnapResult, SnapOutcome, WebWindowHandle,
-    WinChromeStatus,
+    EmbeddedGeminiWeb, GlobalHotkeyHandle, HotkeyListener, LaunchSnapResult, SnapOutcome,
+    WebWindowHandle, WinChromeStatus,
 };
 use egui::{
     Align, Align2, Color32, ColorImage, CursorIcon, Event, FontId, Frame, Id, ImeEvent, Key,
@@ -50,6 +50,7 @@ const DEFAULT_CONTEXT_LIMIT: u64 = 128_000;
 const RESIZE_BORDER_PX: f32 = 5.5;
 const COMPACT_BREAKPOINT: f32 = 720.0;
 const TITLEBAR_HEIGHT: f32 = 40.0;
+const EMBEDDED_WEB_BAR_H: f32 = 34.0;
 const SIDEBAR_EXPANDED_W: f32 = 222.0;
 const SIDEBAR_COLLAPSED_W: f32 = 54.0;
 const CHAT_MAX_WIDTH: f32 = 760.0;
@@ -716,6 +717,9 @@ pub struct GeminiDockApp {
     web_auto_focus: bool,
     detected_browser_name: Option<String>,
     cached_web_window: Option<WebWindowHandle>,
+    embedded_web: Option<EmbeddedGeminiWeb>,
+    embedded_web_error: Option<String>,
+    embedded_web_init_attempted: bool,
     last_web_bundle: Option<String>,
     onboarding_direct_expanded: bool,
     backend_kind: BackendKind,
@@ -837,6 +841,8 @@ pub struct GeminiDockApp {
     toast: Option<(String, Instant)>,
 
     // Headless-safe self-screenshot mode (0% desktop exposure)
+    screenshot_mode: bool,
+    screenshot_embedded_web_demo: bool,
     screenshot_out: Option<PathBuf>,
     screenshot_frames: u32,
     screenshot_requested: bool,
@@ -1033,6 +1039,9 @@ impl GeminiDockApp {
             web_auto_focus,
             detected_browser_name: None,
             cached_web_window: None,
+            embedded_web: None,
+            embedded_web_error: None,
+            embedded_web_init_attempted: false,
             last_web_bundle: None,
             onboarding_direct_expanded,
             backend_kind,
@@ -1142,6 +1151,8 @@ impl GeminiDockApp {
             last_overlay_sheet_rect: Rect::NOTHING,
             copied_msg_idx: None,
             toast: None,
+            screenshot_mode: opts.screenshot_out.is_some() || opts.screenshot_state.is_some(),
+            screenshot_embedded_web_demo: false,
             screenshot_out: opts.screenshot_out,
             screenshot_frames: 0,
             screenshot_requested: false,
@@ -1256,6 +1267,21 @@ impl GeminiDockApp {
                 self.show_inspector = false;
                 self.seed_demo_rules_and_skills();
                 self.seed_demo_sessions(false);
+            }
+            "embedded-web" => {
+                self.show_onboarding = false;
+                self.app_mode = AppMode::GeminiWeb;
+                self.screenshot_embedded_web_demo = true;
+                self.overlay = OverlayKind::None;
+                self.show_inspector = false;
+                self.seed_demo_rules_and_skills();
+                self.seed_demo_sessions(true);
+                if let Some(first_key) = self.skills.skills().first().map(skill_pin_key) {
+                    if !self.pinned_skills.contains(&first_key) {
+                        self.pinned_skills.push(first_key);
+                    }
+                }
+                self.active_workflows = vec![WorkflowKind::Plan];
             }
             "web-chat" => {
                 self.show_onboarding = false;
@@ -1524,9 +1550,50 @@ impl GeminiDockApp {
         }
     }
 
+    fn use_embedded_web(&self) -> bool {
+        self.app_mode == AppMode::GeminiWeb
+            && EmbeddedGeminiWeb::is_supported()
+            && !self.screenshot_mode
+            && self.embedded_web_error.is_none()
+    }
+
+    fn show_embedded_web_stage(&self) -> bool {
+        if self.app_mode != AppMode::GeminiWeb {
+            return false;
+        }
+        if self.screenshot_mode {
+            return self.screenshot_embedded_web_demo;
+        }
+        EmbeddedGeminiWeb::is_supported() && self.embedded_web_error.is_none()
+    }
+
+    fn has_autocomplete_popup(&self) -> bool {
+        !self.compute_autocomplete().2.is_empty()
+    }
+
+    fn has_blocking_overlay(&self) -> bool {
+        self.show_onboarding
+            || self.overlay != OverlayKind::None
+            || !self.pending_secret_hits.is_empty()
+            || self.swarm.active_worker().pending_approval.is_some()
+            || self.has_autocomplete_popup()
+            || self.window_minimized.load(Ordering::SeqCst)
+    }
+
+    fn is_webview_blocked(&self, ctx: &egui::Context) -> bool {
+        self.has_blocking_overlay()
+            || ctx.input(|i| !i.raw.hovered_files.is_empty())
+            || ctx.memory(|m| m.any_popup_open())
+    }
+
     fn set_app_mode(&mut self, mode: AppMode) {
         if self.app_mode != mode {
             self.app_mode = mode;
+            if mode != AppMode::GeminiWeb {
+                if let Some(w) = self.embedded_web.as_mut() {
+                    w.set_visible(false);
+                }
+            }
             if !self.show_onboarding {
                 self.persist_settings();
             }
@@ -2789,7 +2856,6 @@ impl GeminiDockApp {
         }
 
         self.copy_text_to_clipboard_now(&bundle);
-        self.last_web_bundle = Some(bundle);
 
         // Archive prompt in local chat stream + SessionStore for Ctrl+K & sidebar history
         let mut display_msg = String::new();
@@ -2841,15 +2907,43 @@ impl GeminiDockApp {
             }
         }
 
-        self.set_toast(if had_images {
-            s.toast_web_prompt_copied_with_images
+        let injected_directly = if !self.has_blocking_overlay() {
+            self.embedded_web.as_ref().map(|web| {
+                let res = web.inject_prompt(&bundle);
+                web.focus();
+                res.is_ok()
+            })
         } else {
-            s.toast_web_prompt_copied
-        });
+            None
+        };
+        self.last_web_bundle = Some(bundle);
 
-        if self.web_auto_focus {
-            let ctx = self.egui_ctx.clone();
-            self.focus_gemini_web_only(&ctx, true);
+        match injected_directly {
+            Some(true) => {
+                self.set_toast(if had_images {
+                    s.toast_web_prompt_injected_with_images
+                } else {
+                    s.toast_web_prompt_injected
+                });
+            }
+            Some(false) => {
+                self.set_toast(if had_images {
+                    s.toast_web_prompt_copied_with_images
+                } else {
+                    s.toast_web_prompt_copied
+                });
+            }
+            None => {
+                self.set_toast(if had_images {
+                    s.toast_web_prompt_copied_with_images
+                } else {
+                    s.toast_web_prompt_copied
+                });
+                if self.web_auto_focus && !self.use_embedded_web() {
+                    let ctx = self.egui_ctx.clone();
+                    self.focus_gemini_web_only(&ctx, true);
+                }
+            }
         }
     }
 
@@ -3504,8 +3598,9 @@ impl GeminiDockApp {
                     }
 
                     let show_inspector_btn = !is_compact && !self.show_onboarding;
-                    let show_web_open_btn =
-                        !self.show_onboarding && self.app_mode == AppMode::GeminiWeb;
+                    let show_web_open_btn = !self.show_onboarding
+                        && self.app_mode == AppMode::GeminiWeb
+                        && !self.show_embedded_web_stage();
                     let web_icon_only = screen_w < 540.0;
                     let web_btn_w = if !show_web_open_btn {
                         0.0
@@ -3764,6 +3859,11 @@ impl GeminiDockApp {
         self.overlay = OverlayKind::None;
         self.swarm_active_session = false;
         self.swarm.reset_dynamic(&[]);
+        if self.app_mode == AppMode::GeminiWeb {
+            if let Some(web) = self.embedded_web.as_ref() {
+                web.go_home();
+            }
+        }
     }
 
     fn toggle_overlay(&mut self, target: OverlayKind) {
@@ -4385,13 +4485,27 @@ impl GeminiDockApp {
                         );
                         ui.add_space(8.0);
 
-                        // Hero Card (Selected by default): Gemini Web (Zero API Key)
+                        // Hero Card (Selected by default): Built-in on Windows, paired on Linux
                         let web_active = self.app_mode == AppMode::GeminiWeb;
-                        let browser_badge = self
-                            .detected_browser_name
-                            .as_deref()
-                            .map(|b| format!("{b} {}", s.web_browser_detected_suffix))
-                            .unwrap_or_else(|| s.web_browser_fallback_badge.to_string());
+                        let embedded_supported = EmbeddedGeminiWeb::is_supported();
+                        let hero_title = if embedded_supported {
+                            s.web_embedded_hero_title
+                        } else {
+                            s.web_hero_title
+                        };
+                        let hero_desc = if embedded_supported {
+                            s.web_embedded_hero_desc
+                        } else {
+                            s.web_hero_desc
+                        };
+                        let hero_badge = if embedded_supported {
+                            s.web_embedded_badge.to_string()
+                        } else {
+                            self.detected_browser_name
+                                .as_deref()
+                                .map(|b| format!("{b} {}", s.web_browser_detected_suffix))
+                                .unwrap_or_else(|| s.web_browser_fallback_badge.to_string())
+                        };
                         settings_backend_frame(&p, web_active).show(ui, |ui| {
                             ui.set_width((inner_w - 32.0).max(160.0));
                             ui.add_space(6.0);
@@ -4399,12 +4513,12 @@ impl GeminiDockApp {
                                 ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
                                 paint_status_dot(ui, p.green);
                                 ui.label(
-                                    RichText::new(s.web_hero_title)
+                                    RichText::new(hero_title)
                                         .strong()
                                         .size(FONT_CONTROL)
                                         .color(p.text_primary),
                                 );
-                                origin_tag(ui, &browser_badge, p);
+                                origin_tag(ui, &hero_badge, p);
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if web_active {
                                         active_tag(ui, s.login_active_badge, p);
@@ -4419,7 +4533,7 @@ impl GeminiDockApp {
                             ui.add_space(4.0);
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(s.web_hero_desc)
+                                    RichText::new(hero_desc)
                                         .size(FONT_META)
                                         .color(p.text_secondary),
                                 )
@@ -4497,13 +4611,23 @@ impl GeminiDockApp {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
                             if self.app_mode == AppMode::GeminiWeb {
-                                if theme::primary_button(ui, s.web_start_with_btn, &p).clicked()
-                                    && self.finish_onboarding_workspace()
-                                {
-                                    self.launch_and_snap_gemini_web(ctx, false);
-                                }
-                                if theme::secondary_button(ui, s.web_start_only_btn, &p).clicked() {
-                                    self.finish_onboarding_workspace();
+                                if EmbeddedGeminiWeb::is_supported() {
+                                    if theme::primary_button(ui, s.web_embedded_start_btn, &p)
+                                        .clicked()
+                                    {
+                                        self.finish_onboarding_workspace();
+                                    }
+                                } else {
+                                    if theme::primary_button(ui, s.web_start_with_btn, &p).clicked()
+                                        && self.finish_onboarding_workspace()
+                                    {
+                                        self.launch_and_snap_gemini_web(ctx, false);
+                                    }
+                                    if theme::secondary_button(ui, s.web_start_only_btn, &p)
+                                        .clicked()
+                                    {
+                                        self.finish_onboarding_workspace();
+                                    }
                                 }
                             } else if theme::primary_button(ui, s.setup_start_btn, &p).clicked() {
                                 self.finish_onboarding_workspace();
@@ -5030,6 +5154,269 @@ impl GeminiDockApp {
             draw_conn_test_state_block(ui, &self.local_test, s, p);
             ui.add_space(6.0);
         });
+    }
+
+    // -----------------------------------------------------------------------
+    // 5a. Single-Window Embedded Gemini Web Stage (WebView2 on Windows)
+    // -----------------------------------------------------------------------
+
+    fn draw_embedded_web_stage(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        p: Palette,
+        is_compact: bool,
+    ) {
+        let s = tr(self.lang);
+        let avail_w = ui.available_width();
+        let active_ctx_count = self
+            .agent_rules
+            .iter()
+            .filter(|r| self.enabled_rule_paths.contains(&r.path))
+            .count()
+            + self.pinned_skill_count();
+        let icon_only_actions = avail_w < 540.0;
+
+        let mut do_home = false;
+        let mut do_reload = false;
+        let mut do_record = false;
+        let mut do_external = false;
+        let mut open_skills = false;
+        let mut toggled_wf: Option<WorkflowKind> = None;
+
+        // Thin 34px Top Bar right above the embedded WebView2 surface
+        Frame::none()
+            .fill(p.bg_surface)
+            .rounding(Rounding {
+                nw: RADIUS_CARD,
+                ne: RADIUS_CARD,
+                sw: 0.0,
+                se: 0.0,
+            })
+            .stroke(Stroke::new(1.0_f32, p.border_subtle))
+            .inner_margin(Margin::symmetric(10.0, 0.0))
+            .show(ui, |ui| {
+                ui.set_width((avail_w - 20.0).max(120.0));
+                centered_row(ui, EMBEDDED_WEB_BAR_H, |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    paint_status_dot(ui, p.green);
+                    ui.label(
+                        RichText::new(s.mode_gemini_web)
+                            .strong()
+                            .size(FONT_CONTROL)
+                            .color(p.text_primary),
+                    );
+                    if !is_compact && avail_w >= 520.0 {
+                        origin_tag(ui, s.web_persistent_login_tag, p);
+                    }
+                    if active_ctx_count > 0 && avail_w >= 460.0 {
+                        let ctx_lbl = format!("{} {active_ctx_count}", s.rail_skills_rules);
+                        if footer_action_btn(ui, Icon::FileText, &ctx_lbl, false, p).clicked() {
+                            open_skills = true;
+                        }
+                    }
+                    if avail_w >= 760.0 {
+                        for wf in [WorkflowKind::Plan, WorkflowKind::Review, WorkflowKind::Fix] {
+                            let active = self.active_workflows.contains(&wf);
+                            let resp = embedded_wf_chip(ui, wf.cmd(), active, p)
+                                .on_hover_text(wf.desc(s));
+                            if resp.clicked() {
+                                toggled_wf = Some(wf);
+                            }
+                        }
+                    }
+
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        if icon_only_actions {
+                            if icons::ghost_icon_button(
+                                ui,
+                                Icon::Handoff,
+                                24.0,
+                                false,
+                                false,
+                                s.web_external_tooltip,
+                            )
+                            .clicked()
+                            {
+                                do_external = true;
+                            }
+                            if icons::ghost_icon_button(
+                                ui,
+                                Icon::Copy,
+                                24.0,
+                                false,
+                                false,
+                                s.web_record_reply_tooltip,
+                            )
+                            .clicked()
+                            {
+                                do_record = true;
+                            }
+                            if icons::ghost_icon_button(
+                                ui,
+                                Icon::Refresh,
+                                24.0,
+                                false,
+                                false,
+                                s.web_reload_btn,
+                            )
+                            .clicked()
+                            {
+                                do_reload = true;
+                            }
+                            if icons::ghost_icon_button(
+                                ui,
+                                Icon::Spark,
+                                24.0,
+                                false,
+                                false,
+                                s.web_home_btn,
+                            )
+                            .clicked()
+                            {
+                                do_home = true;
+                            }
+                        } else {
+                            if footer_action_btn(ui, Icon::Handoff, s.web_external_btn, false, p)
+                                .on_hover_text(s.web_external_tooltip)
+                                .clicked()
+                            {
+                                do_external = true;
+                            }
+                            if footer_action_btn(ui, Icon::Copy, s.web_record_short_btn, false, p)
+                                .on_hover_text(s.web_record_reply_tooltip)
+                                .clicked()
+                            {
+                                do_record = true;
+                            }
+                            if footer_action_btn(ui, Icon::Refresh, s.web_reload_btn, false, p)
+                                .on_hover_text(s.web_reload_btn)
+                                .clicked()
+                            {
+                                do_reload = true;
+                            }
+                            if footer_action_btn(ui, Icon::Spark, s.web_home_btn, false, p)
+                                .on_hover_text(s.web_home_btn)
+                                .clicked()
+                            {
+                                do_home = true;
+                            }
+                        }
+                    });
+                });
+            });
+
+        if let Some(wf) = toggled_wf {
+            self.toggle_workflow(wf);
+        }
+        if open_skills {
+            self.toggle_overlay(OverlayKind::SkillsMcp);
+        }
+        if do_home {
+            if let Some(web) = self.embedded_web.as_ref() {
+                web.go_home();
+            }
+        }
+        if do_reload {
+            if let Some(web) = self.embedded_web.as_ref() {
+                web.reload();
+            }
+        }
+        if do_record {
+            self.record_gemini_web_reply_from_clipboard();
+        }
+        if do_external {
+            self.launch_and_snap_gemini_web(ctx, false);
+        }
+
+        // Remaining center space: WebView2 native child HWND viewport
+        let rem = ui.available_size();
+        let viewport_size = Vec2::new(rem.x.max(1.0), rem.y.max(1.0));
+        let (rect, _) = ui.allocate_exact_size(viewport_size, Sense::hover());
+        let vp_rounding = Rounding {
+            nw: 0.0,
+            ne: 0.0,
+            sw: RADIUS_CARD,
+            se: RADIUS_CARD,
+        };
+        ui.painter().rect_filled(rect, vp_rounding, p.bg_code_body);
+        ui.painter().rect_stroke(rect, vp_rounding, Stroke::new(1.0_f32, p.border_subtle));
+
+        let blocked = self.is_webview_blocked(ctx);
+        let ppp = ctx.pixels_per_point().max(1.0);
+        let (x, y, w, h) = rect_to_physical_px(rect, ppp);
+
+        if !self.screenshot_mode && !blocked && rect.width() >= 24.0 && rect.height() >= 24.0 {
+            if self.embedded_web.is_none() && !self.embedded_web_init_attempted {
+                if let Some(hwnd) = self.native_hwnd {
+                    self.embedded_web_init_attempted = true;
+                    match EmbeddedGeminiWeb::create(hwnd, x, y, w, h, true) {
+                        Ok(web) => {
+                            self.embedded_web = Some(web);
+                        }
+                        Err(err) => {
+                            self.embedded_web_error = Some(err);
+                            self.set_toast(s.toast_web_embedded_fallback);
+                        }
+                    }
+                }
+            }
+            if let Some(web) = self.embedded_web.as_mut() {
+                web.set_bounds_px(x, y, w, h);
+                web.set_visible(true);
+            }
+        } else if let Some(web) = self.embedded_web.as_mut() {
+            web.set_visible(false);
+        }
+
+        // Subtle placeholder card for screenshot demo or while native WebView2 is absent
+        let show_placeholder = (self.screenshot_mode || self.embedded_web.is_none())
+            && !blocked
+            && rect.height() >= 140.0;
+        if show_placeholder {
+            let card_w = (rect.width() - 48.0).clamp(240.0, 480.0);
+            let card_h = (rect.height() - 32.0).clamp(120.0, 210.0);
+            let card_rect = Rect::from_center_size(rect.center(), Vec2::new(card_w, card_h));
+            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(card_rect), |ui| {
+                Frame::none()
+                    .fill(p.bg_surface)
+                    .rounding(Rounding::same(RADIUS_CARD))
+                    .stroke(Stroke::new(1.0_f32, p.border_subtle))
+                    .inner_margin(Margin::symmetric(20.0, 18.0))
+                    .show(ui, |ui| {
+                        ui.set_width((card_w - 40.0).max(160.0));
+                        ui.vertical_centered(|ui| {
+                            icons::brand_mark_widget(ui, 30.0);
+                            ui.add_space(8.0);
+                            origin_tag(ui, "https://gemini.google.com/app", p);
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(s.web_embedded_stage_title)
+                                    .strong()
+                                    .size(FONT_SECTION)
+                                    .color(p.text_primary),
+                            );
+                            ui.add_space(5.0);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(s.web_embedded_stage_desc)
+                                        .size(FONT_META)
+                                        .color(p.text_secondary),
+                                )
+                                .wrap(),
+                            );
+                            ui.add_space(10.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                                origin_tag(ui, s.web_embedded_badge, p);
+                                origin_tag(ui, s.web_persistent_login_tag, p);
+                                origin_tag(ui, s.settings_secret_guard_title, p);
+                            });
+                        });
+                    });
+            });
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -5951,7 +6338,9 @@ impl GeminiDockApp {
                             ui.add_space(6.0);
                         }
 
-                        let placeholder = if self.app_mode == AppMode::GeminiWeb {
+                        let placeholder = if self.show_embedded_web_stage() {
+                            s.input_placeholder_web_embedded
+                        } else if self.app_mode == AppMode::GeminiWeb {
                             s.input_placeholder_web
                         } else {
                             s.input_placeholder
@@ -6059,7 +6448,9 @@ impl GeminiDockApp {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let is_running = self.app_mode == AppMode::Direct
                                     && self.swarm.active_worker().status == WorkerStatus::Running;
-                                let tip = if self.app_mode == AppMode::GeminiWeb {
+                                let tip = if self.show_embedded_web_stage() {
+                                    s.web_send_embedded_tooltip
+                                } else if self.app_mode == AppMode::GeminiWeb {
                                     s.web_send_tooltip
                                 } else if is_running {
                                     s.steer_send
@@ -8044,26 +8435,52 @@ impl GeminiDockApp {
         let avail_w = ui.available_width();
         let inner_w = (avail_w - 32.0).max(160.0);
 
-        // Top Hero Card: Gemini Web Mode (Zero API Key)
+        // Top Hero Card: Gemini Web Mode (Built-in WebView2 on Windows, paired --app on Linux)
         let web_active = self.app_mode == AppMode::GeminiWeb;
+        let embedded_supported = EmbeddedGeminiWeb::is_supported();
         let browser_badge = self
             .detected_browser_name
             .as_deref()
             .map(|b| format!("{b} {}", s.web_browser_detected_suffix))
             .unwrap_or_else(|| s.web_browser_fallback_badge.to_string());
+        let (card_title, card_desc, status_badge, status_dot_col) = if embedded_supported {
+            let dot = if self.embedded_web_error.is_none() {
+                p.green
+            } else {
+                p.amber
+            };
+            let badge = if self.embedded_web_error.is_none() {
+                s.web_embedded_badge.to_string()
+            } else {
+                browser_badge
+            };
+            (
+                s.web_embedded_settings_title,
+                s.web_embedded_hero_desc,
+                badge,
+                dot,
+            )
+        } else {
+            (
+                s.web_settings_hero_title,
+                s.web_hero_desc,
+                browser_badge,
+                p.green,
+            )
+        };
         settings_backend_frame(&p, web_active).show(ui, |ui| {
             ui.set_width(inner_w);
             ui.add_space(6.0);
             centered_row(ui, CONTROL_HEIGHT, |ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                paint_status_dot(ui, p.green);
+                paint_status_dot(ui, status_dot_col);
                 ui.label(
-                    RichText::new(s.web_settings_hero_title)
+                    RichText::new(card_title)
                         .strong()
                         .size(FONT_CONTROL)
                         .color(p.text_primary),
                 );
-                origin_tag(ui, &browser_badge, p);
+                origin_tag(ui, &status_badge, p);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if web_active {
                         active_tag(ui, s.login_active_badge, p);
@@ -8075,33 +8492,81 @@ impl GeminiDockApp {
             ui.add_space(4.0);
             ui.add(
                 egui::Label::new(
-                    RichText::new(s.web_hero_desc)
+                    RichText::new(card_desc)
                         .size(FONT_META)
                         .color(p.text_secondary),
                 )
                 .wrap(),
             );
-            ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(SPACE_CONTROL_GAP, 6.0);
-                if theme::primary_button(ui, s.web_settings_open_btn, &p).clicked() {
-                    self.set_app_mode(AppMode::GeminiWeb);
-                    self.launch_and_snap_gemini_web(ctx, false);
+            if let Some(ref err_msg) = self.embedded_web_error {
+                ui.add_space(4.0);
+                ui.add(
+                    egui::Label::new(RichText::new(err_msg).size(FONT_META).color(p.amber)).wrap(),
+                );
+            }
+            if embedded_supported {
+                let profile_dir = EmbeddedGeminiWeb::profile_dir();
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(s.web_profile_dir_label)
+                        .size(FONT_META)
+                        .color(p.text_muted),
+                );
+                ui.add_space(3.0);
+                Frame::none()
+                    .fill(p.bg_code_body)
+                    .rounding(Rounding::same(RADIUS_BTN))
+                    .inner_margin(Margin::symmetric(10.0, 6.0))
+                    .show(ui, |ui| {
+                        ui.set_width((inner_w - 20.0).max(120.0));
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(profile_dir.display().to_string())
+                                    .monospace()
+                                    .size(FONT_META)
+                                    .color(p.text_secondary),
+                            )
+                            .wrap(),
+                        );
+                    });
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(SPACE_CONTROL_GAP, 6.0);
+                    if theme::secondary_button(ui, s.web_open_profile_btn, &p).clicked() {
+                        let _ = std::fs::create_dir_all(&profile_dir);
+                        let _ = open_in_file_manager(&profile_dir);
+                    }
+                    if theme::ghost_button(ui, s.web_open_external_app_btn, &p).clicked() {
+                        self.set_app_mode(AppMode::GeminiWeb);
+                        self.overlay = OverlayKind::None;
+                        self.launch_and_snap_gemini_web(ctx, false);
+                    }
+                });
+            } else {
+                ui.add_space(8.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(SPACE_CONTROL_GAP, 6.0);
+                    if theme::primary_button(ui, s.web_settings_open_btn, &p).clicked() {
+                        self.set_app_mode(AppMode::GeminiWeb);
+                        self.launch_and_snap_gemini_web(ctx, false);
+                    }
+                });
+            }
+            if !embedded_supported || self.embedded_web_error.is_some() {
+                ui.add_space(8.0);
+                settings_row_divider(ui, p);
+                ui.add_space(6.0);
+                let prev_focus = self.web_auto_focus;
+                settings_toggle_row(
+                    ui,
+                    s.web_auto_focus_toggle,
+                    Some(s.web_auto_focus_desc),
+                    &mut self.web_auto_focus,
+                    p,
+                );
+                if self.web_auto_focus != prev_focus {
+                    self.persist_settings();
                 }
-            });
-            ui.add_space(8.0);
-            settings_row_divider(ui, p);
-            ui.add_space(6.0);
-            let prev_focus = self.web_auto_focus;
-            settings_toggle_row(
-                ui,
-                s.web_auto_focus_toggle,
-                Some(s.web_auto_focus_desc),
-                &mut self.web_auto_focus,
-                p,
-            );
-            if self.web_auto_focus != prev_focus {
-                self.persist_settings();
             }
             ui.add_space(6.0);
         });
@@ -8243,9 +8708,14 @@ impl GeminiDockApp {
         let remaining = (TOAST_DURATION_SECS - elapsed).max(0.05);
         ctx.request_repaint_after(Duration::from_secs_f32(remaining));
 
+        let toast_y = if self.use_embedded_web() && !self.is_webview_blocked(ctx) {
+            5.0
+        } else {
+            48.0
+        };
         egui::Area::new(Id::new("floating_toast"))
             .order(Order::Tooltip)
-            .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 48.0))
+            .anchor(Align2::CENTER_TOP, Vec2::new(0.0, toast_y))
             .interactable(false)
             .show(ctx, |ui| {
                 Frame::none()
@@ -8510,6 +8980,13 @@ impl eframe::App for GeminiDockApp {
             }
         }
 
+        // Hide native WebView2 child HWND before panels/modals paint when blocked or not in Web mode
+        if self.app_mode != AppMode::GeminiWeb || self.is_webview_blocked(ctx) {
+            if let Some(w) = self.embedded_web.as_mut() {
+                w.set_visible(false);
+            }
+        }
+
         // 1. Minimal 40px Titlebar
         self.draw_titlebar(ctx, p, screen_w);
 
@@ -8542,12 +9019,22 @@ impl eframe::App for GeminiDockApp {
                 });
         }
 
-        // 5. Main Canvas (First-Run Guided Setup OR Chat Canvas)
-        let canvas_m = Margin {
-            left: pad_x,
-            right: pad_x,
-            top: 10.0,
-            bottom: 4.0,
+        // 5. Main Canvas (First-Run Guided Setup, Embedded Gemini Web, OR Chat Canvas)
+        let embedded_stage = !self.show_onboarding && self.show_embedded_web_stage();
+        let canvas_m = if embedded_stage {
+            Margin {
+                left: 8.0,
+                right: 8.0,
+                top: 4.0,
+                bottom: 4.0,
+            }
+        } else {
+            Margin {
+                left: pad_x,
+                right: pad_x,
+                top: 10.0,
+                bottom: 4.0,
+            }
         };
         egui::CentralPanel::default()
             .frame(Frame::none().fill(p.bg_canvas).inner_margin(canvas_m))
@@ -8557,7 +9044,9 @@ impl eframe::App for GeminiDockApp {
                     return;
                 }
 
-                if self.swarm.active_worker().messages.is_empty() {
+                if embedded_stage {
+                    self.draw_embedded_web_stage(ui, ctx, p, is_compact);
+                } else if self.swarm.active_worker().messages.is_empty() {
                     self.draw_welcome(ui, ctx, p, is_compact);
                 } else {
                     self.draw_chat_stream(ui, ctx, p, is_compact);
@@ -8586,6 +9075,12 @@ impl eframe::App for GeminiDockApp {
         // 5. Borderless Overlay Sheets
         self.draw_overlays(ctx, p);
 
+        if self.app_mode != AppMode::GeminiWeb || self.is_webview_blocked(ctx) {
+            if let Some(w) = self.embedded_web.as_mut() {
+                w.set_visible(false);
+            }
+        }
+
         // 6. Floating Top-Center Toast
         self.draw_toast(ctx, p);
 
@@ -8600,6 +9095,52 @@ impl eframe::App for GeminiDockApp {
 // ---------------------------------------------------------------------------
 // Helper Functions & Unified Borderless Component Widgets
 // ---------------------------------------------------------------------------
+
+fn rect_to_physical_px(rect: Rect, pixels_per_point: f32) -> (i32, i32, u32, u32) {
+    let ppp = pixels_per_point.max(1.0_f32);
+    let x = (rect.left() * ppp).round() as i32;
+    let y = (rect.top() * ppp).round() as i32;
+    let w = (rect.width() * ppp).round().max(1.0_f32) as u32;
+    let h = (rect.height() * ppp).round().max(1.0_f32) as u32;
+    (x, y, w, h)
+}
+
+fn embedded_wf_chip(ui: &mut egui::Ui, label: &str, active: bool, p: Palette) -> egui::Response {
+    let font = FontId::proportional(FONT_META);
+    let fg = if active { p.accent } else { p.text_muted };
+    let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), fg);
+    let w = galley.size().x + 14.0_f32;
+    let h = 22.0_f32;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    let bg = if active {
+        p.accent_tint
+    } else if resp.hovered() {
+        p.bg_surface_elevated
+    } else {
+        p.bg_canvas
+    };
+    let fg_draw = if active {
+        p.accent
+    } else if resp.hovered() {
+        p.text_primary
+    } else {
+        p.text_muted
+    };
+    ui.painter().rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
+    let g = ui.painter().layout_no_wrap(label.to_string(), font, fg_draw);
+    ui.painter().galley(
+        Pos2::new(
+            rect.center().x - g.size().x * 0.5_f32,
+            rect.center().y - g.size().y * 0.5_f32,
+        ),
+        g,
+        fg_draw,
+    );
+    resp
+}
 
 fn backend_for_model(model_id: &str) -> BackendKind {
     let low = model_id.to_ascii_lowercase();
@@ -10465,8 +11006,7 @@ fn removable_context_chip(
     } else {
         p.bg_surface
     };
-    ui.painter()
-        .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
+    ui.painter().rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
     if accented {
         ui.painter().rect_stroke(
             rect,
@@ -10671,8 +11211,7 @@ fn workflow_chip(
     } else {
         p.bg_surface
     };
-    ui.painter()
-        .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
+    ui.painter().rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
     if active {
         ui.painter().rect_stroke(
             rect,
@@ -10897,8 +11436,7 @@ fn send_btn(ui: &mut egui::Ui, enabled: bool, tooltip: &str, p: Palette) -> egui
         p.accent
     };
     let fg = if enabled { p.on_accent } else { p.text_muted };
-    ui.painter()
-        .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
+    ui.painter().rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
     let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(14.0));
     icons::paint_icon(ui.painter(), icon_rect, Icon::Send, fg);
     resp.on_hover_text(tooltip)
@@ -11379,6 +11917,9 @@ mod tests {
             web_auto_focus: true,
             detected_browser_name: Some("Chrome".to_string()),
             cached_web_window: None,
+            embedded_web: None,
+            embedded_web_error: None,
+            embedded_web_init_attempted: false,
             last_web_bundle: None,
             onboarding_direct_expanded: false,
             backend_kind: BackendKind::GeminiCli,
@@ -11488,6 +12029,8 @@ mod tests {
             last_overlay_sheet_rect: Rect::NOTHING,
             copied_msg_idx: None,
             toast: None,
+            screenshot_mode: false,
+            screenshot_embedded_web_demo: false,
             screenshot_out: None,
             screenshot_frames: 0,
             screenshot_requested: false,
@@ -11957,5 +12500,100 @@ mod tests {
             "Ownership guarantees memory safety."
         );
         assert!(!app.saved_sessions.is_empty());
+    }
+
+    #[test]
+    fn embedded_web_blocking_overlay_catches_all_modals_and_popups() {
+        let tmp = TempTestDir::new("embedded-block");
+        let ctx = egui::Context::default();
+        let mut app = make_test_app(ctx, tmp.0.clone(), None);
+        app.app_mode = AppMode::GeminiWeb;
+        assert!(!app.has_blocking_overlay());
+
+        app.show_onboarding = true;
+        assert!(app.has_blocking_overlay());
+        app.show_onboarding = false;
+
+        for ov in [
+            OverlayKind::Search,
+            OverlayKind::SkillsMcp,
+            OverlayKind::Settings(SettingsTab::Account),
+        ] {
+            app.overlay = ov;
+            assert!(app.has_blocking_overlay());
+        }
+        app.overlay = OverlayKind::None;
+
+        app.pending_secret_hits.push(SecretMatch {
+            kind: "Google API Key",
+            preview: "AIza...1234".to_string(),
+        });
+        assert!(app.has_blocking_overlay());
+        app.pending_secret_hits.clear();
+
+        app.swarm.active_worker_mut().pending_approval = Some(PendingApproval {
+            command: "rm -rf /tmp/demo".to_string(),
+            reason: "destructive".to_string(),
+        });
+        assert!(app.has_blocking_overlay());
+        app.swarm.active_worker_mut().pending_approval = None;
+
+        // @ and / autocomplete popups must also hide the native WebView2 child HWND
+        app.input = "@git".to_string();
+        assert!(app.has_blocking_overlay());
+        app.input = "/pl".to_string();
+        assert!(app.has_blocking_overlay());
+        app.input.clear();
+
+        app.window_minimized.store(true, Ordering::SeqCst);
+        assert!(app.has_blocking_overlay());
+        app.window_minimized.store(false, Ordering::SeqCst);
+
+        assert!(!app.has_blocking_overlay());
+    }
+
+    #[test]
+    fn rect_to_physical_px_handles_hidpi_and_clamps_minimum() {
+        let r = Rect::from_min_size(Pos2::new(222.0, 74.0), Vec2::new(800.0, 500.0));
+        assert_eq!(rect_to_physical_px(r, 1.0_f32), (222, 74, 800, 500));
+        assert_eq!(rect_to_physical_px(r, 1.5_f32), (333, 111, 1200, 750));
+        assert_eq!(rect_to_physical_px(r, 2.0_f32), (444, 148, 1600, 1000));
+
+        let tiny = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(0.0, 0.0));
+        assert_eq!(rect_to_physical_px(tiny, 1.25_f32), (13, 25, 1, 1));
+    }
+
+    #[test]
+    fn embedded_web_stage_respects_mode_error_and_screenshot_states() {
+        let tmp = TempTestDir::new("embedded-stage");
+        let ctx = egui::Context::default();
+        let mut app = make_test_app(ctx, tmp.0.clone(), None);
+
+        app.app_mode = AppMode::Direct;
+        assert!(!app.use_embedded_web());
+        assert!(!app.show_embedded_web_stage());
+
+        app.app_mode = AppMode::GeminiWeb;
+        assert_eq!(app.use_embedded_web(), EmbeddedGeminiWeb::is_supported());
+        assert_eq!(
+            app.show_embedded_web_stage(),
+            EmbeddedGeminiWeb::is_supported()
+        );
+
+        // Runtime WebView2 init error cleanly falls back to external browser UI
+        app.embedded_web_error = Some("WebView2 missing".to_string());
+        assert!(!app.use_embedded_web());
+        assert!(!app.show_embedded_web_stage());
+        app.embedded_web_error = None;
+
+        // Screenshot mode keeps welcome/web-chat clean, and enables stage for embedded-web demo
+        app.screenshot_mode = true;
+        app.screenshot_embedded_web_demo = false;
+        assert!(!app.use_embedded_web());
+        assert!(!app.show_embedded_web_stage());
+
+        app.screenshot_embedded_web_demo = true;
+        assert!(!app.use_embedded_web());
+        assert!(app.show_embedded_web_stage());
     }
 }
