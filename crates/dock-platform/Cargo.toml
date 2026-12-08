@@ -15,5 +15,5 @@ tokio.workspace = true
 tracing.workspace = true
 windows-sys.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc.workspace = true

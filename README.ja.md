@@ -11,7 +11,7 @@
 [![CI](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/ihwiyun/gemini-dock/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ihwiyun/gemini-dock?display_name=tag)](https://github.com/ihwiyun/gemini-dock/releases/latest)
 [![Pure Rust](https://img.shields.io/badge/Built%20with-Pure%20Rust-orange.svg)](#ソースからビルド)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE)
 [![Zero Telemetry](https://img.shields.io/badge/Telemetry-Zero-brightgreen.svg)](#プライバシーgoogle-利用規約および商標に関する免責事項)
 
 </div>
@@ -36,15 +36,15 @@
 </details>
 
 <details>
-<summary><strong>ライトテーマ・コンパクトサイドバー・2カラム設定・アカウント接続画面を見る</strong></summary>
+<summary><strong>ライトテーマ・コンパクトサイドバー・2カラム設定・接続とサインイン画面を見る</strong></summary>
 
 | ライトテーマ | コンパクト右サイドバー |
 | :---: | :---: |
 | <img src="docs/screenshots/preview-light.png" alt="ライトテーマ" width="440" /> | <img src="docs/screenshots/preview-sidebar.png" alt="コンパクト右サイドバー" width="260" /> |
 
-| 2 カラム設定ダイアログ | アカウントとバックエンド設定 |
+| 2 カラム設定ダイアログ | 接続とサインイン設定 |
 | :---: | :---: |
-| <img src="docs/screenshots/preview-settings.png" alt="2カラム設定ダイアログ" width="440" /> | <img src="docs/screenshots/preview-login.png" alt="アカウントとバックエンド設定" width="440" /> |
+| <img src="docs/screenshots/preview-settings.png" alt="2カラム設定ダイアログ" width="440" /> | <img src="docs/screenshots/preview-login.png" alt="接続とサインイン設定" width="440" /> |
 
 </details>
 
@@ -68,12 +68,12 @@
 
 ## 主な特長
 
-- **2 カラム設定＆落ち着いたライト／ダークテーマ**: 整理された **2 カラム設定ダイアログ** で言語、ライト／ダークテーマ、ショートカット、許可フォルダ、アカウントとバックエンドを一括管理。見やすいシンタックス色分けコードカードとワンクリック **Copy** を備えています。
-- **アプリ内サイレント CLI インストール・任意 `GEMINI_API_KEY`＆3 バックエンド**: 手動で PATH を探す手間なく公式 **Gemini CLI（`gemini`）** を自動検出し、**アプリ内サイレントインストール**、公式 OAuth サインイン、または任意のローカル保存 `GEMINI_API_KEY` に対応。**Antigravity CLI（`agy`）** や **ローカル OpenAI 互換 AI**（Ollama、LM Studio、llama.cpp）の接続テストと自動フォールバックも備えています。
-- **ネイティブフォルダ選択＆複数ドライブ対応の許可フォルダ**: OS 標準のフォルダ選択ダイアログから作業フォルダや複数ドライブ（`C:` / `D:` / `E:` など）にまたがる許可フォルダ（Allowed Folders）を安全に追加できます。
-- **組み込みスラッシュワークフロー＆コンテキスト機能**: `/` から `/swarm`（タスク規模に応じた動的並列分割）、`/boost`（深層思考モード）、`/plan`（段階的な設計計画）、`/grill-me`（対話型デザインインタビュー）、`/review`（自動差分レビュー）、`/fix`（エラー＋差分診断）、`/compact`（コンテキスト圧縮）を起動できます。
-- **オプトイン型エージェント自動編集（Auto-Edit）＆シークレットガード**: 既定は安全な **読み取り／提案** モード。**Auto-Edit** をオンにすると、自動 Git チェックポイント＋差分プレビュー＋**ワンクリック Undo** 付きで公式 Gemini CLI にローカルファイルを直接編集させられます。送信前シークレットガードが本文や添付ファイル内の API キー誤送信も 1 クリックで防ぎます。
-- **スマートな `@` 文脈、`Ctrl+V` スクショ＆`Ctrl+K` ローカル検索**: `@` でファイル・スキル・`@clipboard`・`@git_diff`・`@recent_errors` を添付、`Ctrl+V` でスクリーンショットを直接貼り付け、`Ctrl+Shift+E` で 1 秒エラースナップ。`Ctrl+K` で過去の履歴とプロジェクトファイルをローカル横断検索できます。
+- **2 カラム設定・フォルダ別セッション整理＆落ち着いたライト／ダークテーマ**: 整理された **2 カラム設定ダイアログ** で言語、ライト／ダークテーマ、グローバルショートカット（変更・オン／オフ切替）、許可フォルダ、接続とサインインを一括管理。**フォルダ別に整理されたサイドバーセッション**、シンタックス色分けコードカード、ワンクリック **Copy** を備えています。
+- **選べる 3 つの接続方法**: 端末操作・Node.js 不要ですぐ使える **公式 Gemini API キー**、**無料 Google アカウント（公式 Gemini CLI・Node.js が必要）**（アプリ内サイレント導入対応）、完全オフラインの **ローカル AI**（Ollama、LM Studio、llama.cpp — Node.js 不要）に対応。**Antigravity CLI（`agy`）** 自動検出と自動フォールバックも備えています。
+- **タブ式 スキル／ルール／ワークフロー＆ネイティブフォルダ選択**: 専用 **スキル／ルール／ワークフロー** パネルからワンクリックの **フォルダを開く** で独自スキルやルールを追加でき、ワークスペースの `AGENTS.md` / `GEMINI.md` / `CLAUDE.md` を自動検出。OS 標準のフォルダ選択で作業フォルダや複数ドライブの許可フォルダを安全に管理できます。
+- **組み合わせ可能な 7 種のスラッシュワークフロー＆コマンド**: `/` でチップを重ねて実行できます — `/goal`（ゴール完遂モード）、`/swarm`（タスク規模に応じた動的並列分割）、`/boost`（深層思考モード）、`/plan`（段階的な設計計画）、`/grill-me`（対話型デザインインタビュー）、`/review`（自動差分レビュー）、`/fix`（エラー＋差分診断）に加え、`/compact`、`/find`、`/undo`、`/model`、`/lang`、`/clear` も搭載。
+- **オプトイン型エージェント自動編集（Auto-Edit）＆シークレットガード**: 既定は安全な **読み取り／提案** モード。**Auto-Edit** をオンにすると、自動 Git チェックポイント＋差分プレビュー＋**ワンクリック Undo** 付きで公式 Gemini CLI にローカルファイルを直接編集させられます。送信前シークレットガードが本文や添付テキストファイル内の API キーを検出し、1 クリックでマスクできます。
+- **スマートな `@` 文脈、`Ctrl+V` スクショ＆タブ式 `Ctrl+K` ローカル検索**: `@` でファイル・スキル・`@clipboard`・`@git_diff`・`@recent_errors` を添付、`Ctrl+V` でスクリーンショット貼り付け、`Ctrl+Shift+E` で 1 秒エラースナップ。タブ式 `Ctrl+K`（**`チャット`**／**`ファイル名`**／**`ファイル内容`**）でローカル横断検索できます。
 - **作業・ゲームを妨げない設計＋5 言語対応**: バックグラウンド実行がフォーカスを奪わず、フルスクリーンゲームや動画再生時は「常に最前面」が自動で譲ります。**日本語・English・한국어・简体中文・Español** に標準対応しています。
 
 ---
@@ -82,7 +82,7 @@
 
 **Antigravity** や **Claude Code** をすでにお使いなら、二重設定なしでそのまま組み合わせて活用できます：
 
-1. **プロジェクトルール（`AGENTS.md` / `GEMINI.md` / `CLAUDE.md`）・スキル＆MCP 自動検出**: プロジェクト指示ファイル（`AGENTS.md`、`GEMINI.md`、`CLAUDE.md`）や既存の Gemini / Antigravity / Claude Code スキル（`SKILL.md`）、読み取り専用 MCP 設定を自動検出し、`@` および `/` 補完にソースバッジ付きで表示します。
+1. **プロジェクトルール（`AGENTS.md` / `GEMINI.md` / `CLAUDE.md`）・スキル＆専用フォルダ**: プロジェクト指示ファイル（`AGENTS.md`、`GEMINI.md`、`CLAUDE.md`）、既存の Gemini / Antigravity / Claude Code スキル（`SKILL.md`）、およびワンクリックで **フォルダを開く** ことができる `gemini-dock` 専用スキル／ルールフォルダを自動検出し、`@` や `/` 補完にソースバッジ付きで表示します。
 2. **ワンクリック構造化ハンドオフ（`Copy Handoff`）**: すべての回答と差分に **Copy Handoff** ボタンを用意。**Antigravity、Claude Code、Cursor、GitHub PR** にそのまま貼り付けられる整理済み Markdown コンテキストを 1 クリックでコピーできます。
 3. **ヘッドレス CLI＆ドロップイン連携スキル**: Antigravity や Claude Code から `gemini-dock` を直接呼び出し、シークレットガード＋自動フォールバック付きのセカンドオピニオンやローカル履歴検索を行えます：
    ```bash
@@ -98,23 +98,26 @@
 ## クイックスタート（3 ステップ）
 
 1. **インストール（SHA256 自動検証 1 行コマンドまたはポータブル版）**:
-   - **Windows（PowerShell・管理者権限不要 — スタートメニュー＆デスクトップショートカットを自動作成）**:
+   - **Windows x86_64（PowerShell・管理者権限不要 — スタートメニュー＆デスクトップショートカットを自動作成）**:
      ```powershell
      irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
      ```
-     *（任意：デスクトップショートカットを省くには事前に `$env:GEMINI_DOCK_NO_DESKTOP_SHORTCUT = "1"` を設定してください。インストーラーは `SHA256SUMS.txt` を検証し、欠落や不一致時は安全に停止します。）*
+     *（任意：デスクトップショートカットを省くには事前に `$env:GEMINI_DOCK_NO_DESKTOP_SHORTCUT = "1"` を設定してください。古い Windows 10 PowerShell 5.1 で TLS 1.2 が無効な場合は先頭に `[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12;` を付けて実行してください。インストーラーは `SHA256SUMS.txt` を検証し、欠落や不一致時は安全に停止します。）*
      > **Windows SmartScreen に関するご案内**: リリース版実行ファイルは GitHub Actions 上で直接ビルドされた未署名のオープンソースバイナリのため、初回起動時に SmartScreen の警告が表示されることがあります。`SHA256SUMS.txt` でハッシュを検証したうえで **詳細情報 → 実行** をクリックしてください。
-   - **Linux（x86_64 — `.desktop` ランチャーを自動作成）**:
+   - **Linux x86_64（`glibc >= 2.35`、Ubuntu 22.04+ / Debian 12+ — `.desktop` ランチャーを自動作成）**:
      ```bash
      curl -fsSL https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.sh | sh
+     # または標準搭載の wget を使用（Ubuntu / Debian 標準）:
+     wget -qO- https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.sh | sh
      ```
+     *（`~/.local/bin` が `$PATH` に含まれていることを確認するか、`~/.local/bin/gemini-dock` で直接起動してください。ビルド済みバイナリは Windows x86_64 および Linux x86_64（`glibc >= 2.35`）に対応しています。macOS やその他アーキテクチャは [ソースからビルド](#ソースからビルド) をご覧ください。）*
    - **またはポータブル版ダウンロード**: [最新リリース](https://github.com/ihwiyun/gemini-dock/releases/latest)から **`gemini-dock-windows-x86_64.exe`** または **`gemini-dock-linux-x86_64`**（`SHA256SUMS.txt` 付き）を入手します。
-2. **起動＆接続（2 カラム設定）**: スタートメニュー／デスクトップ（または端末から `gemini-dock`）で起動し、**設定 → アカウントとバックエンド** を開きます：
-   - **Google Gemini（推奨）**: 未導入ならアプリ内からサイレントインストールし、公式 OAuth でサインインするか、任意で `GEMINI_API_KEY` を入力できます（ローカルのユーザー専用 `settings.conf` のみに保存）。
-   - **Antigravity CLI（`agy`）**: インストール済みなら自動検出され、**接続テスト**ですぐ確認できます。
-   - **ローカル AI**: ローカルサーバー URL（例：Ollama `http://127.0.0.1:11434/v1`、LM Studio `http://127.0.0.1:1234/v1`）を入力して **接続テスト** を押します。
-3. **いつでも呼び出し**: **`Alt + Space`** を押すだけで、作業中の画面の横にいつでも表示／非表示を切り替えられます。
-   > *Linux Wayland についての注記*: `Alt + Space` グローバルショートカットはコンポジタの対応状況に依存します。Wayland 環境で制限される場合は、デスクトップ環境のショートカットから `gemini-dock` を起動・フォーカスするよう割り当ててください。
+2. **起動＆接続（3 つの方法から選択）**: スタートメニュー／デスクトップ（または端末から `gemini-dock`）で起動し、**設定 → 接続とサインイン** を開きます：
+   - **1. 公式 Gemini API キー（最短・端末／Node.js 不要）**: [Google AI Studio](https://aistudio.google.com/apikey) で無料 API キーを取得して入力し、**接続テスト** を押すだけで公式 Gemini API に直接接続できます。
+   - **2. 無料 Google アカウント（公式 Gemini CLI `@google/gemini-cli`）**: **Node.js（`npm`）** が必要です。未導入ならアプリ内からサイレントインストールし、公式 Google OAuth でサインインできます（`agy` も導入済みなら自動検出）。
+   - **3. ローカル AI（Ollama / LM Studio / llama.cpp — 完全オフライン・Node.js 不要）**: ローカルサーバー URL（例：Ollama `http://127.0.0.1:11434/v1`、LM Studio `http://127.0.0.1:1234/v1`）を入力して **接続テスト** を押します。
+3. **いつでも呼び出し**: **`Alt + Shift + Space`** を押すだけで、作業中の画面の横にいつでも表示／非表示を切り替えられます *（設定で変更およびオン／オフ可能）*。
+   > *Linux Wayland についての注記*: グローバルショートカットはコンポジタの対応状況に依存します。Wayland 環境で制限される場合は、デスクトップ環境のショートカットから `gemini-dock` を起動・フォーカスするよう割り当ててください。
 
 ### ソースからビルド
 
@@ -126,21 +129,36 @@ cd gemini-dock
 cargo build --release --bin gemini-dock
 ```
 
-Linux では事前に GTK/Wayland/X11 開発パッケージをインストールしてください（正確な `apt` パッケージ一覧は [`.github/workflows/ci.yml`](.github/workflows/ci.yml) を参照）。
+Linux では事前に Wayland/X11 開発パッケージをインストールしてください（正確な `apt` パッケージ一覧は [`.github/workflows/ci.yml`](.github/workflows/ci.yml) を参照）。
 
 ### アンインストール
 
+> **データ保護に関するご注意（Windows）**: `%LOCALAPPDATA%\gemini-dock` には `gemini-dock.exe` に加えて保存済みのチャット履歴（`sessions.db`）と設定（`settings.conf`）が含まれます。データを残す場合は実行ファイルとショートカットのみ削除し、すべて消去する場合のみフォルダ全体を削除してください。
+
 - **Windows（PowerShell）** *（先に `gemini-dock` を終了してください）*:
   ```powershell
+  # 1. 実行ファイルとショートカットのみ削除（会話履歴と設定を保持）:
   $dir = Join-Path $env:LOCALAPPDATA "gemini-dock"
-  Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item (Join-Path $dir "gemini-dock.exe") -Force -ErrorAction SilentlyContinue
   Remove-Item (Join-Path ([Environment]::GetFolderPath("Programs")) "gemini-dock.lnk") -Force -ErrorAction SilentlyContinue
   Remove-Item (Join-Path ([Environment]::GetFolderPath("Desktop")) "gemini-dock.lnk") -Force -ErrorAction SilentlyContinue
-  $p = ([Environment]::GetEnvironmentVariable("Path","User") -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $dir }) -join ';'
-  [Environment]::SetEnvironmentVariable("Path", $p, "User")
+
+  # 任意 — 完全削除（%LOCALAPPDATA%\gemini-dock 内の会話履歴と設定もすべて削除）:
+  # Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+
+  # 他の %VAR% エントリを壊さずにユーザー PATH から安全に削除:
+  $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true)
+  $raw = $k.GetValue("Path", "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+  $kept = $raw -split ';' | Where-Object { $_ -and [Environment]::ExpandEnvironmentVariables($_.Trim()).TrimEnd('\').ToLowerInvariant() -ne $dir.TrimEnd('\').ToLowerInvariant() }
+  $k.SetValue("Path", ($kept -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
+  $k.Dispose()
   ```
 - **Linux**:
   ```bash
+  # バイナリとデスクトップランチャーのみ削除（会話履歴と設定を保持）:
+  rm -f ~/.local/bin/gemini-dock ~/.local/share/applications/gemini-dock.desktop ~/.local/share/icons/hicolor/256x256/apps/gemini-dock.png
+
+  # 完全削除（会話履歴と設定も削除）:
   rm -rf ~/.local/bin/gemini-dock ~/.local/share/applications/gemini-dock.desktop ~/.local/share/icons/hicolor/256x256/apps/gemini-dock.png ~/.config/gemini-dock ~/.local/share/gemini-dock
   ```
 
@@ -150,10 +168,10 @@ Linux では事前に GTK/Wayland/X11 開発パッケージをインストール
 
 | ショートカット | 動作 |
 | :--- | :--- |
-| **`Alt + Space`** | どこからでも `gemini-dock` を表示／非表示 *（設定で変更可能・Linux Wayland ではコンポジタ依存）* |
+| **`Alt + Shift + Space`** | どこからでも `gemini-dock` を表示／非表示 *（設定で変更・オン／オフ可能・Linux Wayland ではコンポジタ依存）* |
 | **`@`** | プロジェクトファイル、スキル、`@clipboard`、`@git_diff`、`@recent_errors` を添付 |
-| **`/`** | 組み込みワークフロー（`/swarm`、`/boost`、`/plan`、`/grill-me`、`/review`、`/fix`、`/compact`）、コマンド（`/find`、`/undo`、`/model`、`/lang`、`/clear`）＆スキル実行 |
-| **`Ctrl + K`** | 過去のチャット履歴とローカルファイルを瞬時に検索 |
+| **`/`** | 組み合わせ可能なワークフロー（`/goal`、`/swarm`、`/boost`、`/plan`、`/grill-me`、`/review`、`/fix`）、コマンド（`/compact`、`/find`、`/undo`、`/model`、`/lang`、`/clear`）＆スキル実行 |
+| **`Ctrl + K`** | **`チャット`**・**`ファイル名`**・**`ファイル内容`** タブでローカル横断検索 |
 | **`Ctrl + V`** | クリップボードのスクリーンショットを直接貼り付け |
 | **`Ctrl + Shift + E`** | 1 秒エラースナップ（クリップボードのエラー＋現在の `git diff` を添付） |
 | **`Esc`** | 実行中のタスクを即座に停止、または開いているパネルを閉じる |
@@ -164,14 +182,14 @@ Linux では事前に GTK/Wayland/X11 開発パッケージをインストール
 
 - **非公式プロジェクトおよび商標表記**: **本プロジェクトは非公式のオープンソースプロジェクトであり、Google LLC との提携、推奨、またはスポンサー関係はありません。Gemini は Google LLC の商標です。**（Unofficial open-source project; not affiliated with, endorsed by, or sponsored by Google LLC. Gemini is a trademark of Google LLC.）その他の製品名・ブランド名は各権利所有者に帰属し、相互運用性の説明目的のみで記載しています。
 - **100% ローカル＆テレメトリゼロ**: `gemini-dock` は利用状況の追跡や外部送信を一切行わず、すべての会話履歴と検索インデックスをローカル端末内に保存します。
-- **公式 CLI のみ使用＆透明なローカルキー管理**: 非公式な OAuth トークン抽出、非公開 API のリバースエンジニアリング、IDE フッキングは**一切**含まれていません。Google OAuth 認証はユーザー導入済みの公式 [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` CLI 内のみで完結し、任意で入力された `GEMINI_API_KEY`（またはローカル AI キー）はユーザー専用のローカル `settings.conf`（Unix は `0600`）にのみ保存され、環境変数経由でのみ公式 CLI に渡されます。
+- **公式 API・CLI のみ使用＆透明なローカルキー管理**: 非公式な OAuth トークン抽出、非公開 API のリバースエンジニアリング、IDE フッキングは**一切**含まれていません。Google OAuth 認証はユーザー導入済みの公式 [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` CLI 内のみで完結し、ユーザーが入力した `GEMINI_API_KEY`（またはローカル AI キー）はユーザー専用のローカル `settings.conf`（Unix は `0600`）にのみ保存され、Google 公式 Gemini API への送信または環境変数経由での公式 CLI 実行のみに使用されます（または設定したローカルエンドポイントへ送信されます）。
   > *注記: 2026年12月7日時点の Google 利用規約に準拠するよう設計されています。第三者の規約は予告なく変更される可能性があるため、恒久的な準拠は保証できず、最新規約の確認はユーザーご自身の責任となります。*
 
 ---
 
 ## ライセンス
 
-**GNU General Public License v3.0 (GPL-3.0)** で公開されています。詳細は [LICENSE](LICENSE) およびサードパーティ表記（[NOTICE](NOTICE)）をご覧ください。
+**GNU General Public License v3.0 (GPL-3.0-only)** で公開されています。詳細は [LICENSE](LICENSE) およびサードパーティ表記（[NOTICE](NOTICE)）をご覧ください。
 
 <div align="center">
 

@@ -17,6 +17,10 @@ use std::os::unix::process::CommandExt;
 /// Win32 `CREATE_NO_WINDOW` flag to prevent console popups and focus stealing.
 pub const CREATE_NO_WINDOW_FLAG: u32 = 0x0800_0000;
 
+/// Default Job Object memory ceiling in MiB for guarded Windows commands when a non-zero
+/// limit is requested (`0` disables the memory limit).
+pub const DEFAULT_SANDBOX_MAX_MEM_MB: u64 = 2048;
+
 /// Applies `CREATE_NO_WINDOW` on Windows to any `std::process::Command`.
 #[inline]
 pub fn apply_no_window_std(cmd: &mut std::process::Command) {
@@ -147,6 +151,12 @@ impl ChildHandle {
             match self.child.try_wait()? {
                 Some(status) => {
                     exit_code = status.code();
+                    #[cfg(target_os = "windows")]
+                    {
+                        // Reap any lingering grandchild in the Job Object holding stdout/stderr
+                        // pipes open BEFORE joining reader threads.
+                        self.terminate_tree();
+                    }
                     #[cfg(target_os = "linux")]
                     if self.pgid > 0 {
                         // SAFETY: Reap any lingering grandchild holding stdout/stderr pipes open.
@@ -261,7 +271,8 @@ impl PlatformSandbox for NativeSandbox {
         #[cfg(not(any(target_os = "windows", target_os = "linux")))]
         {
             let _ = max_mem_mb;
-            let child = Command::new("sh")
+            let shell = resolve_unix_shell();
+            let child = Command::new(&shell)
                 .arg("-c")
                 .arg(cmd)
                 .current_dir(cwd)
@@ -279,7 +290,18 @@ impl PlatformSandbox for NativeSandbox {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(not(target_os = "windows"))]
+fn resolve_unix_shell() -> String {
+    if let Ok(shell) = std::env::var("SHELL") {
+        let trimmed = shell.trim();
+        if !trimmed.is_empty() && Path::new(trimmed).is_file() {
+            return trimmed.to_string();
+        }
+    }
+    "/bin/sh".to_string()
+}
+
+#[cfg(any(target_os = "windows", test))]
 fn clean_windows_cwd(cwd: &Path) -> std::path::PathBuf {
     let raw = cwd.to_string_lossy();
     if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
@@ -288,6 +310,20 @@ fn clean_windows_cwd(cwd: &Path) -> std::path::PathBuf {
         std::path::PathBuf::from(stripped)
     } else {
         cwd.to_path_buf()
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn build_windows_cmd_line(cmd: &str, clean_cwd: &Path) -> (String, bool) {
+    let raw_cwd = clean_cwd.to_string_lossy();
+    if raw_cwd.starts_with(r"\\") {
+        let safe_unc = raw_cwd.replace('"', "");
+        (
+            format!("chcp 65001>nul & pushd \"{safe_unc}\" && {cmd}"),
+            true,
+        )
+    } else {
+        (format!("chcp 65001>nul & {cmd}"), false)
     }
 }
 
@@ -316,8 +352,9 @@ fn spawn_windows_guarded(
     let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { core::mem::zeroed() };
     info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if max_mem_mb > 0 {
+        let effective_mb = max_mem_mb.max(DEFAULT_SANDBOX_MAX_MEM_MB);
         info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
-        info.JobMemoryLimit = (max_mem_mb as usize).saturating_mul(1024 * 1024);
+        info.JobMemoryLimit = (effective_mb as usize).saturating_mul(1024 * 1024);
     }
 
     // SAFETY: `info` is properly initialized and sized for `JobObjectExtendedLimitInformation`.
@@ -339,13 +376,20 @@ fn spawn_windows_guarded(
     }
 
     let clean_cwd = clean_windows_cwd(cwd);
-    let utf8_cmd = format!("chcp 65001>nul & {cmd}");
+    let (inner_cmd, is_unc) = build_windows_cmd_line(cmd, &clean_cwd);
     let mut command = Command::new("cmd");
     command
-        .args(["/C", &utf8_cmd])
-        .current_dir(&clean_cwd)
+        .arg("/D")
+        .arg("/S")
+        .arg("/C")
+        .raw_arg(format!("\"{inner_cmd}\""))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if is_unc {
+        command.current_dir(std::env::temp_dir());
+    } else {
+        command.current_dir(&clean_cwd);
+    }
     apply_no_window_std(&mut command);
 
     let mut child = command.spawn().map_err(|e| {
@@ -385,19 +429,16 @@ fn spawn_linux_guarded(
     max_mem_mb: u64,
     timeout_ms: u64,
 ) -> Result<ChildHandle, PlatformError> {
-    // `RLIMIT_AS` limits virtual address space (not RSS), so enforce at least 4 GiB when
-    // enabled to avoid crashing V8/Node, Go, or Rust/cargo virtual guard-page reservations.
-    let mem_bytes = if max_mem_mb > 0 {
-        max_mem_mb.max(4096).saturating_mul(1024 * 1024)
-    } else {
-        0
-    };
+    // Do not enforce `RLIMIT_AS` on 64-bit Linux: it caps virtual address space reservations
+    // rather than physical RSS, which crashes Node/V8, Go, Bun, JVM, and multi-job cargo.
+    let _ = max_mem_mb;
     let cpus = std::thread::available_parallelism()
         .map(|n| n.get() as u64)
         .unwrap_or(1);
     let cpu_secs = (timeout_ms / 1000).max(2).saturating_mul(cpus);
 
-    let mut command = Command::new("sh");
+    let shell = resolve_unix_shell();
+    let mut command = Command::new(&shell);
     command
         .arg("-c")
         .arg(cmd)
@@ -418,22 +459,6 @@ fn spawn_linux_guarded(
                 0 as libc::c_ulong,
                 0 as libc::c_ulong,
             );
-            if mem_bytes > 0 {
-                let mut cur = libc::rlimit {
-                    rlim_cur: 0,
-                    rlim_max: 0,
-                };
-                if libc::getrlimit(libc::RLIMIT_AS, &mut cur) == 0 {
-                    let cap = mem_bytes.min(cur.rlim_max);
-                    let lim = libc::rlimit {
-                        rlim_cur: cap,
-                        rlim_max: cap,
-                    };
-                    if libc::setrlimit(libc::RLIMIT_AS, &lim) != 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                }
-            }
             let mut cur_nofile = libc::rlimit {
                 rlim_cur: 0,
                 rlim_max: 0,
@@ -448,6 +473,18 @@ fn spawn_linux_guarded(
                 if libc::setrlimit(libc::RLIMIT_NOFILE, &fd_lim) != 0 {
                     return Err(std::io::Error::last_os_error());
                 }
+            }
+            let mut cur_nproc = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
+            };
+            if libc::getrlimit(libc::RLIMIT_NPROC, &mut cur_nproc) == 0 && cur_nproc.rlim_max > 0 {
+                let cap_proc = 4096u64.min(cur_nproc.rlim_max);
+                let proc_lim = libc::rlimit {
+                    rlim_cur: cap_proc,
+                    rlim_max: cap_proc,
+                };
+                let _ = libc::setrlimit(libc::RLIMIT_NPROC, &proc_lim);
             }
             let mut cur_cpu = libc::rlimit {
                 rlim_cur: 0,
@@ -511,5 +548,38 @@ mod tests {
             .expect("spawn sleep");
         let output = handle.wait_with_output(4096).expect("wait timeout");
         assert!(output.timed_out);
+    }
+
+    #[test]
+    fn guarded_preserves_quoted_arguments() {
+        let sandbox = NativeSandbox::new();
+        let cwd = std::env::current_dir().expect("cwd");
+        let handle = sandbox
+            .spawn_guarded("echo \"gemini dock quoted\"", &cwd, 0, 5_000)
+            .expect("spawn quoted echo");
+        let output = handle.wait_with_output(8192).expect("wait quoted");
+        assert!(!output.timed_out);
+        assert!(output.stdout.contains("gemini dock quoted"));
+        assert!(
+            !output.stdout.contains(r#"\""#),
+            "unexpected backslash-escaped quote in stdout: {}",
+            output.stdout
+        );
+    }
+
+    #[test]
+    fn windows_cmd_line_handles_local_and_unc_cwds() {
+        let local = clean_windows_cwd(Path::new(r"\\?\D:\프로젝트\workspace"));
+        assert_eq!(local, std::path::PathBuf::from(r"D:\프로젝트\workspace"));
+        let (local_cmd, is_unc) = build_windows_cmd_line("git commit -m \"fix\"", &local);
+        assert!(!is_unc);
+        assert_eq!(local_cmd, "chcp 65001>nul & git commit -m \"fix\"");
+
+        let unc = clean_windows_cwd(Path::new(r"\\?\UNC\wsl.localhost\Ubuntu\home\dev"));
+        let expected_unc = std::path::PathBuf::from(r"\\wsl.localhost\Ubuntu\home\dev");
+        assert_eq!(unc, expected_unc);
+        let (unc_cmd, is_unc) = build_windows_cmd_line("dir", &unc);
+        assert!(is_unc);
+        assert!(unc_cmd.contains(r#"pushd "\\wsl.localhost\Ubuntu\home\dev" && dir"#));
     }
 }

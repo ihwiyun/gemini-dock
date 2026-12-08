@@ -1,7 +1,8 @@
 #!/bin/sh
 # gemini-dock Linux Installer (no root required)
-# Usage:
+# Usage (curl or wget):
 #   curl -fsSL https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.sh | sh
+#   wget -qO- https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.sh | sh
 # Optional version pin:
 #   GEMINI_DOCK_VERSION=v0.1.0 curl -fsSL https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.sh | sh
 # Optional allow unverified install if SHA256SUMS.txt is unavailable (not recommended):
@@ -11,6 +12,7 @@ set -eu
 
 REPO="ihwiyun/gemini-dock"
 ASSET_NAME="gemini-dock-linux-x86_64"
+ICON_ASSET="gemini-dock.png"
 VERSION="${GEMINI_DOCK_VERSION:-latest}"
 INSTALL_DIR="${HOME}/.local/bin"
 TARGET_BIN="${INSTALL_DIR}/gemini-dock"
@@ -18,7 +20,12 @@ TARGET_BIN="${INSTALL_DIR}/gemini-dock"
 OS="$(uname -s)"
 ARCH="$(uname -m)"
 
-if [ "$OS" != "Linux" ]; then
+if [ "$OS" = "Darwin" ]; then
+    printf 'No prebuilt macOS binary is available yet.\n' >&2
+    printf 'Build from source on macOS with Rust (https://rustup.rs):\n' >&2
+    printf '  git clone https://github.com/%s.git && cd gemini-dock && cargo build --release --bin gemini-dock\n' "$REPO" >&2
+    exit 1
+elif [ "$OS" != "Linux" ]; then
     printf 'Unsupported OS: %s. For Windows, use scripts/install.ps1.\n' "$OS" >&2
     exit 1
 fi
@@ -27,15 +34,6 @@ if [ "$ARCH" != "x86_64" ] && [ "$ARCH" != "amd64" ]; then
     printf 'No prebuilt binary for architecture: %s. Build from source with: cargo build --release --bin gemini-dock\n' "$ARCH" >&2
     exit 1
 fi
-
-if [ "$VERSION" = "latest" ]; then
-    BASE_URL="https://github.com/${REPO}/releases/latest/download"
-else
-    BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
-fi
-
-BIN_URL="${BASE_URL}/${ASSET_NAME}"
-SUMS_URL="${BASE_URL}/SHA256SUMS.txt"
 
 download_file() {
     url="$1"
@@ -50,21 +48,40 @@ download_file() {
     fi
 }
 
-TMP_DIR="$(mktemp -d)"
-STAGE_BIN=""
-trap 'rm -rf "$TMP_DIR"; [ -n "$STAGE_BIN" ] && rm -f "$STAGE_BIN"' EXIT INT TERM
+resolve_latest_tag() {
+    latest_url="https://github.com/${REPO}/releases/latest"
+    loc=""
+    if command -v curl >/dev/null 2>&1; then
+        loc="$(curl -fsSLI "$latest_url" 2>/dev/null | awk '{
+            sub(/\r$/, "");
+            if (tolower($1) == "location:" && index($2, "/releases/tag/") > 0) {
+                found = $2;
+            }
+        } END { print found }' || true)"
+    elif command -v wget >/dev/null 2>&1; then
+        loc="$(wget --max-redirect=0 -S -O /dev/null "$latest_url" 2>&1 | awk '{
+            sub(/\r$/, "");
+            if (tolower($1) == "location:" && index($2, "/releases/tag/") > 0) {
+                print $2;
+                exit;
+            }
+        }' || true)"
+    fi
+    case "$loc" in
+        */releases/tag/*)
+            tag="${loc##*/releases/tag/}"
+            tag="${tag%%\?*}"
+            tag="${tag%%#*}"
+            printf '%s' "$tag"
+            ;;
+    esac
+}
 
-TMP_BIN="${TMP_DIR}/${ASSET_NAME}"
-TMP_SUMS="${TMP_DIR}/SHA256SUMS.txt"
-
-printf 'Downloading %s (%s)...\n' "$ASSET_NAME" "$VERSION"
-download_file "$BIN_URL" "$TMP_BIN"
-
-ALLOW_UNVERIFIED="${GEMINI_DOCK_ALLOW_UNVERIFIED:-0}"
-
-# Verify SHA256 checksum (fail closed unless GEMINI_DOCK_ALLOW_UNVERIFIED=1)
-if download_file "$SUMS_URL" "$TMP_SUMS" 2>/dev/null; then
-    EXPECTED="$(awk -v name="$ASSET_NAME" '{
+lookup_checksum() {
+    target_name="$1"
+    sums_file="$2"
+    awk -v name="$target_name" '{
+        sub(/\r$/, "");
         f = $2;
         sub(/^\*/, "", f);
         idx = index(f, "/" name);
@@ -72,7 +89,54 @@ if download_file "$SUMS_URL" "$TMP_SUMS" 2>/dev/null; then
             print tolower($1);
             exit;
         }
-    }' "$TMP_SUMS")"
+    }' "$sums_file"
+}
+
+compute_sha256() {
+    file_path="$1"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$file_path" | awk '{print tolower($1)}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$file_path" | awk '{print tolower($1)}'
+    else
+        printf ''
+    fi
+}
+
+# Resolve /releases/latest redirect tag ONCE so binary, SHA256SUMS.txt, and icon come from the exact same release
+if [ "$VERSION" = "latest" ]; then
+    RESOLVED_TAG="$(resolve_latest_tag)"
+    if [ -n "$RESOLVED_TAG" ]; then
+        VERSION="$RESOLVED_TAG"
+        BASE_URL="https://github.com/${REPO}/releases/download/${RESOLVED_TAG}"
+    else
+        BASE_URL="https://github.com/${REPO}/releases/latest/download"
+    fi
+else
+    BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
+fi
+
+BIN_URL="${BASE_URL}/${ASSET_NAME}"
+SUMS_URL="${BASE_URL}/SHA256SUMS.txt"
+
+TMP_DIR="$(mktemp -d)"
+STAGE_BIN=""
+trap 'rm -rf "$TMP_DIR"; [ -n "$STAGE_BIN" ] && rm -f "$STAGE_BIN"' EXIT INT TERM
+
+TMP_BIN="${TMP_DIR}/${ASSET_NAME}"
+TMP_SUMS="${TMP_DIR}/SHA256SUMS.txt"
+TMP_ICON="${TMP_DIR}/${ICON_ASSET}"
+
+printf 'Downloading %s (%s)...\n' "$ASSET_NAME" "$VERSION"
+download_file "$BIN_URL" "$TMP_BIN"
+
+ALLOW_UNVERIFIED="${GEMINI_DOCK_ALLOW_UNVERIFIED:-0}"
+SUMS_DOWNLOADED=0
+
+# Verify SHA256 checksum (fail closed unless GEMINI_DOCK_ALLOW_UNVERIFIED=1)
+if download_file "$SUMS_URL" "$TMP_SUMS" 2>/dev/null; then
+    SUMS_DOWNLOADED=1
+    EXPECTED="$(lookup_checksum "$ASSET_NAME" "$TMP_SUMS")"
 
     if [ -z "$EXPECTED" ]; then
         if [ "$ALLOW_UNVERIFIED" = "1" ]; then
@@ -82,13 +146,7 @@ if download_file "$SUMS_URL" "$TMP_SUMS" 2>/dev/null; then
             exit 1
         fi
     else
-        if command -v sha256sum >/dev/null 2>&1; then
-            ACTUAL="$(sha256sum "$TMP_BIN" | awk '{print tolower($1)}')"
-        elif command -v shasum >/dev/null 2>&1; then
-            ACTUAL="$(shasum -a 256 "$TMP_BIN" | awk '{print tolower($1)}')"
-        else
-            ACTUAL=""
-        fi
+        ACTUAL="$(compute_sha256 "$TMP_BIN")"
 
         if [ -z "$ACTUAL" ]; then
             if [ "$ALLOW_UNVERIFIED" = "1" ]; then
@@ -126,18 +184,33 @@ STAGE_BIN=""
 DATA_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}"
 ICON_DIR="${DATA_HOME}/icons/hicolor/256x256/apps"
 ICON_FILE="${ICON_DIR}/gemini-dock.png"
-ICON_URL="${BASE_URL}/gemini-dock.png"
-ICON_FALLBACK_URL="https://raw.githubusercontent.com/${REPO}/main/crates/dock-ui/icons/icon.png"
+ICON_URL="${BASE_URL}/${ICON_ASSET}"
 ICON_INSTALLED=""
 if mkdir -p "$ICON_DIR" 2>/dev/null; then
-    if download_file "$ICON_URL" "$ICON_FILE" 2>/dev/null || download_file "$ICON_FALLBACK_URL" "$ICON_FILE" 2>/dev/null; then
-        chmod 0644 "$ICON_FILE" 2>/dev/null || true
-        ICON_INSTALLED="$ICON_FILE"
-        if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-            gtk-update-icon-cache -f -t "${DATA_HOME}/icons/hicolor" >/dev/null 2>&1 || true
+    if download_file "$ICON_URL" "$TMP_ICON" 2>/dev/null; then
+        ICON_OK=1
+        if [ "$SUMS_DOWNLOADED" = "1" ]; then
+            EXPECTED_ICON="$(lookup_checksum "$ICON_ASSET" "$TMP_SUMS")"
+            if [ -n "$EXPECTED_ICON" ]; then
+                ACTUAL_ICON="$(compute_sha256 "$TMP_ICON")"
+                if [ -n "$ACTUAL_ICON" ] && [ "$ACTUAL_ICON" != "$EXPECTED_ICON" ]; then
+                    printf 'Warning: SHA256 checksum mismatch for %s; skipping icon install.\n' "$ICON_ASSET" >&2
+                    ICON_OK=0
+                fi
+            fi
         fi
-    else
-        rm -f "$ICON_FILE" 2>/dev/null || true
+        if [ "$ICON_OK" = "1" ]; then
+            cp "$TMP_ICON" "$ICON_FILE" 2>/dev/null || ICON_OK=0
+            if [ "$ICON_OK" = "1" ]; then
+                chmod 0644 "$ICON_FILE" 2>/dev/null || true
+                ICON_INSTALLED="$ICON_FILE"
+                if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+                    gtk-update-icon-cache -f -t "${DATA_HOME}/icons/hicolor" >/dev/null 2>&1 || true
+                fi
+            else
+                rm -f "$ICON_FILE" 2>/dev/null || true
+            fi
+        fi
     fi
 fi
 
@@ -149,7 +222,7 @@ if mkdir -p "$DESKTOP_DIR" 2>/dev/null; then
 [Desktop Entry]
 Type=Application
 Name=gemini-dock
-Comment=Lightweight pure-Rust AI sidebar for Gemini CLI, Antigravity & Local LLMs
+Comment=Lightweight pure-Rust AI sidebar for Gemini API, Gemini CLI, Antigravity & Local LLMs
 Exec="${TARGET_BIN}"
 Icon=gemini-dock
 StartupWMClass=gemini-dock
@@ -162,6 +235,11 @@ EOF
         if command -v update-desktop-database >/dev/null 2>&1; then
             update-desktop-database "$DESKTOP_DIR" >/dev/null 2>&1 || true
         fi
+        if command -v kbuildsycoca6 >/dev/null 2>&1; then
+            kbuildsycoca6 >/dev/null 2>&1 || true
+        elif command -v kbuildsycoca5 >/dev/null 2>&1; then
+            kbuildsycoca5 >/dev/null 2>&1 || true
+        fi
     fi
 fi
 
@@ -172,12 +250,55 @@ fi
 if [ -n "$DESKTOP_INSTALLED" ]; then
     printf 'Desktop entry: %s\n' "$DESKTOP_INSTALLED"
 fi
+
+# Non-fatal post-install preflight: shared libs / glibc floor and GUI display session
+if command -v ldd >/dev/null 2>&1; then
+    MISSING_LIBS="$(ldd "$TARGET_BIN" 2>&1 | grep -E 'not found|GLIBC_' || true)"
+    if [ -n "$MISSING_LIBS" ]; then
+        printf '\nWarning: Missing Linux runtime libraries or incompatible glibc detected:\n%s\n' "$MISSING_LIBS" >&2
+        printf '  Ubuntu/Debian: sudo apt-get install -y libxkbcommon0 libwayland-client0 libx11-6 libxcb1 libgl1 libegl1 zenity\n' >&2
+        printf '  Fedora:        sudo dnf install -y libxkbcommon wayland-client libX11 libxcb mesa-libGL mesa-libEGL zenity\n' >&2
+        printf '  Arch Linux:    sudo pacman -S --needed libxkbcommon wayland libx11 libxcb libglvnd zenity\n' >&2
+        printf '  If glibc < 2.35 (e.g. Ubuntu 20.04 / Debian 11), build from source: cargo build --release --bin gemini-dock\n' >&2
+    fi
+fi
+
+if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    printf '\nNote: No active GUI display detected ($DISPLAY and $WAYLAND_DISPLAY are unset).\n'
+    printf '  Launch gemini-dock from your desktop session, or on WSL2 ensure WSLg is enabled.\n'
+fi
+
+IN_PATH=0
 case ":${PATH}:" in
     *":${INSTALL_DIR}:"*)
-        ;;
-    *)
-        printf 'Add %s to your PATH:\n  export PATH="$HOME/.local/bin:$PATH"\n' "$INSTALL_DIR"
+        IN_PATH=1
         ;;
 esac
-printf 'Next: run '\''gemini-dock'\'' and press Alt+Space anytime to summon or hide it\n'
-printf '      (on Linux Wayland, global hotkeys depend on compositor support; bind a desktop shortcut if needed).\n'
+
+if [ "$IN_PATH" -eq 0 ]; then
+    USER_SHELL="$(basename "${SHELL:-sh}")"
+    printf '\n%s is not in your current PATH.\n' "$INSTALL_DIR"
+    case "$USER_SHELL" in
+        fish)
+            printf '  Add permanently (fish): fish_add_path ~/.local/bin\n'
+            ;;
+        zsh)
+            printf '  Add permanently (zsh):  echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.zshrc && . ~/.zshrc\n'
+            ;;
+        bash)
+            printf '  Add permanently (bash): echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.bashrc && . ~/.bashrc\n'
+            ;;
+        *)
+            printf '  Add permanently:        echo '\''export PATH="$HOME/.local/bin:$PATH"'\'' >> ~/.profile\n'
+            ;;
+    esac
+    printf '  Or run immediately:     %s\n' "$TARGET_BIN"
+    LAUNCH_HINT="$TARGET_BIN"
+else
+    LAUNCH_HINT="gemini-dock"
+fi
+
+printf '\nQuick start: run '\''%s'\'' and press Alt+Shift+Space anytime to show or hide it\n' "$LAUNCH_HINT"
+printf '  (on Linux Wayland, global hotkeys depend on compositor support; bind a desktop shortcut if needed).\n'
+printf 'Connect right away with an official GEMINI_API_KEY (no Node.js needed) or Local AI (Ollama/LM Studio),\n'
+printf '  or sign in with a free Google Account via @google/gemini-cli (requires Node.js).\n'

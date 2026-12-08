@@ -1,13 +1,15 @@
-//! Model backend abstraction, 3-tier backend routing (Gemini CLI / Antigravity CLI / Local OpenAI),
+//! Model backend abstraction (Official Gemini REST API / Gemini CLI / Antigravity CLI / Local OpenAI),
 //! quota auto-fallback, rate limiting, token accounting, and automatic context compaction.
 //!
 //! Strictly complies with Google Terms of Service:
-//! - Only invokes official installed CLI binaries (`gemini`, `agy`) or user-configured local OpenAI APIs.
+//! - Only invokes Google's official documented Gemini REST API (`GEMINI_API_KEY`), official installed
+//!   CLI binaries (`gemini`, `agy`), or user-configured local OpenAI APIs.
 //! - Zero OAuth token extraction or private API hooking.
 
 pub mod antigravity_cli;
 pub mod compaction;
 pub mod fallback;
+pub mod gemini_api;
 pub mod gemini_cli;
 pub mod openai_compat;
 
@@ -24,8 +26,16 @@ use tokio::sync::mpsc;
 pub use antigravity_cli::{resolved_agy_path, AntigravityCliBackend, ANTIGRAVITY_CLI_HINT};
 pub use compaction::{CompactionResult, ContextManager, DEFAULT_COMPACTION_THRESHOLD};
 pub use fallback::{FallbackRoute, QuotaFallbackChain};
-pub use gemini_cli::{resolved_gemini_path, GeminiCliBackend, GEMINI_CLI_INSTALL_CMD};
-pub use openai_compat::{OpenAiCompatBackend, OpenAiCompatConfig};
+pub use gemini_api::{
+    probe_gemini_api_key, GeminiDirectApiBackend, GEMINI_MODELS_PROBE_URL, GEMINI_OPENAI_COMPAT_URL,
+};
+pub use gemini_cli::{
+    find_node_bin_dir, has_configured_gemini_auth, probe_gemini_auth_status, resolved_gemini_path,
+    GeminiAuthStatus, GeminiCliBackend, GEMINI_CLI_INSTALL_CMD,
+};
+pub use openai_compat::{
+    resolve_chat_completions_endpoint, OpenAiCompatBackend, OpenAiCompatConfig,
+};
 
 #[derive(Debug, Error)]
 pub enum BackendError {

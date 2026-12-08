@@ -34,9 +34,8 @@ sudo apt-get install -y \
   libxcb-render0-dev \
   libxcb-shape0-dev \
   libxcb-xfixes0-dev \
-  libgtk-3-dev \
   libwayland-dev \
-  libxdo-dev
+  libx11-dev
 ```
 
 ### Regenerating Screenshots

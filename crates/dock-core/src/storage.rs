@@ -1,7 +1,11 @@
 use dock_backend::{ChatMessage, MessageRole};
 use ignore::WalkBuilder;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+const SQLITE_BUSY_TIMEOUT_MS: u64 = 5_000;
 
 /// Summary of a persisted chat session stored in SQLite.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +48,7 @@ pub struct WorkspaceFileEntry {
     pub is_dir: bool,
 }
 
-/// Fast workspace text match for `Ctrl+K` search.
+/// Fast workspace text or filename match for `Ctrl+K` search.
 #[derive(Debug, Clone)]
 pub struct FileHit {
     pub rel_path: String,
@@ -58,6 +62,13 @@ pub struct SessionStore {
 }
 
 impl SessionStore {
+    fn default_db_path() -> PathBuf {
+        let base = dirs::data_local_dir()
+            .or_else(dirs::home_dir)
+            .unwrap_or_else(|| PathBuf::from("."));
+        base.join("gemini-dock").join("sessions.db")
+    }
+
     /// Opens or creates the SQLite database at `db_path` with WAL + FTS5 enabled.
     pub fn open(db_path: &Path) -> Result<Self, rusqlite::Error> {
         if let Some(parent) = db_path.parent() {
@@ -69,6 +80,7 @@ impl SessionStore {
             }
         }
         let conn = Connection::open(db_path)?;
+        conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -99,15 +111,39 @@ impl SessionStore {
              );",
         )?;
         ensure_workspace_root_column(&conn)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for suffix in ["-wal", "-shm"] {
+                let mut sidecar = db_path.as_os_str().to_os_string();
+                sidecar.push(suffix);
+                let p = PathBuf::from(sidecar);
+                if p.exists() {
+                    let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
+                }
+            }
+        }
         Ok(Self { conn })
     }
 
-    /// Opens the default user-local database (`~/.gemini-dock/sessions.db`).
+    /// Opens an existing SQLite database read-only with zero WAL PRAGMAs or DDL statements,
+    /// avoiding write lock contention during `Ctrl+K` search and CLI `search`.
+    pub fn open_readonly(db_path: &Path) -> Result<Self, rusqlite::Error> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let conn = Connection::open_with_flags(db_path, flags)?;
+        conn.busy_timeout(Duration::from_millis(SQLITE_BUSY_TIMEOUT_MS))?;
+        Ok(Self { conn })
+    }
+
+    /// Opens the default user-local database (`dirs::data_local_dir()/gemini-dock/sessions.db`).
     pub fn open_default() -> Result<Self, rusqlite::Error> {
-        let base = dirs::data_local_dir()
-            .or_else(dirs::home_dir)
-            .unwrap_or_else(|| PathBuf::from("."));
-        Self::open(&base.join("gemini-dock").join("sessions.db"))
+        Self::open(&Self::default_db_path())
+    }
+
+    /// Opens the default user-local database (`dirs::data_local_dir()/gemini-dock/sessions.db`)
+    /// in read-only mode (no WAL PRAGMAs or DDL).
+    pub fn open_default_readonly() -> Result<Self, rusqlite::Error> {
+        Self::open_readonly(&Self::default_db_path())
     }
 
     /// Creates a new session with an auto-summarized title from the first prompt.
@@ -159,9 +195,10 @@ impl SessionStore {
         self.upsert_session_with_workspace(session_id, title, "")
     }
 
-    /// Cleanly deletes a session along with all of its persisted messages and FTS5 entries.
+    /// Cleanly deletes a session along with all of its persisted messages and FTS5 entries
+    /// inside an atomic `BEGIN IMMEDIATE` transaction.
     pub fn delete_session(&self, session_id: i64) -> Result<(), rusqlite::Error> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         tx.execute(
             "DELETE FROM messages_fts WHERE CAST(session_id AS INTEGER) = ?1",
             params![session_id],
@@ -175,7 +212,7 @@ impl SessionStore {
         Ok(())
     }
 
-    /// Persists a message immediately (crash-safe) and indexes it in FTS5.
+    /// Persists a message atomically (`BEGIN IMMEDIATE`) and indexes it in FTS5.
     pub fn append_message(
         &self,
         session_id: i64,
@@ -188,18 +225,20 @@ impl SessionStore {
             MessageRole::Assistant => "assistant",
             MessageRole::Tool => "tool",
         };
-        self.conn.execute(
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        tx.execute(
             "INSERT INTO messages (session_id, role, content) VALUES (?1, ?2, ?3)",
             params![session_id, role_str, content],
         )?;
-        self.conn.execute(
+        tx.execute(
             "INSERT INTO messages_fts (content, session_id, role) VALUES (?1, ?2, ?3)",
             params![content, session_id, role_str],
         )?;
-        self.conn.execute(
+        tx.execute(
             "UPDATE sessions SET updated_at = datetime('now') WHERE id = ?1",
             params![session_id],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -365,15 +404,42 @@ fn summarize_title(prompt: &str) -> String {
     }
 }
 
-/// Scans workspace files/folders respecting `.gitignore` via `ignore::WalkBuilder` for `@` autocomplete.
+const SKIP_WORKSPACE_ENTRY_DIRS: &[&str] = &[
+    ".git",
+    "target",
+    "node_modules",
+    "appdata",
+    "onedrive",
+    ".ssh",
+    ".gnupg",
+    ".cache",
+    "library",
+    ".cargo",
+    ".rustup",
+    "application data",
+    "local settings",
+];
+
+fn should_skip_entry_dir(name: &str) -> bool {
+    SKIP_WORKSPACE_ENTRY_DIRS
+        .iter()
+        .any(|skip| name.eq_ignore_ascii_case(skip))
+}
+
+/// Scans workspace files/folders respecting `.gitignore` via `ignore::WalkBuilder` for `@` autocomplete,
+/// while skipping dangerous/huge OS & home directories (`AppData`, `OneDrive`, `.ssh`, `.gnupg`,
+/// `.cache`, `Library`, `node_modules`, `target`, `.git`).
 pub fn list_workspace_entries(root: &Path, max_entries: usize) -> Vec<WorkspaceFileEntry> {
     let mut out = Vec::new();
     for entry in WalkBuilder::new(root)
         .max_depth(Some(5))
         .hidden(false)
         .filter_entry(|e| {
+            if e.depth() == 0 {
+                return true;
+            }
             let name = e.file_name().to_string_lossy();
-            name != ".git" && name != "target" && name != "node_modules"
+            !should_skip_entry_dir(&name)
         })
         .build()
         .flatten()
@@ -397,7 +463,7 @@ pub fn list_workspace_entries(root: &Path, max_entries: usize) -> Vec<WorkspaceF
 
 /// Fast local workspace text search using `ignore::WalkBuilder` for `Ctrl+K`.
 pub fn search_workspace_files(root: &Path, query: &str, max_hits: usize) -> Vec<FileHit> {
-    let never = std::sync::atomic::AtomicBool::new(false);
+    let never = AtomicBool::new(false);
     search_workspace_files_cancellable(root, query, max_hits, &never)
 }
 
@@ -412,7 +478,18 @@ const SKIP_SEARCH_DIRS: &[&str] = &[
     "__pycache__",
     ".next",
     ".cache",
+    "appdata",
+    "onedrive",
+    ".ssh",
+    ".gnupg",
+    "library",
 ];
+
+fn should_skip_search_dir(name: &str) -> bool {
+    SKIP_SEARCH_DIRS
+        .iter()
+        .any(|skip| name.eq_ignore_ascii_case(skip))
+}
 
 const BINARY_SEARCH_EXTS: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "pdf", "zip", "tar", "gz", "7z", "rar",
@@ -435,17 +512,97 @@ const SKIP_SEARCH_FILES: &[&str] = &[
 
 const SKIP_SEARCH_SUFFIXES: &[&str] = &[".min.js", ".min.css", ".map"];
 
-/// Bounded, cancellable local workspace text search safe for background `Ctrl+K` threads.
+/// Fast, cancellable filename/path-only search for the `Ctrl+K` `[파일명]` tab.
+/// Uses full Unicode case-folding (`.to_lowercase()`) and case-insensitive directory skipping.
+pub fn search_workspace_filenames_cancellable(
+    root: &Path,
+    query: &str,
+    limit: usize,
+    cancel: &AtomicBool,
+) -> Vec<FileHit> {
+    const MAX_ENTRIES_SCANNED: usize = 5_000;
+
+    let q = query.trim().to_lowercase();
+    if q.is_empty() || limit == 0 {
+        return Vec::new();
+    }
+
+    let mut ranked: Vec<(u8, FileHit)> = Vec::new();
+    let mut scanned = 0usize;
+
+    for entry in WalkBuilder::new(root)
+        .max_depth(Some(8))
+        .filter_entry(|e| {
+            if e.depth() == 0 {
+                return true;
+            }
+            let name = e.file_name().to_string_lossy();
+            !should_skip_search_dir(&name)
+        })
+        .build()
+        .flatten()
+    {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        if !entry.file_type().is_some_and(|ft| ft.is_file()) {
+            continue;
+        }
+        scanned += 1;
+        if scanned > MAX_ENTRIES_SCANNED {
+            break;
+        }
+        let rel = entry
+            .path()
+            .strip_prefix(root)
+            .map(|p| p.display().to_string().replace('\\', "/"))
+            .unwrap_or_else(|_| entry.path().display().to_string().replace('\\', "/"));
+        let file_name = entry.file_name().to_string_lossy().into_owned();
+        let file_lower = file_name.to_lowercase();
+        let rel_lower = rel.to_lowercase();
+
+        let rank = if file_lower == q {
+            0
+        } else if file_lower.starts_with(&q) {
+            1
+        } else if file_lower.contains(&q) {
+            2
+        } else if rel_lower.contains(&q) {
+            3
+        } else {
+            continue;
+        };
+
+        ranked.push((
+            rank,
+            FileHit {
+                rel_path: rel,
+                line_no: 0,
+                preview: file_name,
+            },
+        ));
+        if ranked.len() >= limit.saturating_mul(4).max(limit) {
+            break;
+        }
+    }
+
+    ranked.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.rel_path.cmp(&b.1.rel_path)));
+    ranked.truncate(limit);
+    ranked.into_iter().map(|(_, hit)| hit).collect()
+}
+
+/// Bounded, cancellable local workspace text search safe for background `Ctrl+K` `[파일 내용]` threads.
+/// Uses full Unicode case-folding (`.to_lowercase()`) and case-insensitive directory skipping.
 pub fn search_workspace_files_cancellable(
     root: &Path,
     query: &str,
     max_hits: usize,
-    cancel: &std::sync::atomic::AtomicBool,
+    cancel: &AtomicBool,
 ) -> Vec<FileHit> {
     const MAX_FILES_SCANNED: usize = 2_000;
     const MAX_FILE_BYTES: u64 = 256 * 1024;
 
-    let q = query.trim().to_ascii_lowercase();
+    let q = query.trim().to_lowercase();
     if q.is_empty() || max_hits == 0 {
         return Vec::new();
     }
@@ -454,13 +611,16 @@ pub fn search_workspace_files_cancellable(
     for entry in WalkBuilder::new(root)
         .max_depth(Some(6))
         .filter_entry(|e| {
+            if e.depth() == 0 {
+                return true;
+            }
             let name = e.file_name().to_string_lossy();
-            !SKIP_SEARCH_DIRS.contains(&name.as_ref())
+            !should_skip_search_dir(&name)
         })
         .build()
         .flatten()
     {
-        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        if cancel.load(Ordering::Relaxed) {
             break;
         }
         if !entry.file_type().is_some_and(|ft| ft.is_file()) {
@@ -488,7 +648,7 @@ pub fn search_workspace_files_cancellable(
             .map(|p| p.display().to_string().replace('\\', "/"))
             .unwrap_or_else(|_| entry.path().display().to_string());
         for (idx, line) in content.lines().enumerate() {
-            if line.to_ascii_lowercase().contains(&q) {
+            if line.to_lowercase().contains(&q) {
                 hits.push(FileHit {
                     rel_path: rel.clone(),
                     line_no: idx + 1,
@@ -526,9 +686,10 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn sqlite_fts5_persists_and_searches_sessions() {
+    fn sqlite_fts5_persists_and_searches_sessions_including_readonly_open() {
         let dir = tempdir().expect("tempdir");
-        let store = SessionStore::open(&dir.path().join("test.db")).expect("open db");
+        let db_path = dir.path().join("test.db");
+        let store = SessionStore::open(&db_path).expect("open db");
         let sid = store
             .create_session(dir.path(), "Fix Windows frameless resize border in egui")
             .expect("create");
@@ -547,22 +708,65 @@ mod tests {
         assert_eq!(sessions.len(), 1);
         assert!(sessions[0].title.contains("Fix Windows frameless"));
 
-        let hits = store.search_history("BeginResize", 10).expect("fts5");
+        // Verify read-only open works concurrently alongside active read-write connection.
+        let ro = SessionStore::open_readonly(&db_path).expect("open readonly");
+        let hits = ro.search_history("BeginResize", 10).expect("fts5 readonly");
         assert!(!hits.is_empty());
         assert_eq!(hits[0].session_id, sid);
     }
 
     #[test]
-    fn workspace_search_finds_matching_lines() {
+    fn workspace_search_finds_matching_lines_with_unicode_case_folding() {
         let dir = tempdir().expect("tempdir");
         std::fs::write(
             dir.path().join("demo.rs"),
-            "fn main() {\n    println!(\"gemini-dock\");\n}\n",
+            "fn main() {\n    println!(\"gemini-dock Café привет\");\n}\n",
         )
         .expect("write");
-        let hits = search_workspace_files(dir.path(), "gemini-dock", 10);
+        let hits = search_workspace_files(dir.path(), "CAFÉ", 10);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].line_no, 2);
+
+        let cyrillic = search_workspace_files(dir.path(), "ПРИВЕТ", 10);
+        assert_eq!(cyrillic.len(), 1);
+    }
+
+    #[test]
+    fn workspace_filename_search_ranks_names_and_skips_case_insensitive_dirs() {
+        let dir = tempdir().expect("tempdir");
+        std::fs::create_dir_all(dir.path().join("src")).expect("mkdir src");
+        std::fs::create_dir_all(dir.path().join("Build")).expect("mkdir Build");
+        std::fs::write(dir.path().join("src").join("ConfigLoader.rs"), "").expect("write");
+        std::fs::write(dir.path().join("Build").join("ConfigLoader.rs"), "").expect("write");
+
+        let cancel = AtomicBool::new(false);
+        let hits = search_workspace_filenames_cancellable(dir.path(), "configloader", 10, &cancel);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].rel_path, "src/ConfigLoader.rs");
+        assert_eq!(hits[0].line_no, 0);
+    }
+
+    #[test]
+    fn list_workspace_entries_skips_dangerous_home_and_os_dirs() {
+        let dir = tempdir().expect("tempdir");
+        for skip in [
+            "AppData",
+            "OneDrive",
+            ".ssh",
+            ".gnupg",
+            ".cache",
+            "Library",
+            "node_modules",
+        ] {
+            let sub = dir.path().join(skip);
+            std::fs::create_dir_all(&sub).expect("mkdir");
+            std::fs::write(sub.join("secret.txt"), "x").expect("write");
+        }
+        std::fs::write(dir.path().join("README.md"), "ok").expect("write readme");
+
+        let entries = list_workspace_entries(dir.path(), 100);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].rel_path, "README.md");
     }
 
     #[test]

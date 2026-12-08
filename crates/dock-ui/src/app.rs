@@ -7,22 +7,26 @@ use crate::theme::{
     FONT_SECTION, FONT_WELCOME, RADIUS_BTN, RADIUS_CARD, RADIUS_COMPOSER, RADIUS_MODAL,
     SPACE_CARD_GAP, SPACE_CARD_PAD, SPACE_CONTROL_GAP,
 };
-use dock_backend::gemini_cli::has_configured_gemini_auth;
 use dock_backend::{
-    AntigravityCliBackend, BackendKind, ChatMessage, ChatRequest, GeminiCliBackend, MessageRole,
-    OpenAiCompatConfig, QuotaFallbackChain, StreamEvent, GEMINI_CLI_INSTALL_CMD,
+    find_node_bin_dir, probe_gemini_api_key, probe_gemini_auth_status, AntigravityCliBackend,
+    BackendKind, ChatMessage, ChatRequest, GeminiAuthStatus, GeminiCliBackend,
+    GeminiDirectApiBackend, MessageRole, ModelBackend, OpenAiCompatConfig, QuotaFallbackChain,
+    StreamEvent, GEMINI_CLI_INSTALL_CMD,
 };
 use dock_core::storage::list_workspace_entries;
 use dock_core::{
-    discover_agent_rules, format_active_context, search_workspace_files_cancellable,
-    AgentRuleEntry, DiffPreview, FileHit, HistoryHit, McpRegistry, PendingApproval, SecretMatch,
-    SecurityGuard, SessionRecord, SessionStore, SkillEntry, SkillLoader, SwarmOrchestrator,
-    ToolOutput, ToolRegistry, WorkerStatus, WorkspaceFileEntry,
+    create_starter_rule, create_starter_skill, discover_agent_rules, format_active_context,
+    search_workspace_filenames_cancellable, search_workspace_files_cancellable,
+    user_dock_rules_dir, user_dock_skills_dir, AgentRuleEntry, DiffPreview, FileHit, HistoryHit,
+    McpRegistry, PendingApproval, SecretMatch, SecurityGuard, SessionRecord, SessionStore,
+    SkillEntry, SkillLoader, SwarmOrchestrator, ToolOutput, ToolRegistry, WorkerStatus,
+    WorkspaceFileEntry,
 };
 use dock_platform::{
-    apply_no_window_std, apply_win11_window_chrome_ex, is_other_app_fullscreen, is_wayland_session,
-    open_in_file_manager, pick_folder_dialog, right_dock_rect_for_monitor, spawn_hotkey_listener,
-    GlobalHotkeyHandle, HotkeyListener,
+    apply_no_window_std, install_and_apply_win_chrome, is_other_app_fullscreen, is_wayland_session,
+    open_in_file_manager, pick_file_dialog_checked, pick_folder_dialog_checked,
+    primary_monitor_work_area_pt, right_dock_rect_for_monitor, set_window_outer_rect_px,
+    spawn_hotkey_listener, GlobalHotkeyHandle, HotkeyListener, WinChromeStatus,
 };
 use egui::{
     Align, Align2, Color32, ColorImage, CursorIcon, Event, FontId, Frame, Id, ImeEvent, Key,
@@ -30,10 +34,10 @@ use egui::{
     ScrollArea, Sense, Stroke, TextureHandle, Vec2, ViewportCommand, WindowLevel,
 };
 use std::collections::HashSet;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc as std_mpsc, Arc};
 use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
@@ -46,9 +50,10 @@ const TITLEBAR_HEIGHT: f32 = 40.0;
 const SIDEBAR_EXPANDED_W: f32 = 222.0;
 const SIDEBAR_COLLAPSED_W: f32 = 54.0;
 const CHAT_MAX_WIDTH: f32 = 760.0;
-const WIDE_DEFAULT_WIDTH: f32 = 1120.0;
-const WIDE_DEFAULT_HEIGHT: f32 = 760.0;
+const WIDE_DEFAULT_WIDTH: f32 = 1060.0;
+const WIDE_DEFAULT_HEIGHT: f32 = 700.0;
 const SIDEBAR_DOCK_WIDTH: f32 = 440.0;
+const DEFAULT_HOTKEY_SPEC: &str = "Alt+Shift+Space";
 const TOAST_DURATION_SECS: f32 = 2.8;
 const COPY_BADGE_SECS: f64 = 1.6;
 const MAX_THUMBNAIL_PX: u32 = 96;
@@ -90,6 +95,7 @@ pub struct AppSettings {
     pub backend_kind: Option<BackendKind>,
     pub model_id: String,
     pub hotkey_spec: String,
+    pub hotkey_enabled: bool,
     pub fallback_enabled: bool,
     pub enter_to_send: bool,
     pub auto_edit: bool,
@@ -102,6 +108,9 @@ pub struct AppSettings {
     pub local_model: String,
     pub local_api_key: Option<String>,
     pub workspace_root: Option<PathBuf>,
+    pub window_width: Option<f32>,
+    pub window_height: Option<f32>,
+    pub window_maximized: bool,
 }
 
 impl std::fmt::Debug for AppSettings {
@@ -112,6 +121,7 @@ impl std::fmt::Debug for AppSettings {
             .field("backend_kind", &self.backend_kind)
             .field("model_id", &self.model_id)
             .field("hotkey_spec", &self.hotkey_spec)
+            .field("hotkey_enabled", &self.hotkey_enabled)
             .field("fallback_enabled", &self.fallback_enabled)
             .field("enter_to_send", &self.enter_to_send)
             .field("auto_edit", &self.auto_edit)
@@ -133,6 +143,9 @@ impl std::fmt::Debug for AppSettings {
                 &self.local_api_key.as_ref().map(|_| "[REDACTED]"),
             )
             .field("workspace_root", &self.workspace_root)
+            .field("window_width", &self.window_width)
+            .field("window_height", &self.window_height)
+            .field("window_maximized", &self.window_maximized)
             .finish()
     }
 }
@@ -145,7 +158,8 @@ impl Default for AppSettings {
             theme_mode: ThemeMode::Dark,
             backend_kind: None,
             model_id: "gemini-2.5-pro".to_string(),
-            hotkey_spec: "Alt+Space".to_string(),
+            hotkey_spec: DEFAULT_HOTKEY_SPEC.to_string(),
+            hotkey_enabled: true,
             fallback_enabled: true,
             enter_to_send: true,
             auto_edit: false,
@@ -158,6 +172,9 @@ impl Default for AppSettings {
             local_model: local.model,
             local_api_key: local.api_key,
             workspace_root: None,
+            window_width: None,
+            window_height: None,
+            window_maximized: false,
         }
     }
 }
@@ -192,6 +209,7 @@ impl AppSettings {
     }
 
     pub fn save(&self) {
+        static SAVE_COUNTER: AtomicU64 = AtomicU64::new(0);
         let Some(path) = Self::config_path() else {
             return;
         };
@@ -204,11 +222,14 @@ impl AppSettings {
             }
         }
         let payload = self.serialize();
-        let tmp_path = path.with_extension("conf.tmp");
+        let n = SAVE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let tmp_name = format!("settings.{}.{n}.tmp", std::process::id());
+        let tmp_path = path.with_file_name(tmp_name);
         if write_private_file(&tmp_path, payload.as_bytes()).is_ok()
             && std::fs::rename(&tmp_path, &path).is_err()
         {
-            let _ = write_private_file(&path, payload.as_bytes());
+            // Fallback on Windows when destination exists and rename fails
+            let _ = std::fs::copy(&tmp_path, &path);
             let _ = std::fs::remove_file(&tmp_path);
         }
     }
@@ -228,7 +249,13 @@ impl AppSettings {
             lines.push(format!("backend={tag}"));
         }
         lines.push(format!("model_id={}", sanitize_val(&self.model_id)));
-        lines.push(format!("hotkey={}", sanitize_val(&self.hotkey_spec)));
+        if self.hotkey_enabled {
+            lines.push(format!("hotkey={}", sanitize_val(&self.hotkey_spec)));
+            lines.push("hotkey_enabled=true".to_string());
+        } else {
+            lines.push("hotkey=none".to_string());
+            lines.push("hotkey_enabled=false".to_string());
+        }
         lines.push(format!("fallback={}", self.fallback_enabled));
         lines.push(format!("enter_to_send={}", self.enter_to_send));
         lines.push(format!("auto_edit={}", self.auto_edit));
@@ -270,6 +297,13 @@ impl AppSettings {
                 sanitize_val(&ws.display().to_string())
             ));
         }
+        if let Some(w) = self.window_width {
+            lines.push(format!("window_width={:.0}", w.clamp(400.0, 3840.0)));
+        }
+        if let Some(h) = self.window_height {
+            lines.push(format!("window_height={:.0}", h.clamp(420.0, 2160.0)));
+        }
+        lines.push(format!("window_maximized={}", self.window_maximized));
         lines.join("\n") + "\n"
     }
 
@@ -297,7 +331,14 @@ impl AppSettings {
                     };
                 }
                 "model_id" if !val.is_empty() => cfg.model_id = val.to_string(),
-                "hotkey" if !val.is_empty() => cfg.hotkey_spec = val.to_string(),
+                "hotkey" => {
+                    if val.is_empty() || val.eq_ignore_ascii_case("none") {
+                        cfg.hotkey_enabled = false;
+                    } else {
+                        cfg.hotkey_spec = val.to_string();
+                    }
+                }
+                "hotkey_enabled" => cfg.hotkey_enabled = val != "false",
                 "fallback" => cfg.fallback_enabled = val != "false",
                 "enter_to_send" => cfg.enter_to_send = val != "false",
                 "auto_edit" => cfg.auto_edit = val == "true",
@@ -320,6 +361,21 @@ impl AppSettings {
                         cfg.workspace_root = Some(p);
                     }
                 }
+                "window_width" => {
+                    if let Ok(w) = val.parse::<f32>() {
+                        if w.is_finite() && (400.0..=3840.0).contains(&w) {
+                            cfg.window_width = Some(w);
+                        }
+                    }
+                }
+                "window_height" => {
+                    if let Ok(h) = val.parse::<f32>() {
+                        if h.is_finite() && (420.0..=2160.0).contains(&h) {
+                            cfg.window_height = Some(h);
+                        }
+                    }
+                }
+                "window_maximized" => cfg.window_maximized = val == "true",
                 _ => {}
             }
         }
@@ -355,17 +411,15 @@ enum OverlayKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SearchTab {
     Conversations,
-    Files,
-    SkillsWorkflows,
+    FileNames,
+    FileContents,
 }
 
-enum SearchSkillWfMatch {
-    Workflow(WorkflowKind),
-    Skill {
-        key: String,
-        name: String,
-        desc: String,
-    },
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SkillsTab {
+    Skills,
+    Rules,
+    Workflows,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -521,7 +575,12 @@ enum BgResult {
     SearchDone {
         seq: u64,
         history: Vec<HistoryHit>,
+        filenames: Vec<FileHit>,
         files: Vec<FileHit>,
+    },
+    WorkspaceEntriesLoaded {
+        root: PathBuf,
+        entries: Vec<WorkspaceFileEntry>,
     },
     GitDiffDone {
         diff: String,
@@ -549,14 +608,27 @@ enum BgResult {
         installed: bool,
         ok: bool,
         detail: String,
+        auth_status: Option<GeminiAuthStatus>,
+    },
+    ApiKeyTestDone {
+        ok: bool,
+        detail: String,
+    },
+    AuthPollDone {
+        cli_ok: bool,
+        auth_status: GeminiAuthStatus,
     },
     FolderPicked {
         target: FolderPickTarget,
-        path: Option<PathBuf>,
+        result: Result<Option<PathBuf>, String>,
+    },
+    FilePicked {
+        result: Result<Option<PathBuf>, String>,
     },
     GeminiInstallDone {
         ok: bool,
         node_missing: bool,
+        cancelled: bool,
         detail: String,
     },
 }
@@ -606,14 +678,30 @@ pub struct GeminiDockApp {
     show_onboarding: bool,
     sidebar_collapsed: bool,
     swarm_active_session: bool,
-    win11_chrome_applied: bool,
+    native_hwnd: Option<isize>,
+    win_chrome_applied: bool,
+    win11_native_border: bool,
     last_chrome_maximized: bool,
+    pre_dock_rect: Option<(Pos2, Vec2)>,
+    last_known_outer_pos: Option<Pos2>,
+    last_known_inner_size: Option<Vec2>,
+    window_width_saved: Option<f32>,
+    window_height_saved: Option<f32>,
+    window_maximized_saved: bool,
+    window_resize_dirty_since: Option<Instant>,
+    workspace_is_unsafe_cwd: bool,
     folder_picker_busy: bool,
 
     gemini_cli_ok: bool,
+    gemini_auth_status: GeminiAuthStatus,
     agy_cli_ok: bool,
     gemini_install_state: InstallState,
+    gemini_install_cancel: Arc<AtomicBool>,
     gemini_signin_hint_shown: bool,
+    gemini_signin_polling: bool,
+    last_auth_poll: Instant,
+    other_backends_expanded: bool,
+    api_key_test: ConnTestState,
     gemini_test: ConnTestState,
     agy_test: ConnTestState,
     local_test: ConnTestState,
@@ -647,6 +735,8 @@ pub struct GeminiDockApp {
     window_focused: Arc<AtomicBool>,
 
     hotkey_spec: String,
+    hotkey_enabled: bool,
+    hotkey_error: Option<String>,
     hotkey_handle: Option<GlobalHotkeyHandle>,
     hotkey_listener: Option<HotkeyListener>,
 
@@ -654,6 +744,7 @@ pub struct GeminiDockApp {
     composer_focused_last_frame: bool,
     composer_needs_focus: bool,
     ime_composing: bool,
+    ime_committed_this_frame: bool,
     term_cmd: String,
     term_running: bool,
     chips: Vec<AttachmentChip>,
@@ -664,6 +755,7 @@ pub struct GeminiDockApp {
     pending_secret_hits: Vec<SecretMatch>,
     pending_secret_prompt: Option<String>,
 
+    skills_tab: SkillsTab,
     search_tab: SearchTab,
     search_query: String,
     search_needs_focus: bool,
@@ -672,6 +764,7 @@ pub struct GeminiDockApp {
     search_in_flight: bool,
     search_cancel: Arc<AtomicBool>,
     search_history_hits: Vec<HistoryHit>,
+    search_filename_hits: Vec<FileHit>,
     search_file_hits: Vec<FileHit>,
     last_overlay_sheet_rect: Rect,
 
@@ -686,6 +779,13 @@ pub struct GeminiDockApp {
 
 impl Drop for GeminiDockApp {
     fn drop(&mut self) {
+        self.gemini_install_cancel.store(true, Ordering::SeqCst);
+        if self.window_resize_dirty_since.is_some()
+            && !self.show_onboarding
+            && self.screenshot_out.is_none()
+        {
+            self.persist_settings();
+        }
         if let Some(ref listener) = self.hotkey_listener {
             listener.stop();
         }
@@ -696,7 +796,13 @@ impl Drop for GeminiDockApp {
 }
 
 impl GeminiDockApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, opts: LaunchOptions, saved: AppSettings) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        opts: LaunchOptions,
+        saved: AppSettings,
+        native_hwnd: Option<isize>,
+        chrome_status: WinChromeStatus,
+    ) -> Self {
         let rt = Arc::new(
             tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
@@ -704,11 +810,21 @@ impl GeminiDockApp {
                 .expect("tokio runtime"),
         );
 
-        let workspace_root = saved
-            .workspace_root
-            .clone()
-            .filter(|p| p.is_dir())
-            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+        let (workspace_root, workspace_is_unsafe_cwd) =
+            if let Some(saved_ws) = saved.workspace_root.clone().filter(|p| p.is_dir()) {
+                (saved_ws, false)
+            } else {
+                let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+                if is_unsafe_workspace_dir(&cwd) {
+                    let safe_fallback = dirs::document_dir()
+                        .filter(|p| p.is_dir())
+                        .or_else(user_home_dir)
+                        .unwrap_or_else(|| PathBuf::from("."));
+                    (safe_fallback, true)
+                } else {
+                    (cwd, false)
+                }
+            };
         let workspace_input = workspace_root.display().to_string();
 
         let lang = opts
@@ -718,10 +834,18 @@ impl GeminiDockApp {
         let theme_mode = opts.screenshot_theme.unwrap_or(saved.theme_mode);
 
         let gemini_cli_ok = GeminiCliBackend::default().resolve_binary().is_ok();
+        let gemini_auth_status = probe_gemini_auth_status(saved.gemini_api_key.as_deref());
         let agy_cli_ok = AntigravityCliBackend::default().resolve_binary().is_ok();
 
-        let (backend_kind, model_id) =
-            resolve_initial_backend_and_model(&saved, gemini_cli_ok, agy_cli_ok);
+        let (backend_kind, model_id) = resolve_initial_backend_and_model(
+            &saved,
+            gemini_cli_ok,
+            agy_cli_ok,
+            saved
+                .gemini_api_key
+                .as_deref()
+                .is_some_and(|k| !k.trim().is_empty()),
+        );
 
         let allowed_roots = saved.allowed_roots.clone();
         let allow_explicit_external_files = saved.allow_explicit_external_files;
@@ -733,20 +857,27 @@ impl GeminiDockApp {
             security_guard.clone(),
         )));
         let home_dir = user_home_dir();
-        let agent_rules = discover_agent_rules(&workspace_root, home_dir.as_deref());
+        let agent_rules = if workspace_is_unsafe_cwd {
+            Vec::new()
+        } else {
+            discover_agent_rules(&workspace_root, home_dir.as_deref())
+        };
         let enabled_rule_paths: HashSet<PathBuf> =
             agent_rules.iter().map(|r| r.path.clone()).collect();
         let mut skills = SkillLoader::new();
-        skills.scan_default_roots(&workspace_root, None);
+        if !workspace_is_unsafe_cwd {
+            skills.scan_default_roots(&workspace_root, None);
+        }
         let mut mcp = McpRegistry::new();
-        mcp.scan_default_configs(&workspace_root);
+        if !workspace_is_unsafe_cwd {
+            mcp.scan_default_configs(&workspace_root);
+        }
 
         let store = SessionStore::open_default().ok();
         let saved_sessions = store
             .as_ref()
             .and_then(|s| s.list_recent_sessions(40).ok())
             .unwrap_or_default();
-        let workspace_entries = list_workspace_entries(&workspace_root, 250);
 
         let (event_tx, event_rx) = SwarmOrchestrator::event_channel();
         let (bg_tx, bg_rx) = std_mpsc::channel();
@@ -755,37 +886,50 @@ impl GeminiDockApp {
         let window_focused = Arc::new(AtomicBool::new(true));
 
         let hotkey_spec = saved.hotkey_spec.clone();
+        let hotkey_enabled = saved.hotkey_enabled;
+        let mut hotkey_error = None;
         let mut hotkey_handle = None;
         let mut hotkey_listener = None;
-        if opts.screenshot_out.is_none() {
-            if let Ok(handle) = GlobalHotkeyHandle::register(&hotkey_spec) {
-                let id = handle.hotkey_id();
-                let ctx_cb = cc.egui_ctx.clone();
-                let min_flag = Arc::clone(&window_minimized);
-                let focus_flag = Arc::clone(&window_focused);
-                let listener = spawn_hotkey_listener(id, move || {
-                    let is_min = min_flag.load(Ordering::SeqCst);
-                    let is_foc = focus_flag.load(Ordering::SeqCst);
-                    if is_min || !is_foc {
-                        ctx_cb.send_viewport_cmd(ViewportCommand::Visible(true));
-                        ctx_cb.send_viewport_cmd(ViewportCommand::Minimized(false));
-                        ctx_cb.send_viewport_cmd(ViewportCommand::Focus);
-                        min_flag.store(false, Ordering::SeqCst);
-                        focus_flag.store(true, Ordering::SeqCst);
-                    } else {
-                        ctx_cb.send_viewport_cmd(ViewportCommand::Minimized(true));
-                        min_flag.store(true, Ordering::SeqCst);
-                        focus_flag.store(false, Ordering::SeqCst);
-                    }
-                    ctx_cb.request_repaint();
-                });
-                hotkey_handle = Some(handle);
-                hotkey_listener = Some(listener);
+        if opts.screenshot_out.is_none()
+            && hotkey_enabled
+            && !hotkey_spec.trim().is_empty()
+            && !hotkey_spec.trim().eq_ignore_ascii_case("none")
+        {
+            match GlobalHotkeyHandle::register(&hotkey_spec) {
+                Ok(handle) => {
+                    let id = handle.hotkey_id();
+                    let ctx_cb = cc.egui_ctx.clone();
+                    let min_flag = Arc::clone(&window_minimized);
+                    let focus_flag = Arc::clone(&window_focused);
+                    let listener = spawn_hotkey_listener(id, move || {
+                        let is_min = min_flag.load(Ordering::SeqCst);
+                        let is_foc = focus_flag.load(Ordering::SeqCst);
+                        if is_min || !is_foc {
+                            ctx_cb.send_viewport_cmd(ViewportCommand::Visible(true));
+                            ctx_cb.send_viewport_cmd(ViewportCommand::Minimized(false));
+                            ctx_cb.send_viewport_cmd(ViewportCommand::Focus);
+                            min_flag.store(false, Ordering::SeqCst);
+                            focus_flag.store(true, Ordering::SeqCst);
+                        } else {
+                            ctx_cb.send_viewport_cmd(ViewportCommand::Minimized(true));
+                            min_flag.store(true, Ordering::SeqCst);
+                            focus_flag.store(false, Ordering::SeqCst);
+                        }
+                        ctx_cb.request_repaint();
+                    });
+                    hotkey_handle = Some(handle);
+                    hotkey_listener = Some(listener);
+                }
+                Err(e) => {
+                    hotkey_error = Some(e.to_string());
+                }
             }
         }
 
         let local_api_key_input = saved.local_api_key.clone().unwrap_or_default();
         let gemini_api_key_input = saved.gemini_api_key.clone().unwrap_or_default();
+        let allow_local_fb = saved.backend_kind == Some(BackendKind::LocalOpenAi)
+            || is_custom_local_url(&saved.local_base_url);
         let local_config = OpenAiCompatConfig {
             base_url: saved.local_base_url,
             model: saved.local_model,
@@ -793,8 +937,13 @@ impl GeminiDockApp {
         };
         let fallback_chain = QuotaFallbackChain {
             enabled: saved.fallback_enabled,
+            allow_local_fallback: allow_local_fb,
             ..Default::default()
         };
+        let other_backends_expanded = matches!(
+            backend_kind,
+            BackendKind::LocalOpenAi | BackendKind::AntigravityCli
+        );
 
         let show_onboarding = match opts.screenshot_state.as_deref() {
             Some("onboarding") => true,
@@ -826,13 +975,29 @@ impl GeminiDockApp {
             show_onboarding,
             sidebar_collapsed: false,
             swarm_active_session: false,
-            win11_chrome_applied: false,
-            last_chrome_maximized: false,
+            native_hwnd,
+            win_chrome_applied: chrome_status.applied,
+            win11_native_border: chrome_status.native_dwm_border,
+            last_chrome_maximized: saved.window_maximized,
+            pre_dock_rect: None,
+            last_known_outer_pos: None,
+            last_known_inner_size: None,
+            window_width_saved: saved.window_width,
+            window_height_saved: saved.window_height,
+            window_maximized_saved: saved.window_maximized,
+            window_resize_dirty_since: None,
+            workspace_is_unsafe_cwd,
             folder_picker_busy: false,
             gemini_cli_ok,
+            gemini_auth_status,
             agy_cli_ok,
             gemini_install_state: InstallState::Idle,
+            gemini_install_cancel: Arc::new(AtomicBool::new(false)),
             gemini_signin_hint_shown: false,
+            gemini_signin_polling: false,
+            last_auth_poll: Instant::now(),
+            other_backends_expanded,
+            api_key_test: ConnTestState::Idle,
             gemini_test: ConnTestState::Idle,
             agy_test: ConnTestState::Idle,
             local_test: ConnTestState::Idle,
@@ -846,7 +1011,7 @@ impl GeminiDockApp {
             mcp,
             store,
             saved_sessions,
-            workspace_entries,
+            workspace_entries: Vec::new(),
             event_tx,
             event_rx,
             bg_tx,
@@ -858,16 +1023,19 @@ impl GeminiDockApp {
             fullscreen_yielded: false,
             last_fullscreen_check: Instant::now(),
             docked_right: false,
-            is_maximized: false,
+            is_maximized: saved.window_maximized,
             window_minimized,
             window_focused,
             hotkey_spec,
+            hotkey_enabled,
+            hotkey_error,
             hotkey_handle,
             hotkey_listener,
             input: String::new(),
             composer_focused_last_frame: false,
             composer_needs_focus: false,
             ime_composing: false,
+            ime_committed_this_frame: false,
             term_cmd: String::new(),
             term_running: false,
             chips: Vec::new(),
@@ -876,6 +1044,7 @@ impl GeminiDockApp {
             last_popup_query: String::new(),
             pending_secret_hits: Vec::new(),
             pending_secret_prompt: None,
+            skills_tab: SkillsTab::Skills,
             search_tab: SearchTab::Conversations,
             search_query: String::new(),
             search_needs_focus: false,
@@ -884,6 +1053,7 @@ impl GeminiDockApp {
             search_in_flight: false,
             search_cancel: Arc::new(AtomicBool::new(false)),
             search_history_hits: Vec::new(),
+            search_filename_hits: Vec::new(),
             search_file_hits: Vec::new(),
             last_overlay_sheet_rect: Rect::NOTHING,
             copied_msg_idx: None,
@@ -895,6 +1065,8 @@ impl GeminiDockApp {
 
         if let Some(ref state) = opts.screenshot_state {
             app.apply_screenshot_demo_state(&cc.egui_ctx, state);
+        } else if !app.workspace_is_unsafe_cwd {
+            app.trigger_workspace_entries_refresh();
         }
 
         app
@@ -975,6 +1147,7 @@ impl GeminiDockApp {
             "onboarding" => {
                 self.show_onboarding = true;
                 self.gemini_cli_ok = false;
+                self.gemini_auth_status = GeminiAuthStatus::Missing;
                 self.agy_cli_ok = false;
                 self.overlay = OverlayKind::None;
                 self.show_inspector = false;
@@ -1090,6 +1263,7 @@ impl GeminiDockApp {
             }
             "login" => {
                 self.show_onboarding = false;
+                self.gemini_auth_status = GeminiAuthStatus::Configured;
                 self.gemini_test = ConnTestState::Ok("gemini 0.1.x".into());
                 self.overlay = OverlayKind::Settings(SettingsTab::Account);
             }
@@ -1115,6 +1289,7 @@ impl GeminiDockApp {
             backend_kind: Some(self.backend_kind),
             model_id: self.model_id.clone(),
             hotkey_spec: self.hotkey_spec.clone(),
+            hotkey_enabled: self.hotkey_enabled,
             fallback_enabled: self.fallback_chain.enabled,
             enter_to_send: self.enter_to_send,
             auto_edit: self.auto_edit,
@@ -1126,9 +1301,39 @@ impl GeminiDockApp {
             local_base_url: self.local_config.base_url.clone(),
             local_model: self.local_config.model.clone(),
             local_api_key: self.local_config.api_key.clone(),
-            workspace_root: Some(self.workspace_root.clone()),
+            workspace_root: if self.workspace_is_unsafe_cwd {
+                None
+            } else {
+                Some(self.workspace_root.clone())
+            },
+            window_width: self.window_width_saved,
+            window_height: self.window_height_saved,
+            window_maximized: self.window_maximized_saved,
         };
         settings.save();
+    }
+
+    fn has_direct_gemini_api_key(&self) -> bool {
+        self.gemini_api_key
+            .as_deref()
+            .is_some_and(|k| !k.trim().is_empty())
+    }
+
+    fn is_gemini_ready(&self) -> bool {
+        self.has_direct_gemini_api_key()
+            || (self.gemini_cli_ok
+                && (self.gemini_auth_status == GeminiAuthStatus::Configured
+                    || matches!(self.gemini_test, ConnTestState::Ok(_))))
+    }
+
+    fn apply_win_chrome(&mut self) {
+        if let Some(hwnd) = self.native_hwnd {
+            let st =
+                install_and_apply_win_chrome(hwnd, self.theme_mode.is_dark(), self.is_maximized);
+            self.win_chrome_applied = st.applied;
+            self.win11_native_border = st.native_dwm_border;
+            self.last_chrome_maximized = self.is_maximized;
+        }
     }
 
     /// Single source of truth: keeps `backend_kind` and `model_id` strictly synchronized.
@@ -1145,15 +1350,25 @@ impl GeminiDockApp {
             BackendKind::AntigravityCli => "agy-default".to_string(),
             BackendKind::LocalOpenAi => "local".to_string(),
         };
+        if matches!(kind, BackendKind::LocalOpenAi | BackendKind::AntigravityCli) {
+            self.other_backends_expanded = true;
+        }
+        self.sync_fallback_local_policy();
         if !self.show_onboarding {
             self.persist_settings();
         }
+    }
+
+    fn sync_fallback_local_policy(&mut self) {
+        self.fallback_chain.allow_local_fallback = self.backend_kind == BackendKind::LocalOpenAi
+            || is_custom_local_url(&self.local_config.base_url);
     }
 
     /// Single source of truth: updates `model_id` and derives the matching `backend_kind`.
     fn set_model(&mut self, model_id: &str) {
         self.model_id = model_id.to_string();
         self.backend_kind = backend_for_model(model_id);
+        self.sync_fallback_local_policy();
         if !self.show_onboarding {
             self.persist_settings();
         }
@@ -1173,9 +1388,7 @@ impl GeminiDockApp {
         if self.theme_mode != mode {
             self.theme_mode = mode;
             theme::apply_theme(ctx, mode);
-            self.win11_chrome_applied =
-                apply_win11_window_chrome_ex(mode.is_dark(), self.is_maximized);
-            self.last_chrome_maximized = self.is_maximized;
+            self.apply_win_chrome();
             if !self.show_onboarding {
                 self.persist_settings();
             }
@@ -1220,14 +1433,27 @@ impl GeminiDockApp {
 
     fn reload_workspace(&mut self, new_root: PathBuf) {
         self.workspace_root = new_root;
+        self.workspace_is_unsafe_cwd = false;
         self.workspace_input = self.workspace_root.display().to_string();
         self.sync_security_guard();
         self.refresh_rules_and_skills();
-        self.workspace_entries = list_workspace_entries(&self.workspace_root, 250);
+        self.workspace_entries.clear();
+        self.trigger_workspace_entries_refresh();
         self.refresh_saved_sessions();
         if !self.show_onboarding {
             self.persist_settings();
         }
+    }
+
+    fn trigger_workspace_entries_refresh(&self) {
+        let root = self.workspace_root.clone();
+        let tx = self.bg_tx.clone();
+        let ctx = self.egui_ctx.clone();
+        self.rt.spawn_blocking(move || {
+            let entries = list_workspace_entries(&root, 250);
+            let _ = tx.send(BgResult::WorkspaceEntriesLoaded { root, entries });
+            ctx.request_repaint();
+        });
     }
 
     fn refresh_saved_sessions(&mut self) {
@@ -1338,13 +1564,20 @@ impl GeminiDockApp {
                 BgResult::SearchDone {
                     seq,
                     history,
+                    filenames,
                     files,
                 } => {
                     if seq == self.search_seq {
                         self.search_history_hits = history;
+                        self.search_filename_hits = filenames;
                         self.search_file_hits = files;
                         self.search_in_flight = false;
                         self.search_selected = 0;
+                    }
+                }
+                BgResult::WorkspaceEntriesLoaded { root, entries } => {
+                    if same_path_entry(&root, &self.workspace_root) {
+                        self.workspace_entries = entries;
                     }
                 }
                 BgResult::GitDiffDone { diff } => {
@@ -1439,6 +1672,7 @@ impl GeminiDockApp {
                     installed,
                     ok,
                     detail,
+                    auth_status,
                 } => {
                     let state = if ok {
                         ConnTestState::Ok(detail)
@@ -1448,6 +1682,9 @@ impl GeminiDockApp {
                     match kind {
                         BackendKind::GeminiCli => {
                             self.gemini_cli_ok = installed;
+                            if let Some(st) = auth_status {
+                                self.gemini_auth_status = st;
+                            }
                             self.gemini_test = state;
                         }
                         BackendKind::AntigravityCli => {
@@ -1459,7 +1696,26 @@ impl GeminiDockApp {
                         }
                     }
                 }
-                BgResult::FolderPicked { target, path } => {
+                BgResult::ApiKeyTestDone { ok, detail } => {
+                    if ok {
+                        self.gemini_auth_status = GeminiAuthStatus::Configured;
+                        self.api_key_test = ConnTestState::Ok(detail);
+                    } else {
+                        self.api_key_test = ConnTestState::Failed(detail);
+                    }
+                }
+                BgResult::AuthPollDone {
+                    cli_ok,
+                    auth_status,
+                } => {
+                    self.gemini_cli_ok = cli_ok;
+                    self.gemini_auth_status = auth_status;
+                    if cli_ok && auth_status == GeminiAuthStatus::Configured {
+                        self.gemini_signin_polling = false;
+                        self.gemini_test = ConnTestState::Ok(s.cli_connected.to_string());
+                    }
+                }
+                BgResult::FolderPicked { target, result } => {
                     self.folder_picker_busy = false;
                     if self.always_on_top && !self.fullscreen_yielded {
                         self.egui_ctx
@@ -1467,8 +1723,8 @@ impl GeminiDockApp {
                                 WindowLevel::AlwaysOnTop,
                             ));
                     }
-                    if let Some(picked) = path.filter(|p| p.is_dir()) {
-                        match target {
+                    match result {
+                        Ok(Some(picked)) if picked.is_dir() => match target {
                             FolderPickTarget::Workspace => {
                                 self.reload_workspace(picked);
                                 self.set_toast(s.toast_workspace_updated);
@@ -1488,21 +1744,54 @@ impl GeminiDockApp {
                                     self.set_toast(s.toast_folder_added);
                                 }
                             }
+                        },
+                        Ok(_) => {}
+                        Err(_) => {
+                            self.set_toast(s.toast_picker_unavailable);
+                        }
+                    }
+                }
+                BgResult::FilePicked { result } => {
+                    self.folder_picker_busy = false;
+                    if self.always_on_top && !self.fullscreen_yielded {
+                        self.egui_ctx
+                            .send_viewport_cmd(ViewportCommand::WindowLevel(
+                                WindowLevel::AlwaysOnTop,
+                            ));
+                    }
+                    match result {
+                        Ok(Some(raw_path)) if raw_path.is_file() => {
+                            self.attach_user_file(raw_path);
+                        }
+                        Ok(_) => {}
+                        Err(_) => {
+                            self.set_toast(s.toast_picker_unavailable);
                         }
                     }
                 }
                 BgResult::GeminiInstallDone {
                     ok,
                     node_missing,
+                    cancelled,
                     detail,
                 } => {
-                    if ok {
+                    if cancelled {
+                        self.gemini_install_state = InstallState::Idle;
+                    } else if ok {
                         self.gemini_cli_ok = true;
+                        self.gemini_auth_status =
+                            probe_gemini_auth_status(self.gemini_api_key.as_deref());
                         self.gemini_install_state = InstallState::Installed;
-                        if has_configured_gemini_auth(self.gemini_api_key.as_deref()) {
+                        if self.gemini_auth_status == GeminiAuthStatus::Configured {
                             self.gemini_test = ConnTestState::Ok(detail);
                         } else {
-                            let msg = format!("{detail} · {}", s.cli_auth_required);
+                            let suffix =
+                                if self.gemini_auth_status == GeminiAuthStatus::PossiblyKeyring {
+                                    s.cli_installed_verify
+                                } else {
+                                    s.cli_auth_required
+                                };
+                            let msg = format!("{detail} · {suffix}");
                             self.gemini_test = ConnTestState::Failed(msg);
                         }
                     } else if node_missing {
@@ -1523,6 +1812,7 @@ impl GeminiDockApp {
 
         if query.is_empty() {
             self.search_history_hits.clear();
+            self.search_filename_hits.clear();
             self.search_file_hits.clear();
             self.search_in_flight = false;
             return;
@@ -1537,20 +1827,25 @@ impl GeminiDockApp {
         let ctx = self.egui_ctx.clone();
 
         self.rt.spawn_blocking(move || {
-            let history = SessionStore::open_default()
+            let history = SessionStore::open_default_readonly()
                 .ok()
-                .and_then(|st| st.search_history(&query, 8).ok())
+                .and_then(|st| st.search_history(&query, 12).ok())
                 .unwrap_or_default();
             if cancel.load(Ordering::SeqCst) {
                 return;
             }
-            let files = search_workspace_files_cancellable(&root, &query, 12, &cancel);
+            let filenames = search_workspace_filenames_cancellable(&root, &query, 20, &cancel);
+            if cancel.load(Ordering::SeqCst) {
+                return;
+            }
+            let files = search_workspace_files_cancellable(&root, &query, 16, &cancel);
             if cancel.load(Ordering::SeqCst) {
                 return;
             }
             let _ = tx.send(BgResult::SearchDone {
                 seq,
                 history,
+                filenames,
                 files,
             });
             ctx.request_repaint();
@@ -1600,6 +1895,36 @@ impl GeminiDockApp {
         });
     }
 
+    fn trigger_api_key_test(&mut self, api_key: String) {
+        self.api_key_test = ConnTestState::Testing;
+        let tx = self.bg_tx.clone();
+        let ctx = self.egui_ctx.clone();
+        self.rt.spawn(async move {
+            let res = probe_gemini_api_key(&api_key).await;
+            let (ok, detail) = match res {
+                Ok(info) => (true, info),
+                Err(err) => (false, err),
+            };
+            let _ = tx.send(BgResult::ApiKeyTestDone { ok, detail });
+            ctx.request_repaint();
+        });
+    }
+
+    fn trigger_auth_poll(&mut self) {
+        let tx = self.bg_tx.clone();
+        let ctx = self.egui_ctx.clone();
+        let api_key = self.gemini_api_key.clone();
+        self.rt.spawn_blocking(move || {
+            let cli_ok = GeminiCliBackend::default().resolve_binary().is_ok();
+            let auth_status = probe_gemini_auth_status(api_key.as_deref());
+            let _ = tx.send(BgResult::AuthPollDone {
+                cli_ok,
+                auth_status,
+            });
+            ctx.request_repaint();
+        });
+    }
+
     fn trigger_backend_test(&mut self, kind: BackendKind) {
         match kind {
             BackendKind::GeminiCli => self.gemini_test = ConnTestState::Testing,
@@ -1610,40 +1935,60 @@ impl GeminiDockApp {
         let tx = self.bg_tx.clone();
         let ctx = self.egui_ctx.clone();
         let local_url = self.local_config.base_url.clone();
+        let local_api_key = self.local_config.api_key.clone();
         let gemini_api_key = self.gemini_api_key.clone();
-        let s = tr(self.lang);
+        let lang = self.lang;
+        let s = tr(lang);
         let missing_lbl = s.cli_missing.to_string();
         let auth_required_lbl = s.cli_auth_required.to_string();
+        let installed_verify_lbl = s.cli_installed_verify.to_string();
 
         self.rt.spawn_blocking(move || {
-            let (installed, ok, detail) = match kind {
+            let (installed, ok, detail, auth_status) = match kind {
                 BackendKind::GeminiCli => match GeminiCliBackend::default().resolve_binary() {
                     Ok(bin) => {
                         let (ver_ok, ver_detail) = probe_cli_version(&bin);
+                        let st = probe_gemini_auth_status(gemini_api_key.as_deref());
                         if ver_ok {
-                            if has_configured_gemini_auth(gemini_api_key.as_deref()) {
-                                (true, true, ver_detail)
-                            } else {
-                                (true, false, format!("{ver_detail} · {auth_required_lbl}"))
+                            match st {
+                                GeminiAuthStatus::Configured => (true, true, ver_detail, Some(st)),
+                                GeminiAuthStatus::PossiblyKeyring => (
+                                    true,
+                                    true,
+                                    format!("{ver_detail} · {installed_verify_lbl}"),
+                                    Some(st),
+                                ),
+                                GeminiAuthStatus::Missing => (
+                                    true,
+                                    false,
+                                    format!("{ver_detail} · {auth_required_lbl}"),
+                                    Some(st),
+                                ),
                             }
                         } else {
-                            (true, false, ver_detail)
+                            (true, false, ver_detail, Some(st))
                         }
                     }
-                    Err(_) => (false, false, missing_lbl),
+                    Err(_) => (
+                        false,
+                        false,
+                        missing_lbl,
+                        Some(probe_gemini_auth_status(gemini_api_key.as_deref())),
+                    ),
                 },
                 BackendKind::AntigravityCli => {
                     match AntigravityCliBackend::default().resolve_binary() {
                         Ok(bin) => {
                             let (ver_ok, ver_detail) = probe_cli_version(&bin);
-                            (true, ver_ok, ver_detail)
+                            (true, ver_ok, ver_detail, None)
                         }
-                        Err(_) => (false, false, missing_lbl),
+                        Err(_) => (false, false, missing_lbl, None),
                     }
                 }
                 BackendKind::LocalOpenAi => {
-                    let (ok, detail) = probe_local_openai(&local_url);
-                    (ok, ok, detail)
+                    let (ok, detail) =
+                        probe_local_openai(&local_url, local_api_key.as_deref(), tr(lang));
+                    (ok, ok, detail, None)
                 }
             };
             let _ = tx.send(BgResult::BackendTestDone {
@@ -1651,6 +1996,7 @@ impl GeminiDockApp {
                 installed,
                 ok,
                 detail,
+                auth_status,
             });
             ctx.request_repaint();
         });
@@ -1665,34 +2011,84 @@ impl GeminiDockApp {
             self.egui_ctx
                 .send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
         }
-        let s = tr(self.lang);
-        let title = match target {
-            FolderPickTarget::Workspace => s.settings_workspace,
-            FolderPickTarget::AllowedRoot => s.settings_allowed_folders,
-        }
-        .to_string();
         let initial = Some(self.workspace_root.clone());
         let tx = self.bg_tx.clone();
         let ctx = self.egui_ctx.clone();
 
         self.rt.spawn_blocking(move || {
-            let picked = pick_folder_dialog(initial.as_deref(), &title);
-            let _ = tx.send(BgResult::FolderPicked {
-                target,
-                path: picked,
-            });
+            let result = pick_folder_dialog_checked(initial.as_deref());
+            let _ = tx.send(BgResult::FolderPicked { target, result });
             ctx.request_repaint();
         });
     }
 
-    /// Installs `@google/gemini-cli` silently in the background without popping a raw terminal.
+    fn trigger_file_picker(&mut self) {
+        if self.folder_picker_busy {
+            return;
+        }
+        self.folder_picker_busy = true;
+        if self.always_on_top {
+            self.egui_ctx
+                .send_viewport_cmd(ViewportCommand::WindowLevel(WindowLevel::Normal));
+        }
+        let initial = Some(self.workspace_root.clone());
+        let tx = self.bg_tx.clone();
+        let ctx = self.egui_ctx.clone();
+
+        self.rt.spawn_blocking(move || {
+            let result = pick_file_dialog_checked(initial.as_deref());
+            let _ = tx.send(BgResult::FilePicked { result });
+            ctx.request_repaint();
+        });
+    }
+
+    fn attach_user_file(&mut self, raw_path: PathBuf) {
+        let s = tr(self.lang);
+        let path = match self.security_guard.validate_user_attached_path(&raw_path) {
+            Ok(valid) => valid,
+            Err(_) => {
+                self.set_toast(s.toast_path_blocked);
+                return;
+            }
+        };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string());
+        let tex = if std::fs::metadata(&path).is_ok_and(|m| m.len() <= 10 * 1024 * 1024) {
+            image::open(&path).ok().map(|dyn_img| {
+                let thumb = dyn_img
+                    .thumbnail(MAX_THUMBNAIL_PX, MAX_THUMBNAIL_PX)
+                    .to_rgba8();
+                let size = [thumb.width() as usize, thumb.height() as usize];
+                let color_img = ColorImage::from_rgba_unmultiplied(size, thumb.as_raw());
+                self.egui_ctx
+                    .load_texture(&name, color_img, egui::TextureOptions::LINEAR)
+            })
+        } else {
+            None
+        };
+        self.chips.push(AttachmentChip {
+            label: name,
+            path: Some(path),
+            inline_text: None,
+            texture: tex,
+            is_temp_clipboard: false,
+        });
+        self.set_toast(s.toast_file_attached);
+    }
+
+    /// Installs `@google/gemini-cli` silently in the background with timeout & cancel support.
     fn trigger_in_app_gemini_install(&mut self) {
         if matches!(self.gemini_install_state, InstallState::Installing) {
             return;
         }
         self.gemini_install_state = InstallState::Installing;
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.gemini_install_cancel = Arc::clone(&cancel);
         let tx = self.bg_tx.clone();
         let ctx = self.egui_ctx.clone();
+        let path_missing_msg = tr(self.lang).install_path_missing.to_string();
 
         self.rt.spawn_blocking(move || {
             let mut probe = hidden_npm_command(&["--version"]);
@@ -1701,6 +2097,7 @@ impl GeminiDockApp {
                 let _ = tx.send(BgResult::GeminiInstallDone {
                     ok: false,
                     node_missing: true,
+                    cancelled: false,
                     detail: String::new(),
                 });
                 ctx.request_repaint();
@@ -1708,59 +2105,106 @@ impl GeminiDockApp {
             }
 
             let mut install = build_gemini_install_command();
-            match install.output() {
-                Ok(out) if out.status.success() => {
-                    match GeminiCliBackend::default().resolve_binary() {
-                        Ok(bin) => {
-                            let (ver_ok, detail) = probe_cli_version(&bin);
-                            let _ = tx.send(BgResult::GeminiInstallDone {
-                                ok: ver_ok,
-                                node_missing: false,
-                                detail,
-                            });
-                        }
-                        Err(_) => {
-                            let _ = tx.send(BgResult::GeminiInstallDone {
-                                ok: false,
-                                node_missing: false,
-                                detail: "Installed, but gemini binary not found in PATH"
-                                    .to_string(),
-                            });
-                        }
+            install
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped());
+            let Ok(mut child) = install.spawn() else {
+                let _ = tx.send(BgResult::GeminiInstallDone {
+                    ok: false,
+                    node_missing: false,
+                    cancelled: false,
+                    detail: "Failed to spawn npm install".to_string(),
+                });
+                ctx.request_repaint();
+                return;
+            };
+
+            let started = Instant::now();
+            let timeout = Duration::from_secs(180);
+            let exit_status = loop {
+                if cancel.load(Ordering::SeqCst) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = tx.send(BgResult::GeminiInstallDone {
+                        ok: false,
+                        node_missing: false,
+                        cancelled: true,
+                        detail: String::new(),
+                    });
+                    ctx.request_repaint();
+                    return;
+                }
+                if started.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = tx.send(BgResult::GeminiInstallDone {
+                        ok: false,
+                        node_missing: false,
+                        cancelled: false,
+                        detail: "npm install timed out (180s)".to_string(),
+                    });
+                    ctx.request_repaint();
+                    return;
+                }
+                match child.try_wait() {
+                    Ok(Some(st)) => break Some(st),
+                    Ok(None) => std::thread::sleep(Duration::from_millis(120)),
+                    Err(_) => break None,
+                }
+            };
+
+            let mut stderr_buf = String::new();
+            let mut stdout_buf = String::new();
+            if let Some(mut se) = child.stderr.take() {
+                let _ = se.read_to_string(&mut stderr_buf);
+            }
+            if let Some(mut so) = child.stdout.take() {
+                let _ = so.read_to_string(&mut stdout_buf);
+            }
+
+            if exit_status.is_some_and(|st| st.success()) {
+                match GeminiCliBackend::default().resolve_binary() {
+                    Ok(bin) => {
+                        let (ver_ok, detail) = probe_cli_version(&bin);
+                        let _ = tx.send(BgResult::GeminiInstallDone {
+                            ok: ver_ok,
+                            node_missing: false,
+                            cancelled: false,
+                            detail,
+                        });
+                    }
+                    Err(_) => {
+                        let _ = tx.send(BgResult::GeminiInstallDone {
+                            ok: false,
+                            node_missing: false,
+                            cancelled: false,
+                            detail: path_missing_msg,
+                        });
                     }
                 }
-                Ok(out) => {
-                    let err = String::from_utf8_lossy(&out.stderr);
-                    let fallback = String::from_utf8_lossy(&out.stdout);
-                    let msg = err
-                        .lines()
-                        .chain(fallback.lines())
-                        .find(|l| !l.trim().is_empty())
-                        .unwrap_or("npm install failed")
-                        .trim()
-                        .chars()
-                        .take(72)
-                        .collect();
-                    let _ = tx.send(BgResult::GeminiInstallDone {
-                        ok: false,
-                        node_missing: false,
-                        detail: msg,
-                    });
-                }
-                Err(e) => {
-                    let _ = tx.send(BgResult::GeminiInstallDone {
-                        ok: false,
-                        node_missing: false,
-                        detail: e.to_string(),
-                    });
-                }
+            } else {
+                let msg = stderr_buf
+                    .lines()
+                    .chain(stdout_buf.lines())
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("npm install failed")
+                    .trim()
+                    .chars()
+                    .take(80)
+                    .collect();
+                let _ = tx.send(BgResult::GeminiInstallDone {
+                    ok: false,
+                    node_missing: false,
+                    cancelled: false,
+                    detail: msg,
+                });
             }
             ctx.request_repaint();
         });
     }
 
-    /// 100% TOS-safe: launches the exact resolved official `gemini` CLI for Google sign-in.
-    /// If `gemini` is not installed yet, installs silently in-app instead of opening raw cmd.
+    /// 100% TOS-safe: launches the exact resolved official `gemini` CLI in a dedicated trusted
+    /// auth directory (never `$HOME`/`%USERPROFILE%`) so users see zero home-dir or trust warnings.
     fn launch_official_gemini_signin(&mut self) {
         let Ok(bin_path) = GeminiCliBackend::default().resolve_binary() else {
             self.gemini_cli_ok = false;
@@ -1771,24 +2215,56 @@ impl GeminiDockApp {
         self.gemini_signin_hint_shown = true;
         let s = tr(self.lang);
         let bin_str = bin_path.display().to_string();
+        let auth_dir = ensure_cli_auth_dir();
+        let node_dir = find_node_bin_dir();
+        let header_line = s.connect_google_steps;
 
         let launched = {
             #[cfg(target_os = "windows")]
             {
                 use std::os::windows::process::CommandExt;
-                const SIGNIN_CMD: &str =
-                    r#"/C start "Gemini CLI - Google Sign In" cmd /K call "%GEMINI_DOCK_BIN%""#;
-                let mut cmd = Command::new("cmd");
-                cmd.env("GEMINI_DOCK_BIN", &bin_str).raw_arg(SIGNIN_CMD);
-                apply_no_window_std(&mut cmd);
+                const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
+                let mut cmd = Command::new("cmd.exe");
+                cmd.current_dir(&auth_dir)
+                    .env("GEMINI_DOCK_BIN", &bin_str)
+                    .env("GEMINI_DOCK_STEPS", header_line)
+                    .env("GEMINI_CLI_TRUST_WORKSPACE", "true")
+                    .env("GEMINI_CLI_NO_RELAUNCH", "true");
+                prepend_path_dirs(&mut cmd, bin_path.parent(), node_dir.as_deref());
+                const SIGNIN_ARGS: &str = concat!(
+                    r#"/D /K "chcp 65001>nul & title Gemini CLI - Google Sign In"#,
+                    r#" & echo. & echo %GEMINI_DOCK_STEPS% & echo. & "%GEMINI_DOCK_BIN%"""#
+                );
+                cmd.raw_arg(SIGNIN_ARGS);
+                cmd.creation_flags(CREATE_NEW_CONSOLE);
                 cmd.spawn().is_ok()
             }
             #[cfg(target_os = "macos")]
             {
-                let sh_single = bin_str.replace('\'', "'\\''");
-                let apple_escaped = sh_single.replace('\\', "\\\\").replace('"', "\\\"");
+                let sh_bin = bin_str.replace('\'', "'\\''");
+                let sh_dir = auth_dir.display().to_string().replace('\'', "'\\''");
+                let sh_hdr = header_line.replace('\'', "'\\''");
+                let mut extra_path = Vec::new();
+                if let Some(p) = bin_path.parent() {
+                    extra_path.push(p.display().to_string());
+                }
+                if let Some(ref nd) = node_dir {
+                    extra_path.push(nd.display().to_string());
+                }
+                let path_prefix = if extra_path.is_empty() {
+                    String::new()
+                } else {
+                    format!(
+                        "export PATH='{}':\"$PATH\"; ",
+                        extra_path.join(":").replace('\'', "'\\''")
+                    )
+                };
+                let script = format!(
+                    "cd '{sh_dir}' && {path_prefix}export GEMINI_CLI_TRUST_WORKSPACE=true GEMINI_CLI_NO_RELAUNCH=true; printf '\\n%s\\n\\n' '{sh_hdr}'; '{sh_bin}'"
+                );
+                let apple_escaped = script.replace('\\', "\\\\").replace('"', "\\\"");
                 let apple =
-                    format!("tell application \"Terminal\" to do script \"'{apple_escaped}'\"");
+                    format!("tell application \"Terminal\" to do script \"{apple_escaped}\"");
                 Command::new("osascript")
                     .args(["-e", &apple])
                     .spawn()
@@ -1796,11 +2272,18 @@ impl GeminiDockApp {
             }
             #[cfg(all(unix, not(target_os = "macos")))]
             {
-                launch_unix_terminal_for_binary(&bin_path)
+                launch_unix_terminal_for_binary(
+                    &bin_path,
+                    &auth_dir,
+                    node_dir.as_deref(),
+                    header_line,
+                )
             }
         };
 
         if launched {
+            self.gemini_signin_polling = true;
+            self.last_auth_poll = Instant::now();
             self.set_toast(s.login_opened_terminal);
         } else {
             self.egui_ctx.copy_text(bin_str);
@@ -1819,7 +2302,7 @@ impl GeminiDockApp {
 
         self.rt.spawn_blocking(move || {
             let result = tools_arc
-                .run_shell(&cmd, approved, 512, 15_000)
+                .run_shell(&cmd, approved, 2048, 60_000)
                 .map_err(|e| e.to_string());
             let _ = tx.send(BgResult::ShellDone { cmd, result });
             ctx.request_repaint();
@@ -2242,6 +2725,12 @@ impl GeminiDockApp {
         let primary_model = self.model_id.clone();
         let local_cfg = self.local_config.clone();
         let egui_ctx = self.egui_ctx.clone();
+        let direct_api_key = req
+            .gemini_api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty() && primary_kind == BackendKind::GeminiCli)
+            .map(ToString::to_string);
 
         self.rt.spawn(async move {
             let (tx, mut rx) = mpsc::channel::<StreamEvent>(64);
@@ -2255,9 +2744,44 @@ impl GeminiDockApp {
                     }
                 }
             });
-            let _ = fallback_chain
-                .send_with_fallback(primary_kind, primary_model, local_cfg, req, tx, cancel)
-                .await;
+            if let Some(api_key) = direct_api_key {
+                let direct = GeminiDirectApiBackend::new(api_key.clone(), primary_model.clone());
+                let res = direct
+                    .send_message(req.clone(), tx.clone(), Arc::clone(&cancel))
+                    .await;
+                if let Err(err) = res {
+                    if fallback_chain.enabled
+                        && err.is_fallback_eligible()
+                        && primary_model != "gemini-2.5-flash"
+                    {
+                        let _ = tx
+                            .send(StreamEvent::FallbackNotice {
+                                from: primary_model.clone(),
+                                to: "gemini-2.5-flash".to_string(),
+                                reason: err.to_string(),
+                            })
+                            .await;
+                        let mut flash_req = req;
+                        flash_req.model = Some("gemini-2.5-flash".to_string());
+                        let flash_direct =
+                            GeminiDirectApiBackend::new(api_key, "gemini-2.5-flash".to_string());
+                        if let Err(e2) = flash_direct
+                            .send_message(flash_req, tx.clone(), cancel)
+                            .await
+                        {
+                            let _ = tx.send(StreamEvent::Error(e2.to_string())).await;
+                            let _ = tx.send(StreamEvent::Done).await;
+                        }
+                    } else {
+                        let _ = tx.send(StreamEvent::Error(err.to_string())).await;
+                        let _ = tx.send(StreamEvent::Done).await;
+                    }
+                }
+            } else {
+                let _ = fallback_chain
+                    .send_with_fallback(primary_kind, primary_model, local_cfg, req, tx, cancel)
+                    .await;
+            }
             let _ = fwd.await;
             egui_ctx.request_repaint();
         });
@@ -2641,28 +3165,82 @@ impl GeminiDockApp {
                         .clicked()
                         {
                             self.docked_right = !self.docked_right;
+                            let ppp = ctx.pixels_per_point().max(1.0);
                             if self.docked_right {
+                                if let (Some(pos), Some(sz)) =
+                                    (self.last_known_outer_pos, self.last_known_inner_size)
+                                {
+                                    self.pre_dock_rect = Some((pos, sz));
+                                }
                                 self.is_maximized = false;
                                 ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
                                 let mon =
                                     ctx.input(|i| i.viewport().monitor_size.map(|m| (m.x, m.y)));
-                                let r = right_dock_rect_for_monitor(
-                                    SIDEBAR_DOCK_WIDTH,
-                                    true,
-                                    ctx.pixels_per_point(),
-                                    mon,
-                                );
-                                ctx.send_viewport_cmd(ViewportCommand::OuterPosition(Pos2::new(
-                                    r.x, r.y,
-                                )));
-                                ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(
-                                    r.width, r.height,
-                                )));
+                                let r =
+                                    right_dock_rect_for_monitor(SIDEBAR_DOCK_WIDTH, true, ppp, mon);
+                                let applied_px = self.native_hwnd.is_some_and(|hwnd| {
+                                    set_window_outer_rect_px(
+                                        hwnd,
+                                        (r.x * ppp).round() as i32,
+                                        (r.y * ppp).round() as i32,
+                                        (r.width * ppp).round() as i32,
+                                        (r.height * ppp).round() as i32,
+                                    )
+                                });
+                                if !applied_px {
+                                    ctx.send_viewport_cmd(ViewportCommand::OuterPosition(
+                                        Pos2::new(r.x, r.y),
+                                    ));
+                                    ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(
+                                        r.width, r.height,
+                                    )));
+                                }
                             } else {
-                                ctx.send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(
-                                    WIDE_DEFAULT_WIDTH,
-                                    WIDE_DEFAULT_HEIGHT,
-                                )));
+                                let wa = primary_monitor_work_area_pt();
+                                let (max_w, max_h) = wa
+                                    .map(|(w, h)| ((w * 0.88).max(400.0), (h * 0.88).max(420.0)))
+                                    .unwrap_or((WIDE_DEFAULT_WIDTH, WIDE_DEFAULT_HEIGHT));
+                                let (restore_pos, restore_sz) =
+                                    if let Some((prev_pos, prev_sz)) = self.pre_dock_rect.take() {
+                                        let w = prev_sz.x.clamp(400.0, max_w);
+                                        let h = prev_sz.y.clamp(420.0, max_h);
+                                        let (x, y) = if let Some((wa_w, wa_h)) = wa {
+                                            (
+                                                prev_pos.x.clamp(0.0, (wa_w - w).max(0.0)),
+                                                prev_pos.y.clamp(0.0, (wa_h - h).max(0.0)),
+                                            )
+                                        } else {
+                                            (prev_pos.x.max(0.0), prev_pos.y.max(0.0))
+                                        };
+                                        (Pos2::new(x, y), Vec2::new(w, h))
+                                    } else {
+                                        let w = WIDE_DEFAULT_WIDTH.min(max_w);
+                                        let h = WIDE_DEFAULT_HEIGHT.min(max_h);
+                                        let (x, y) = wa
+                                            .map(|(wa_w, wa_h)| {
+                                                (
+                                                    ((wa_w - w) * 0.5).max(0.0),
+                                                    ((wa_h - h) * 0.5).max(0.0),
+                                                )
+                                            })
+                                            .unwrap_or((80.0, 60.0));
+                                        (Pos2::new(x, y), Vec2::new(w, h))
+                                    };
+                                let applied_px = self.native_hwnd.is_some_and(|hwnd| {
+                                    set_window_outer_rect_px(
+                                        hwnd,
+                                        (restore_pos.x * ppp).round() as i32,
+                                        (restore_pos.y * ppp).round() as i32,
+                                        (restore_sz.x * ppp).round() as i32,
+                                        (restore_sz.y * ppp).round() as i32,
+                                    )
+                                });
+                                if !applied_px {
+                                    ctx.send_viewport_cmd(ViewportCommand::OuterPosition(
+                                        restore_pos,
+                                    ));
+                                    ctx.send_viewport_cmd(ViewportCommand::InnerSize(restore_sz));
+                                }
                             }
                         }
 
@@ -2702,8 +3280,9 @@ impl GeminiDockApp {
             return p.red;
         }
         match self.backend_kind {
-            BackendKind::GeminiCli if self.gemini_cli_ok => p.green,
+            BackendKind::GeminiCli if self.is_gemini_ready() => p.green,
             BackendKind::AntigravityCli if self.agy_cli_ok => p.green,
+            BackendKind::LocalOpenAi if matches!(self.local_test, ConnTestState::Ok(_)) => p.green,
             BackendKind::LocalOpenAi => p.accent,
             _ => p.amber,
         }
@@ -2735,10 +3314,28 @@ impl GeminiDockApp {
     }
 
     fn open_saved_session(&mut self, session_id: i64) {
+        let s = tr(self.lang);
+        let session_ws = self
+            .saved_sessions
+            .iter()
+            .find(|r| r.id == session_id)
+            .map(|r| r.workspace_root.clone())
+            .unwrap_or_default();
+
         let Some(ref store) = self.store else {
             return;
         };
         if let Ok(msgs) = store.load_messages(session_id) {
+            if !session_ws.trim().is_empty() {
+                let ws_path = PathBuf::from(session_ws.trim());
+                if !same_path_entry(&ws_path, &self.workspace_root) {
+                    if ws_path.is_dir() {
+                        self.reload_workspace(ws_path);
+                    } else {
+                        self.set_toast(s.toast_session_workspace_missing);
+                    }
+                }
+            }
             self.swarm_active_session = false;
             self.swarm.reset_dynamic(&[]);
             let w = self.swarm.active_worker_mut();
@@ -3210,7 +3807,6 @@ impl GeminiDockApp {
         let avail_w = ui.available_width();
         let content_w = avail_w.min(720.0);
         let side_pad = ((avail_w - content_w) * 0.5).max(0.0);
-        let narrow = content_w < 540.0;
 
         ScrollArea::vertical()
             .id_salt("onboarding_scroll")
@@ -3311,7 +3907,7 @@ impl GeminiDockApp {
                             });
                         });
 
-                        // Section 2: Connect AI Backend
+                        // Section 2: Connect AI Backend (API Key Primary + Google CLI + Collapsible Other)
                         section_frame().show(ui, |ui| {
                             let inner_w = (content_w - SPACE_CARD_PAD * 2.0).max(200.0);
                             ui.set_width(inner_w);
@@ -3326,6 +3922,9 @@ impl GeminiDockApp {
                                     if theme::ghost_button(ui, s.refresh_btn, &p).clicked() {
                                         self.gemini_cli_ok =
                                             GeminiCliBackend::default().resolve_binary().is_ok();
+                                        self.gemini_auth_status = probe_gemini_auth_status(
+                                            self.gemini_api_key.as_deref(),
+                                        );
                                         self.agy_cli_ok = AntigravityCliBackend::default()
                                             .resolve_binary()
                                             .is_ok();
@@ -3334,44 +3933,16 @@ impl GeminiDockApp {
                             });
                             ui.add_space(6.0);
 
-                            let mut select_backend: Option<BackendKind> = None;
-                            let mut trigger_gemini_action = false;
+                            // Primary Option 1: Direct Official Gemini API Key (Zero Node / Terminal)
+                            self.draw_direct_api_key_card(ui, inner_w, p);
+                            ui.add_space(SPACE_CONTROL_GAP);
 
-                            if narrow {
-                                self.draw_onboarding_backend_cards(
-                                    ui,
-                                    inner_w,
-                                    true,
-                                    p,
-                                    &mut select_backend,
-                                    &mut trigger_gemini_action,
-                                );
-                            } else {
-                                let card_w = ((inner_w - SPACE_CARD_GAP * 2.0) / 3.0).max(160.0);
-                                ui.horizontal_top(|ui| {
-                                    ui.spacing_mut().item_spacing.x = SPACE_CARD_GAP;
-                                    self.draw_onboarding_backend_cards(
-                                        ui,
-                                        card_w,
-                                        false,
-                                        p,
-                                        &mut select_backend,
-                                        &mut trigger_gemini_action,
-                                    );
-                                });
-                            }
+                            // Primary Option 2: Google Account Sign-In (Free Gemini CLI)
+                            self.draw_google_cli_card(ui, ctx, inner_w, p);
+                            ui.add_space(SPACE_CONTROL_GAP);
 
-                            if let Some(bk) = select_backend {
-                                self.set_backend(bk);
-                            }
-                            if trigger_gemini_action {
-                                if self.gemini_cli_ok {
-                                    self.launch_official_gemini_signin();
-                                } else {
-                                    self.trigger_in_app_gemini_install();
-                                }
-                            }
-                            draw_install_status_inline(ui, &self.gemini_install_state, s, p);
+                            // Collapsible Other Backends (Local AI + Antigravity CLI)
+                            self.draw_other_backends_collapsible(ui, inner_w, p);
                         });
 
                         // Section 3: Workspace Folder + Primary Cobalt CTA
@@ -3384,6 +3955,17 @@ impl GeminiDockApp {
                                     .strong()
                                     .color(p.text_primary),
                             );
+                            if self.workspace_is_unsafe_cwd {
+                                ui.add_space(3.0);
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(s.workspace_unsafe_hint)
+                                            .size(FONT_META)
+                                            .color(p.amber),
+                                    )
+                                    .wrap(),
+                                );
+                            }
                             ui.add_space(6.0);
                             ui.allocate_ui_with_layout(
                                 Vec2::new(inner_w, CONTROL_HEIGHT),
@@ -3393,7 +3975,7 @@ impl GeminiDockApp {
                                     if theme::secondary_button(ui, s.workspace_apply_btn, &p)
                                         .clicked()
                                     {
-                                        let cand = PathBuf::from(self.workspace_input.trim());
+                                        let cand = expand_tilde(self.workspace_input.trim());
                                         if cand.is_dir() {
                                             self.reload_workspace(cand);
                                             self.set_toast(s.toast_workspace_updated);
@@ -3429,9 +4011,18 @@ impl GeminiDockApp {
                             ui.add_space(8.0);
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if theme::primary_button(ui, s.setup_start_btn, &p).clicked() {
-                                    let cand = PathBuf::from(self.workspace_input.trim());
-                                    if cand.is_dir() && cand != self.workspace_root {
-                                        self.reload_workspace(cand);
+                                    let raw = self.workspace_input.trim();
+                                    if !raw.is_empty() {
+                                        let cand = expand_tilde(raw);
+                                        if !cand.is_dir() {
+                                            self.set_toast(s.toast_workspace_invalid);
+                                            return;
+                                        }
+                                        if !same_path_entry(&cand, &self.workspace_root)
+                                            || self.workspace_is_unsafe_cwd
+                                        {
+                                            self.reload_workspace(cand);
+                                        }
                                     }
                                     self.show_onboarding = false;
                                     self.persist_settings();
@@ -3444,127 +4035,464 @@ impl GeminiDockApp {
             });
     }
 
-    fn draw_onboarding_backend_cards(
-        &self,
+    fn draw_direct_api_key_card(&mut self, ui: &mut egui::Ui, inner_w: f32, p: Palette) {
+        let s = tr(self.lang);
+        let has_key = self.has_direct_gemini_api_key();
+        let active = self.backend_kind == BackendKind::GeminiCli && has_key;
+        let dot_col = match &self.api_key_test {
+            ConnTestState::Ok(_) => p.green,
+            ConnTestState::Failed(_) => p.red,
+            _ if has_key => p.green,
+            _ => p.accent,
+        };
+
+        settings_backend_frame(&p, active).show(ui, |ui| {
+            ui.set_width((inner_w - 32.0).max(160.0));
+            ui.add_space(6.0);
+            centered_row(ui, CONTROL_HEIGHT, |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                paint_status_dot(ui, dot_col);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(s.connect_api_key_title)
+                            .strong()
+                            .size(FONT_CONTROL)
+                            .color(p.text_primary),
+                    )
+                    .wrap(),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if matches!(self.api_key_test, ConnTestState::Ok(_)) || has_key {
+                        active_tag(ui, &format!("{} ✓", s.cli_connected), p);
+                    }
+                });
+            });
+            ui.add_space(4.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(s.connect_api_key_desc)
+                        .size(FONT_META)
+                        .color(p.text_secondary),
+                )
+                .wrap(),
+            );
+            ui.add_space(4.0);
+            ui.hyperlink_to(
+                RichText::new(s.connect_api_key_get_link)
+                    .size(FONT_META)
+                    .color(p.accent),
+                "https://aistudio.google.com/apikey",
+            );
+            ui.add_space(8.0);
+
+            ui.allocate_ui_with_layout(
+                Vec2::new(ui.available_width(), CONTROL_HEIGHT),
+                Layout::right_to_left(Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                    if has_key && theme::ghost_button(ui, s.clear_btn, &p).clicked() {
+                        self.gemini_api_key = None;
+                        self.gemini_api_key_input.clear();
+                        self.api_key_test = ConnTestState::Idle;
+                        self.gemini_auth_status = probe_gemini_auth_status(None);
+                        if !self.show_onboarding {
+                            self.persist_settings();
+                        }
+                        self.set_toast(s.toast_settings_saved);
+                    }
+                    if theme::primary_button(ui, s.connect_api_key_save_test, &p).clicked() {
+                        let clean = self.gemini_api_key_input.trim().to_string();
+                        if clean.is_empty() {
+                            self.gemini_api_key = None;
+                            self.api_key_test = ConnTestState::Idle;
+                            self.gemini_auth_status = probe_gemini_auth_status(None);
+                            if !self.show_onboarding {
+                                self.persist_settings();
+                            }
+                            self.set_toast(s.toast_settings_saved);
+                        } else {
+                            self.gemini_api_key = Some(clean.clone());
+                            self.set_backend(BackendKind::GeminiCli);
+                            if !self.show_onboarding {
+                                self.persist_settings();
+                            }
+                            self.trigger_api_key_test(clean);
+                        }
+                    }
+                    tonal_text_edit(
+                        ui,
+                        "direct_gemini_api_key_input",
+                        &mut self.gemini_api_key_input,
+                        "AIza...",
+                        f32::INFINITY,
+                        true,
+                        p,
+                    );
+                },
+            );
+            draw_conn_test_state_block(ui, &self.api_key_test, s, p);
+            ui.add_space(6.0);
+        });
+    }
+
+    fn draw_google_cli_card(
+        &mut self,
         ui: &mut egui::Ui,
-        card_w: f32,
-        vertical: bool,
+        ctx: &egui::Context,
+        inner_w: f32,
         p: Palette,
-        select_backend: &mut Option<BackendKind>,
-        trigger_gemini_action: &mut bool,
     ) {
         let s = tr(self.lang);
-        let cards = [
-            (
-                BackendKind::GeminiCli,
-                "Gemini CLI",
-                s.setup_gemini_desc,
-                Some(self.gemini_cli_ok),
-            ),
-            (
-                BackendKind::AntigravityCli,
-                "Antigravity CLI",
-                s.setup_agy_desc,
-                Some(self.agy_cli_ok),
-            ),
-            (
-                BackendKind::LocalOpenAi,
-                s.onboarding_use_local,
-                s.setup_local_desc,
-                None,
-            ),
-        ];
+        let cli_authed = self.gemini_cli_ok
+            && (self.gemini_auth_status == GeminiAuthStatus::Configured
+                || matches!(self.gemini_test, ConnTestState::Ok(_)));
+        let active =
+            self.backend_kind == BackendKind::GeminiCli && !self.has_direct_gemini_api_key();
+        let (dot_col, status_lbl, status_col) = if !self.gemini_cli_ok {
+            (p.amber, s.cli_missing, p.text_muted)
+        } else if cli_authed {
+            (p.green, s.cli_connected, p.green)
+        } else if self.gemini_auth_status == GeminiAuthStatus::PossiblyKeyring {
+            (p.amber, s.cli_installed_verify, p.amber)
+        } else {
+            (p.amber, s.cli_auth_required, p.amber)
+        };
 
-        for (kind, title, desc, cli_ok) in cards {
-            let selected = self.backend_kind == kind;
-            let frame = Frame::none()
-                .fill(p.bg_canvas)
-                .rounding(Rounding::same(RADIUS_CARD))
-                .inner_margin(Margin::same(12.0))
-                .stroke(if selected {
-                    Stroke::new(1.0_f32, p.accent)
-                } else {
-                    Stroke::new(1.0_f32, p.border_subtle)
+        settings_backend_frame(&p, active).show(ui, |ui| {
+            ui.set_width((inner_w - 32.0).max(160.0));
+            ui.add_space(6.0);
+            centered_row(ui, CONTROL_HEIGHT, |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                paint_status_dot(ui, dot_col);
+                ui.label(
+                    RichText::new(s.connect_google_title)
+                        .strong()
+                        .size(FONT_CONTROL)
+                        .color(p.text_primary),
+                );
+                ui.label(RichText::new(status_lbl).size(FONT_META).color(status_col));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if active {
+                        active_tag(ui, s.login_active_badge, p);
+                    } else if theme::ghost_button(ui, s.login_use_backend_btn, &p).clicked() {
+                        self.set_backend(BackendKind::GeminiCli);
+                    }
                 });
+            });
+            ui.add_space(6.0);
 
-            let resp = frame
+            // Clear 3-step inline explanation BEFORE clicking
+            let steps_fill = if self.gemini_signin_hint_shown {
+                p.accent_tint
+            } else if p.is_dark() {
+                p.bg_surface_elevated
+            } else {
+                p.bg_surface
+            };
+            Frame::none()
+                .fill(steps_fill)
+                .rounding(Rounding::same(RADIUS_BTN))
+                .inner_margin(Margin::symmetric(10.0, 6.0))
                 .show(ui, |ui| {
-                    ui.vertical(|ui| {
-                        ui.set_width((card_w - 24.0).max(120.0));
-                        ui.set_min_height(96.0);
-                        centered_row(ui, 20.0, |ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            let dot_col = match cli_ok {
-                                Some(true) => p.green,
-                                Some(false) => p.amber,
-                                None => p.accent,
-                            };
-                            paint_status_dot(ui, dot_col);
+                    ui.set_width(ui.available_width());
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(s.connect_google_steps)
+                                .size(FONT_META)
+                                .color(p.text_secondary),
+                        )
+                        .wrap(),
+                    );
+                });
+            ui.add_space(8.0);
+
+            if !self.gemini_cli_ok {
+                Frame::none()
+                    .fill(p.bg_code_body)
+                    .rounding(Rounding::same(RADIUS_BTN))
+                    .inner_margin(Margin::symmetric(10.0, 5.0))
+                    .show(ui, |ui| {
+                        centered_row(ui, 26.0, |ui| {
                             ui.label(
-                                RichText::new(title)
-                                    .size(FONT_CONTROL)
-                                    .strong()
+                                RichText::new(GEMINI_CLI_INSTALL_CMD)
+                                    .monospace()
+                                    .size(FONT_META)
                                     .color(p.text_primary),
                             );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if theme::ghost_button(ui, s.copy_btn, &p).clicked() {
+                                    ctx.copy_text(GEMINI_CLI_INSTALL_CMD.to_string());
+                                    self.set_toast(s.toast_install_cmd_copied);
+                                }
+                            });
                         });
-                        ui.add_space(3.0);
-                        if let Some(ok) = cli_ok {
-                            ui.label(
-                                RichText::new(if ok { s.cli_connected } else { s.cli_missing })
-                                    .size(FONT_META)
-                                    .color(if ok { p.green } else { p.text_muted }),
-                            );
-                        } else {
-                            ui.label(
-                                RichText::new(s.login_ok)
-                                    .size(FONT_META)
-                                    .color(p.text_muted),
-                            );
-                        }
-                        ui.add_space(3.0);
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(desc).size(FONT_META).color(p.text_secondary),
-                            )
-                            .wrap(),
-                        );
-                        ui.add_space(SPACE_CONTROL_GAP);
-
-                        if kind == BackendKind::GeminiCli {
-                            let btn_lbl = if self.gemini_cli_ok {
-                                s.login_official_signin_btn
-                            } else {
-                                s.login_install_btn
-                            };
-                            if theme::secondary_button(ui, btn_lbl, &p).clicked() {
-                                *select_backend = Some(kind);
-                                *trigger_gemini_action = true;
-                            }
-                        } else if selected {
-                            ui.label(
-                                RichText::new(s.login_active_badge)
-                                    .size(FONT_META)
-                                    .strong()
-                                    .color(p.accent),
-                            );
-                        } else if theme::ghost_button(ui, s.login_use_backend_btn, &p).clicked() {
-                            *select_backend = Some(kind);
-                        }
                     });
-                })
-                .response
-                .interact(Sense::click());
-
-            if resp.hovered() {
-                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-            }
-            if resp.clicked() {
-                *select_backend = Some(kind);
-            }
-            if vertical {
                 ui.add_space(SPACE_CONTROL_GAP);
             }
+
+            let is_installing = matches!(self.gemini_install_state, InstallState::Installing);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(SPACE_CONTROL_GAP, 6.0);
+                if self.gemini_cli_ok {
+                    if theme::secondary_button(ui, s.login_official_signin_btn, &p).clicked() {
+                        self.set_backend(BackendKind::GeminiCli);
+                        self.launch_official_gemini_signin();
+                    }
+                } else if is_installing {
+                    if theme::secondary_button(ui, s.cancel_btn, &p).clicked() {
+                        self.gemini_install_cancel.store(true, Ordering::SeqCst);
+                    }
+                } else if theme::secondary_button(ui, s.login_install_btn, &p).clicked() {
+                    self.set_backend(BackendKind::GeminiCli);
+                    self.trigger_in_app_gemini_install();
+                }
+                if theme::secondary_button(ui, s.login_test_btn, &p).clicked() {
+                    self.trigger_backend_test(BackendKind::GeminiCli);
+                }
+            });
+            draw_conn_test_state_block(ui, &self.gemini_test, s, p);
+            let mut copy_node_cmd = false;
+            draw_install_status_inline(ui, &self.gemini_install_state, s, p, &mut copy_node_cmd);
+            if copy_node_cmd {
+                let cmd = node_install_command();
+                ctx.copy_text(cmd.to_string());
+                self.set_toast(s.toast_copied);
+            }
+            ui.add_space(6.0);
+        });
+    }
+
+    fn draw_other_backends_collapsible(&mut self, ui: &mut egui::Ui, inner_w: f32, p: Palette) {
+        let s = tr(self.lang);
+        let arrow = if self.other_backends_expanded {
+            "▾"
+        } else {
+            "▸"
+        };
+        let header_lbl = format!("{arrow}  {}", s.connect_other_toggle);
+        if theme::ghost_button(ui, &header_lbl, &p).clicked() {
+            self.other_backends_expanded = !self.other_backends_expanded;
         }
+        if !self.other_backends_expanded {
+            return;
+        }
+        ui.add_space(6.0);
+
+        // Local OpenAI-Compatible AI Card with 1-click presets
+        let local_active = self.backend_kind == BackendKind::LocalOpenAi;
+        let local_dot = if matches!(self.local_test, ConnTestState::Ok(_)) {
+            p.green
+        } else if matches!(self.local_test, ConnTestState::Failed(_)) {
+            p.red
+        } else {
+            p.accent
+        };
+        settings_backend_frame(&p, local_active).show(ui, |ui| {
+            ui.set_width((inner_w - 32.0).max(160.0));
+            ui.add_space(6.0);
+            centered_row(ui, CONTROL_HEIGHT, |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                paint_status_dot(ui, local_dot);
+                ui.label(
+                    RichText::new(s.settings_local_api)
+                        .strong()
+                        .size(FONT_CONTROL)
+                        .color(p.text_primary),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if local_active {
+                        active_tag(ui, s.login_active_badge, p);
+                    } else if theme::ghost_button(ui, s.login_use_backend_btn, &p).clicked() {
+                        self.set_backend(BackendKind::LocalOpenAi);
+                    }
+                });
+            });
+            ui.add_space(6.0);
+
+            // 1-click presets: Ollama / LM Studio / llama.cpp
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                for (label, url, model) in [
+                    ("Ollama (:11434)", "http://127.0.0.1:11434", "qwen2.5-coder"),
+                    ("LM Studio (:1234)", "http://127.0.0.1:1234", "local-model"),
+                    ("llama.cpp (:8080)", "http://127.0.0.1:8080", "local-model"),
+                ] {
+                    let is_cur = self
+                        .local_config
+                        .base_url
+                        .trim()
+                        .trim_end_matches('/')
+                        .eq_ignore_ascii_case(url);
+                    if tab_btn(ui, label, is_cur, p).clicked() {
+                        self.local_config.base_url = url.to_string();
+                        self.local_config.model = model.to_string();
+                        self.set_backend(BackendKind::LocalOpenAi);
+                        if !self.show_onboarding {
+                            self.persist_settings();
+                        }
+                    }
+                }
+            });
+            ui.add_space(8.0);
+
+            let card_inner_w = ui.available_width();
+            let label_w = 104.0;
+            let field_w = (card_inner_w - label_w - SPACE_CONTROL_GAP).max(140.0);
+
+            centered_row(ui, CONTROL_HEIGHT, |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                ui.add_sized(
+                    Vec2::new(label_w, CONTROL_HEIGHT),
+                    egui::Label::new(
+                        RichText::new(s.login_local_url_label)
+                            .size(FONT_META)
+                            .color(p.text_secondary),
+                    ),
+                );
+                tonal_text_edit(
+                    ui,
+                    "local_url_input",
+                    &mut self.local_config.base_url,
+                    "http://127.0.0.1:11434",
+                    field_w,
+                    false,
+                    p,
+                );
+            });
+            ui.add_space(6.0);
+
+            centered_row(ui, CONTROL_HEIGHT, |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                ui.add_sized(
+                    Vec2::new(label_w, CONTROL_HEIGHT),
+                    egui::Label::new(
+                        RichText::new(s.login_local_model_label)
+                            .size(FONT_META)
+                            .color(p.text_secondary),
+                    ),
+                );
+                tonal_text_edit(
+                    ui,
+                    "local_model_input",
+                    &mut self.local_config.model,
+                    "qwen2.5-coder",
+                    field_w,
+                    false,
+                    p,
+                );
+            });
+            ui.add_space(6.0);
+
+            centered_row(ui, CONTROL_HEIGHT, |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                ui.add_sized(
+                    Vec2::new(label_w, CONTROL_HEIGHT),
+                    egui::Label::new(
+                        RichText::new(s.login_local_api_key)
+                            .size(FONT_META)
+                            .color(p.text_secondary),
+                    ),
+                );
+                tonal_text_edit(
+                    ui,
+                    "local_key_input",
+                    &mut self.local_api_key_input,
+                    "",
+                    field_w,
+                    true,
+                    p,
+                );
+            });
+            ui.add_space(8.0);
+
+            let mut sync_and_save_local = false;
+            let mut run_local_test = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(SPACE_CONTROL_GAP, 6.0);
+                if theme::secondary_button(ui, s.save_btn, &p).clicked() {
+                    sync_and_save_local = true;
+                }
+                if theme::secondary_button(ui, s.login_test_btn, &p).clicked() {
+                    sync_and_save_local = true;
+                    run_local_test = true;
+                }
+            });
+            if sync_and_save_local {
+                let key = self.local_api_key_input.trim();
+                self.local_config.api_key = if key.is_empty() {
+                    None
+                } else {
+                    Some(key.to_string())
+                };
+                self.sync_fallback_local_policy();
+                if !self.show_onboarding {
+                    self.persist_settings();
+                }
+                if !run_local_test {
+                    self.set_toast(s.toast_settings_saved);
+                }
+            }
+            if run_local_test {
+                self.trigger_backend_test(BackendKind::LocalOpenAi);
+            }
+            draw_conn_test_state_block(ui, &self.local_test, s, p);
+            ui.add_space(6.0);
+        });
+
+        ui.add_space(SPACE_CONTROL_GAP);
+
+        // Antigravity CLI (agy) Card
+        let agy_active = self.backend_kind == BackendKind::AntigravityCli;
+        settings_backend_frame(&p, agy_active).show(ui, |ui| {
+            ui.set_width((inner_w - 32.0).max(160.0));
+            ui.add_space(6.0);
+            centered_row(ui, CONTROL_HEIGHT, |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                paint_status_dot(
+                    ui,
+                    if self.agy_cli_ok {
+                        p.green
+                    } else {
+                        p.text_muted
+                    },
+                );
+                ui.label(
+                    RichText::new("Antigravity CLI (agy)")
+                        .strong()
+                        .size(FONT_CONTROL)
+                        .color(p.text_primary),
+                );
+                ui.label(
+                    RichText::new(if self.agy_cli_ok {
+                        s.cli_connected
+                    } else {
+                        s.cli_missing
+                    })
+                    .size(FONT_META)
+                    .color(if self.agy_cli_ok {
+                        p.green
+                    } else {
+                        p.text_muted
+                    }),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if agy_active {
+                        active_tag(ui, s.login_active_badge, p);
+                    } else if theme::ghost_button(ui, s.login_use_backend_btn, &p).clicked() {
+                        self.set_backend(BackendKind::AntigravityCli);
+                    }
+                });
+            });
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(SPACE_CONTROL_GAP, 6.0);
+                if theme::secondary_button(ui, s.login_test_btn, &p).clicked() {
+                    self.trigger_backend_test(BackendKind::AntigravityCli);
+                }
+            });
+            draw_conn_test_state_block(ui, &self.agy_test, s, p);
+            ui.add_space(6.0);
+        });
     }
 
     // -----------------------------------------------------------------------
@@ -3583,7 +4511,7 @@ impl GeminiDockApp {
         let content_w = avail_w.min(680.0);
         let side_pad = ((avail_w - content_w) * 0.5).max(0.0);
 
-        let show_cli_banner = !self.gemini_cli_ok
+        let show_cli_banner = !self.is_gemini_ready()
             && !self.agy_cli_ok
             && self.backend_kind != BackendKind::LocalOpenAi;
 
@@ -3698,7 +4626,18 @@ impl GeminiDockApp {
                                         self.overlay = OverlayKind::Settings(SettingsTab::Account);
                                     }
                                 });
-                                draw_install_status_inline(ui, &self.gemini_install_state, s, p);
+                                let mut copy_node_cmd = false;
+                                draw_install_status_inline(
+                                    ui,
+                                    &self.gemini_install_state,
+                                    s,
+                                    p,
+                                    &mut copy_node_cmd,
+                                );
+                                if copy_node_cmd {
+                                    ctx.copy_text(node_install_command().to_string());
+                                    self.set_toast(s.toast_copied);
+                                }
                             });
                         });
                     });
@@ -3797,27 +4736,24 @@ impl GeminiDockApp {
                 ];
 
                 let mut clicked_prompt: Option<String> = None;
-                if is_compact {
+                let stack_cards = is_compact || content_w < 560.0;
+                if stack_cards {
                     for (icon, title, desc, prompt) in cards {
                         ui.horizontal(|ui| {
                             ui.add_space(side_pad);
-                            if quick_card(ui, Vec2::new(content_w, 72.0), icon, title, desc, p)
-                                .clicked()
-                            {
+                            if quick_card(ui, content_w, 68.0, icon, title, desc, p).clicked() {
                                 clicked_prompt = Some(prompt.to_string());
                             }
                         });
                         ui.add_space(SPACE_CONTROL_GAP);
                     }
                 } else {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_top(|ui| {
                         ui.add_space(side_pad);
                         ui.spacing_mut().item_spacing.x = SPACE_CARD_GAP;
-                        let card_w = ((content_w - SPACE_CARD_GAP * 2.0) / 3.0).max(140.0);
+                        let card_w = ((content_w - SPACE_CARD_GAP * 2.0) / 3.0).max(160.0);
                         for (icon, title, desc, prompt) in cards {
-                            if quick_card(ui, Vec2::new(card_w, 114.0), icon, title, desc, p)
-                                .clicked()
-                            {
+                            if quick_card(ui, card_w, 108.0, icon, title, desc, p).clicked() {
                                 clicked_prompt = Some(prompt.to_string());
                             }
                         }
@@ -3826,12 +4762,9 @@ impl GeminiDockApp {
 
                 if !is_compact {
                     ui.add_space(20.0);
+                    let hint_text = self.format_shortcut_hint_bar();
                     ui.vertical_centered(|ui| {
-                        ui.label(
-                            RichText::new(s.shortcut_hint_bar)
-                                .size(FONT_META)
-                                .color(p.text_muted),
-                        );
+                        ui.label(RichText::new(hint_text).size(FONT_META).color(p.text_muted));
                     });
                 }
 
@@ -4051,6 +4984,7 @@ impl GeminiDockApp {
                                             false,
                                             p,
                                         )
+                                        .on_hover_text(s.copy_handoff_tooltip)
                                         .clicked()
                                         {
                                             pending_action =
@@ -4281,11 +5215,7 @@ impl GeminiDockApp {
                                 if theme::primary_button(ui, s.secret_mask_send, &p).clicked() {
                                     if let Some(prompt) = self.pending_secret_prompt.take() {
                                         let masked_prompt = SecurityGuard::mask_secrets(&prompt);
-                                        for chip in &mut self.chips {
-                                            if let Some(ref mut inline) = chip.inline_text {
-                                                *inline = SecurityGuard::mask_secrets(inline);
-                                            }
-                                        }
+                                        redact_secret_chips(&mut self.chips);
                                         self.pending_secret_hits.clear();
                                         self.input.clear();
                                         self.dispatch_prompt(masked_prompt, false);
@@ -4306,6 +5236,7 @@ impl GeminiDockApp {
         let mut select_popup_via_enter = false;
         let can_submit_key = self.composer_focused_last_frame
             && !self.ime_composing
+            && !self.ime_committed_this_frame
             && self.overlay == OverlayKind::None;
         if can_submit_key {
             let send_mods = if self.enter_to_send {
@@ -4421,7 +5352,20 @@ impl GeminiDockApp {
                                 30.0,
                                 false,
                                 false,
-                                s.error_snap_btn,
+                                s.attach_file_btn,
+                            )
+                            .clicked()
+                            {
+                                self.trigger_file_picker();
+                            }
+
+                            if icons::ghost_icon_button(
+                                ui,
+                                Icon::Bolt,
+                                30.0,
+                                false,
+                                false,
+                                &format_shortcut_text(s.error_snap_btn),
                             )
                             .clicked()
                             {
@@ -4431,7 +5375,15 @@ impl GeminiDockApp {
                             let current_label = MODEL_PRESETS
                                 .iter()
                                 .find(|(_, id, _)| *id == self.model_id)
-                                .map(|(l, _, _)| *l)
+                                .map(
+                                    |(l, id, _)| {
+                                        if *id == "local" {
+                                            s.local_ai_label
+                                        } else {
+                                            *l
+                                        }
+                                    },
+                                )
                                 .unwrap_or("Gemini 2.5 Pro");
                             let dot_col = self.backend_dot_color(p);
                             if let Some(act) = model_picker_pill(
@@ -4439,6 +5391,7 @@ impl GeminiDockApp {
                                 current_label,
                                 &self.model_id,
                                 dot_col,
+                                s.local_ai_label,
                                 s.configure_backends_btn,
                                 p,
                             ) {
@@ -4761,17 +5714,25 @@ impl GeminiDockApp {
             });
     }
 
-    fn draw_sheet_header(&mut self, ui: &mut egui::Ui, icon: Icon, title: &str, p: Palette) {
+    fn draw_search_sheet(&mut self, ui: &mut egui::Ui, max_h: f32, p: Palette) {
         let s = tr(self.lang);
+        let ws_name = self
+            .workspace_root
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty())
+            .unwrap_or("workspace");
+
         centered_row(ui, CONTROL_HEIGHT, |ui| {
             ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-            paint_inline_icon(ui, icon, 16.0, p.accent);
+            paint_inline_icon(ui, Icon::Search, 16.0, p.accent);
             ui.label(
-                RichText::new(title)
+                RichText::new(format_shortcut_text(s.search_title))
                     .size(FONT_SECTION)
                     .strong()
                     .color(p.text_primary),
             );
+            origin_tag(ui, ws_name, p);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if icons::ghost_icon_button(ui, Icon::Close, 28.0, false, false, s.close_btn)
                     .clicked()
@@ -4781,17 +5742,17 @@ impl GeminiDockApp {
             });
         });
         ui.add_space(SPACE_CARD_GAP);
-    }
 
-    fn draw_search_sheet(&mut self, ui: &mut egui::Ui, max_h: f32, p: Palette) {
-        let s = tr(self.lang);
-        self.draw_sheet_header(ui, Icon::Search, s.search_title, p);
-
+        let placeholder = match self.search_tab {
+            SearchTab::Conversations => s.search_placeholder_chats,
+            SearchTab::FileNames => s.search_placeholder_filenames,
+            SearchTab::FileContents => s.search_placeholder_contents,
+        };
         let resp = tonal_text_edit(
             ui,
             "search_palette_input",
             &mut self.search_query,
-            s.search_placeholder,
+            placeholder,
             f32::INFINITY,
             false,
             p,
@@ -4807,54 +5768,24 @@ impl GeminiDockApp {
         ui.add_space(SPACE_CONTROL_GAP);
         let tab_opts = [
             s.search_tab_conversations,
-            s.search_tab_files,
-            s.search_tab_skills,
+            s.search_tab_filenames,
+            s.search_tab_contents,
         ];
         let cur_tab = match self.search_tab {
             SearchTab::Conversations => 0,
-            SearchTab::Files => 1,
-            SearchTab::SkillsWorkflows => 2,
+            SearchTab::FileNames => 1,
+            SearchTab::FileContents => 2,
         };
         if let Some(next_tab) = theme::segmented_control(ui, &p, &tab_opts, cur_tab) {
             self.search_tab = match next_tab {
-                1 => SearchTab::Files,
-                2 => SearchTab::SkillsWorkflows,
+                1 => SearchTab::FileNames,
+                2 => SearchTab::FileContents,
                 _ => SearchTab::Conversations,
             };
             self.search_selected = 0;
         }
 
         let query_trimmed = self.search_query.trim().to_string();
-        let query_low = query_trimmed.to_ascii_lowercase();
-
-        let skill_wf_matches: Vec<SearchSkillWfMatch> =
-            if self.search_tab == SearchTab::SkillsWorkflows {
-                let mut rows = Vec::new();
-                for wf in WorkflowKind::ALL {
-                    let desc = wf.desc(s);
-                    if query_low.is_empty()
-                        || wf.cmd().contains(&query_low)
-                        || desc.to_ascii_lowercase().contains(&query_low)
-                    {
-                        rows.push(SearchSkillWfMatch::Workflow(wf));
-                    }
-                }
-                for sk in self.skills.skills() {
-                    if query_low.is_empty()
-                        || sk.name.to_ascii_lowercase().contains(&query_low)
-                        || sk.description.to_ascii_lowercase().contains(&query_low)
-                    {
-                        rows.push(SearchSkillWfMatch::Skill {
-                            key: skill_pin_key(sk),
-                            name: sk.name.clone(),
-                            desc: sk.description.clone(),
-                        });
-                    }
-                }
-                rows
-            } else {
-                Vec::new()
-            };
 
         let total_hits = match self.search_tab {
             SearchTab::Conversations => {
@@ -4864,8 +5795,8 @@ impl GeminiDockApp {
                     self.search_history_hits.len()
                 }
             }
-            SearchTab::Files => self.search_file_hits.len(),
-            SearchTab::SkillsWorkflows => skill_wf_matches.len(),
+            SearchTab::FileNames => self.search_filename_hits.len(),
+            SearchTab::FileContents => self.search_file_hits.len(),
         };
 
         if total_hits > 0 {
@@ -4884,8 +5815,6 @@ impl GeminiDockApp {
         ui.add_space(10.0);
         let mut selected_session: Option<i64> = None;
         let mut selected_file: Option<String> = None;
-        let mut toggle_wf: Option<WorkflowKind> = None;
-        let mut toggle_skill_key: Option<String> = None;
 
         let scroll_h = (max_h - 190.0).max(120.0);
         ScrollArea::vertical()
@@ -4954,7 +5883,42 @@ impl GeminiDockApp {
                                 }
                             }
                         }
-                        SearchTab::Files => {
+                        SearchTab::FileNames => {
+                            if query_trimmed.is_empty() {
+                                ui.label(
+                                    RichText::new(s.search_filenames_empty)
+                                        .size(FONT_CONTROL)
+                                        .color(p.text_muted),
+                                );
+                            } else if self.search_in_flight {
+                                ui.label(
+                                    RichText::new(s.search_searching)
+                                        .size(FONT_CONTROL)
+                                        .color(p.accent_soft),
+                                );
+                            } else if self.search_filename_hits.is_empty() {
+                                ui.label(
+                                    RichText::new(s.search_no_files_match)
+                                        .size(FONT_CONTROL)
+                                        .color(p.text_muted),
+                                );
+                            } else {
+                                for (idx, entry) in self.search_filename_hits.iter().enumerate() {
+                                    let is_sel = idx == self.search_selected;
+                                    let fname = Path::new(&entry.rel_path)
+                                        .file_name()
+                                        .and_then(|n| n.to_str())
+                                        .unwrap_or(&entry.rel_path);
+                                    let row =
+                                        search_result_row(ui, fname, &entry.rel_path, is_sel, p);
+                                    if row.clicked() || (enter_open && is_sel) {
+                                        selected_file = Some(entry.rel_path.clone());
+                                    }
+                                    ui.add_space(4.0);
+                                }
+                            }
+                        }
+                        SearchTab::FileContents => {
                             if query_trimmed.is_empty() {
                                 ui.label(
                                     RichText::new(s.search_files_empty)
@@ -4980,53 +5944,6 @@ impl GeminiDockApp {
                                     let row = search_result_row(ui, &title, &f.preview, is_sel, p);
                                     if row.clicked() || (enter_open && is_sel) {
                                         selected_file = Some(f.rel_path.clone());
-                                    }
-                                    ui.add_space(4.0);
-                                }
-                            }
-                        }
-                        SearchTab::SkillsWorkflows => {
-                            if skill_wf_matches.is_empty() {
-                                ui.label(
-                                    RichText::new(s.search_skills_empty)
-                                        .size(FONT_CONTROL)
-                                        .color(p.text_muted),
-                                );
-                            } else {
-                                for (idx, item) in skill_wf_matches.iter().enumerate() {
-                                    let is_sel = idx == self.search_selected;
-                                    match item {
-                                        SearchSkillWfMatch::Workflow(wf) => {
-                                            let active = self.active_workflows.contains(wf);
-                                            let title = if active {
-                                                format!("{}  ✓", wf.cmd())
-                                            } else {
-                                                wf.cmd().to_string()
-                                            };
-                                            let row = search_result_row(
-                                                ui,
-                                                &title,
-                                                wf.desc(s),
-                                                is_sel,
-                                                p,
-                                            );
-                                            if row.clicked() || (enter_open && is_sel) {
-                                                toggle_wf = Some(*wf);
-                                            }
-                                        }
-                                        SearchSkillWfMatch::Skill { key, name, desc } => {
-                                            let pinned = self.pinned_skills.contains(key);
-                                            let title = if pinned {
-                                                format!("/{name}  ✓")
-                                            } else {
-                                                format!("/{name}")
-                                            };
-                                            let row =
-                                                search_result_row(ui, &title, desc, is_sel, p);
-                                            if row.clicked() || (enter_open && is_sel) {
-                                                toggle_skill_key = Some(key.clone());
-                                            }
-                                        }
                                     }
                                     ui.add_space(4.0);
                                 }
@@ -5059,39 +5976,62 @@ impl GeminiDockApp {
                 is_temp_clipboard: false,
             });
             self.overlay = OverlayKind::None;
-        } else if let Some(wf) = toggle_wf {
-            self.toggle_workflow(wf);
-            self.overlay = OverlayKind::None;
-            self.composer_needs_focus = true;
-        } else if let Some(key) = toggle_skill_key {
-            self.toggle_pinned_skill(&key);
-            self.overlay = OverlayKind::None;
-            self.composer_needs_focus = true;
         }
     }
 
-    fn default_skills_folder(&self) -> Option<PathBuf> {
-        let ws_skills = self.workspace_root.join(".gemini").join("skills");
-        if ws_skills.is_dir() {
-            return Some(ws_skills);
-        }
-        if let Some(home) = user_home_dir() {
-            let global_skills = home.join(".gemini").join("skills");
-            if global_skills.is_dir() {
-                return Some(global_skills);
-            }
-            if self.workspace_root.is_dir() {
-                return Some(ws_skills);
-            }
-            return Some(global_skills);
-        }
-        self.workspace_root.is_dir().then_some(ws_skills)
-    }
-
-    fn open_skills_folder(&mut self) {
-        if let Some(dir) = self.default_skills_folder() {
+    fn open_dedicated_skills_folder(&mut self) {
+        if let Some(dir) = user_dock_skills_dir() {
             let _ = std::fs::create_dir_all(&dir);
             self.open_path_in_file_manager(&dir);
+        }
+    }
+
+    fn open_dedicated_rules_folder(&mut self) {
+        if let Some(dir) = user_dock_rules_dir() {
+            let _ = std::fs::create_dir_all(&dir);
+            self.open_path_in_file_manager(&dir);
+        }
+    }
+
+    fn create_and_open_starter_skill(&mut self) {
+        let s = tr(self.lang);
+        let Some(dir) = user_dock_skills_dir() else {
+            return;
+        };
+        let _ = std::fs::create_dir_all(&dir);
+        let mut name = "my-skill".to_string();
+        let mut idx = 2u32;
+        while dir.join(&name).exists() && idx < 100 {
+            name = format!("my-skill-{idx}");
+            idx += 1;
+        }
+        match create_starter_skill(&dir, &name) {
+            Ok(created) => {
+                self.refresh_rules_and_skills();
+                self.set_toast(s.toast_skill_created);
+                self.open_path_in_file_manager(&created);
+            }
+            Err(e) => {
+                self.set_toast(e.to_string());
+            }
+        }
+    }
+
+    fn create_and_open_starter_rule(&mut self) {
+        let s = tr(self.lang);
+        let Some(dir) = user_dock_rules_dir() else {
+            return;
+        };
+        let _ = std::fs::create_dir_all(&dir);
+        match create_starter_rule(&dir) {
+            Ok(created) => {
+                self.refresh_rules_and_skills();
+                self.set_toast(s.toast_rule_created);
+                self.open_path_in_file_manager(&created);
+            }
+            Err(e) => {
+                self.set_toast(e.to_string());
+            }
         }
     }
 
@@ -5113,53 +6053,90 @@ impl GeminiDockApp {
                     .color(p.text_primary),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
                 if icons::ghost_icon_button(ui, Icon::Close, 28.0, false, false, s.close_btn)
                     .clicked()
                 {
                     self.overlay = OverlayKind::None;
                 }
-                let open_tip = s.open_folder_btn;
-                if icons::ghost_icon_button(ui, Icon::Folder, 28.0, false, false, open_tip)
-                    .clicked()
-                {
-                    self.open_skills_folder();
-                }
             });
         });
-        ui.add_space(SPACE_CARD_GAP);
+        ui.add_space(SPACE_CONTROL_GAP);
 
-        ui.allocate_ui_with_layout(
-            Vec2::new(ui.available_width(), CONTROL_HEIGHT),
-            Layout::right_to_left(Align::Center),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                if theme::secondary_button(ui, s.rescan_btn, &p).clicked() {
-                    self.refresh_rules_and_skills();
-                }
-                let hint_w = ui.available_width().max(80.0);
-                ui.allocate_ui_with_layout(
-                    Vec2::new(hint_w, CONTROL_HEIGHT),
-                    Layout::left_to_right(Align::Center),
-                    |ui| {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(s.skills_pin_hint)
-                                    .size(FONT_META)
-                                    .color(p.text_muted),
-                            )
-                            .truncate(),
-                        );
-                    },
+        // 3 clean tabs: Skills / Rules · AGENTS / Workflows
+        let tab_opts = [
+            s.skills_tab_skills,
+            s.skills_tab_rules,
+            s.skills_tab_workflows,
+        ];
+        let cur_tab = match self.skills_tab {
+            SkillsTab::Skills => 0,
+            SkillsTab::Rules => 1,
+            SkillsTab::Workflows => 2,
+        };
+        if let Some(next_tab) = theme::segmented_control(ui, &p, &tab_opts, cur_tab) {
+            self.skills_tab = match next_tab {
+                1 => SkillsTab::Rules,
+                2 => SkillsTab::Workflows,
+                _ => SkillsTab::Skills,
+            };
+        }
+        ui.add_space(SPACE_CONTROL_GAP);
+
+        // Tab-specific prominent action bar
+        match self.skills_tab {
+            SkillsTab::Skills => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(SPACE_CONTROL_GAP, 6.0);
+                    if theme::primary_button(ui, s.skills_open_dir_btn, &p).clicked() {
+                        self.open_dedicated_skills_folder();
+                    }
+                    if theme::secondary_button(ui, s.skills_create_btn, &p).clicked() {
+                        self.create_and_open_starter_skill();
+                    }
+                    if theme::ghost_button(ui, s.rescan_btn, &p).clicked() {
+                        self.refresh_rules_and_skills();
+                    }
+                });
+                ui.add_space(4.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(s.skills_pin_hint)
+                            .size(FONT_META)
+                            .color(p.text_muted),
+                    )
+                    .wrap(),
                 );
-            },
-        );
+            }
+            SkillsTab::Rules => {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(SPACE_CONTROL_GAP, 6.0);
+                    if theme::primary_button(ui, s.rules_open_dir_btn, &p).clicked() {
+                        self.open_dedicated_rules_folder();
+                    }
+                    if theme::secondary_button(ui, s.rules_create_btn, &p).clicked() {
+                        self.create_and_open_starter_rule();
+                    }
+                    if theme::ghost_button(ui, s.rescan_btn, &p).clicked() {
+                        self.refresh_rules_and_skills();
+                    }
+                });
+                ui.add_space(4.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(s.skills_pin_hint)
+                            .size(FONT_META)
+                            .color(p.text_muted),
+                    )
+                    .wrap(),
+                );
+            }
+            SkillsTab::Workflows => {}
+        }
         ui.add_space(SPACE_CARD_GAP);
 
-        let pinned_count = self.pinned_skill_count();
-        let scroll_h = (max_h - 128.0).max(120.0);
+        let scroll_h = (max_h - 196.0).max(120.0);
         ScrollArea::vertical()
-            .id_salt("skills_mcp_scroll")
+            .id_salt(("skills_modal_scroll", self.skills_tab as u8))
             .max_height(scroll_h)
             .show(ui, |ui| {
                 Frame::none()
@@ -5167,221 +6144,292 @@ impl GeminiDockApp {
                         right: MODAL_SCROLL_RIGHT_PAD,
                         ..Margin::ZERO
                     })
-                    .show(ui, |ui| {
-                        // 1. Discovered Project & Global Rules (AGENTS.md / GEMINI.md / CLAUDE.md)
-                        ui.label(
-                            RichText::new(s.rules_hdr)
-                                .strong()
-                                .size(FONT_CONTROL)
-                                .color(p.text_primary),
-                        );
-                        ui.add_space(SPACE_CONTROL_GAP);
-
-                        if self.agent_rules.is_empty() {
-                            ui.label(
-                                RichText::new(s.no_rules)
-                                    .size(FONT_META)
-                                    .color(p.text_muted),
-                            );
-                        } else {
-                            let rules = self.agent_rules.clone();
-                            for rule in rules {
-                                let mut enabled = self.enabled_rule_paths.contains(&rule.path);
-                                ui.push_id(&rule.path, |ui| {
-                                    Frame::none()
-                                        .fill(p.bg_surface_elevated)
-                                        .rounding(Rounding::same(RADIUS_CARD))
-                                        .inner_margin(Margin::symmetric(12.0, 10.0))
-                                        .show(ui, |ui| {
-                                            ui.set_width(ui.available_width());
-                                            centered_row(ui, 24.0, |ui| {
-                                                ui.spacing_mut().item_spacing.x = 8.0;
-                                                if theme::checkbox(ui, &mut enabled, "", &p)
-                                                    .changed()
-                                                {
-                                                    if enabled {
-                                                        self.enabled_rule_paths
-                                                            .insert(rule.path.clone());
-                                                    } else {
-                                                        self.enabled_rule_paths.remove(&rule.path);
-                                                    }
-                                                }
-                                                ui.label(
-                                                    RichText::new(&rule.filename)
-                                                        .monospace()
-                                                        .strong()
-                                                        .size(FONT_CODE)
-                                                        .color(p.text_primary),
-                                                );
-                                                origin_tag(ui, &rule.source, p);
-                                                ui.with_layout(
-                                                    Layout::right_to_left(Align::Center),
-                                                    |ui| {
-                                                        if icons::ghost_icon_button(
-                                                            ui,
-                                                            Icon::Folder,
-                                                            24.0,
-                                                            false,
-                                                            false,
-                                                            s.open_folder_btn,
-                                                        )
-                                                        .clicked()
-                                                        {
-                                                            self.open_path_in_file_manager(
-                                                                &rule.path,
-                                                            );
-                                                        }
-                                                    },
-                                                );
-                                            });
-                                            let snippet: String = rule
-                                                .content
-                                                .lines()
-                                                .find(|l| !l.trim().is_empty())
-                                                .unwrap_or("")
-                                                .chars()
-                                                .take(96)
-                                                .collect();
-                                            if !snippet.is_empty() {
-                                                ui.add_space(3.0);
-                                                ui.label(
-                                                    RichText::new(snippet)
-                                                        .size(FONT_META)
-                                                        .color(p.text_secondary),
-                                                );
-                                            }
-                                        });
-                                });
-                                ui.add_space(6.0);
-                            }
-                        }
-
-                        ui.add_space(SPACE_CARD_GAP);
-
-                        // 2. Discovered Skills (SKILL.md) with independent multi-select checkboxes
-                        centered_row(ui, 24.0, |ui| {
-                            ui.spacing_mut().item_spacing.x = 8.0;
-                            ui.label(
-                                RichText::new(s.skills_hdr)
-                                    .strong()
-                                    .size(FONT_CONTROL)
-                                    .color(p.text_primary),
-                            );
+                    .show(ui, |ui| match self.skills_tab {
+                        SkillsTab::Skills => {
+                            let pinned_count = self.pinned_skill_count();
                             if pinned_count > 0 {
                                 let count_lbl =
                                     format!("{pinned_count}{}", s.skills_selected_suffix);
                                 active_tag(ui, &count_lbl, p);
+                                ui.add_space(6.0);
                             }
-                        });
-                        ui.add_space(SPACE_CONTROL_GAP);
-
-                        if self.skills.skills().is_empty() {
-                            ui.label(
-                                RichText::new(s.no_skills)
-                                    .size(FONT_META)
-                                    .color(p.text_muted),
-                            );
-                        } else {
-                            let entries: Vec<(String, String, String, String, PathBuf)> = self
-                                .skills
-                                .skills()
-                                .iter()
-                                .map(|sk| {
-                                    (
-                                        skill_pin_key(sk),
-                                        sk.name.clone(),
-                                        sk.description.clone(),
-                                        sk.source_origin().to_string(),
-                                        sk.source_path.clone(),
+                            if self.skills.skills().is_empty() {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(s.no_skills)
+                                            .size(FONT_META)
+                                            .color(p.text_muted),
                                     )
-                                })
-                                .collect();
-                            for (key, name, desc, origin, source_path) in entries {
-                                let mut pinned = self.pinned_skills.iter().any(|k| k == &key);
-                                ui.push_id(&key, |ui| {
-                                    Frame::none()
-                                        .fill(p.bg_surface_elevated)
-                                        .rounding(Rounding::same(RADIUS_CARD))
-                                        .inner_margin(Margin::symmetric(12.0, 10.0))
-                                        .show(ui, |ui| {
-                                            ui.set_width(ui.available_width());
-                                            centered_row(ui, 24.0, |ui| {
-                                                ui.spacing_mut().item_spacing.x = 8.0;
-                                                if theme::checkbox(ui, &mut pinned, "", &p)
-                                                    .changed()
-                                                {
-                                                    self.toggle_pinned_skill(&key);
+                                    .wrap(),
+                                );
+                            } else {
+                                let entries: Vec<(String, String, String, String, PathBuf)> = self
+                                    .skills
+                                    .skills()
+                                    .iter()
+                                    .map(|sk| {
+                                        let is_ws =
+                                            sk.source_path.starts_with(&self.workspace_root);
+                                        let scope_lbl = if is_ws {
+                                            s.source_workspace.to_string()
+                                        } else {
+                                            s.source_global.to_string()
+                                        };
+                                        (
+                                            skill_pin_key(sk),
+                                            sk.name.clone(),
+                                            sk.description.clone(),
+                                            scope_lbl,
+                                            sk.source_path.clone(),
+                                        )
+                                    })
+                                    .collect();
+                                for (key, name, desc, scope_lbl, source_path) in entries {
+                                    let mut pinned = self.pinned_skills.iter().any(|k| k == &key);
+                                    ui.push_id(&key, |ui| {
+                                        Frame::none()
+                                            .fill(p.bg_surface_elevated)
+                                            .rounding(Rounding::same(RADIUS_CARD))
+                                            .inner_margin(Margin::symmetric(12.0, 10.0))
+                                            .show(ui, |ui| {
+                                                ui.set_width(ui.available_width());
+                                                centered_row(ui, 24.0, |ui| {
+                                                    ui.spacing_mut().item_spacing.x = 8.0;
+                                                    if theme::checkbox(ui, &mut pinned, "", &p)
+                                                        .changed()
+                                                    {
+                                                        self.toggle_pinned_skill(&key);
+                                                    }
+                                                    if ui
+                                                        .link(
+                                                            RichText::new(format!("/{name}"))
+                                                                .monospace()
+                                                                .strong()
+                                                                .size(FONT_CODE)
+                                                                .color(p.accent_soft),
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        self.input.push_str(&format!("/{name} "));
+                                                        self.composer_needs_focus = true;
+                                                        self.overlay = OverlayKind::None;
+                                                    }
+                                                    origin_tag(ui, &scope_lbl, p);
+                                                    ui.with_layout(
+                                                        Layout::right_to_left(Align::Center),
+                                                        |ui| {
+                                                            if icons::ghost_icon_button(
+                                                                ui,
+                                                                Icon::Folder,
+                                                                24.0,
+                                                                false,
+                                                                false,
+                                                                s.open_folder_btn,
+                                                            )
+                                                            .clicked()
+                                                            {
+                                                                self.open_path_in_file_manager(
+                                                                    &source_path,
+                                                                );
+                                                            }
+                                                        },
+                                                    );
+                                                });
+                                                if !desc.is_empty() {
+                                                    ui.add_space(2.0);
+                                                    ui.add(
+                                                        egui::Label::new(
+                                                            RichText::new(&desc)
+                                                                .size(FONT_META)
+                                                                .color(p.text_secondary),
+                                                        )
+                                                        .wrap(),
+                                                    );
                                                 }
-                                                if ui
-                                                    .link(
-                                                        RichText::new(format!("/{name}"))
+                                            });
+                                    });
+                                    ui.add_space(6.0);
+                                }
+                            }
+
+                            // Read-only MCP status pills (only shown when detected; no fake checkboxes)
+                            if !self.mcp.servers.is_empty() {
+                                ui.add_space(SPACE_CARD_GAP);
+                                ui.label(
+                                    RichText::new(s.mcp_hdr)
+                                        .strong()
+                                        .size(FONT_META)
+                                        .color(p.text_muted),
+                                );
+                                ui.add_space(6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+                                    for srv in &self.mcp.servers {
+                                        let pill = format!("{} ({})", srv.name, srv.transport);
+                                        origin_tag(ui, &pill, p);
+                                    }
+                                });
+                            }
+                        }
+                        SkillsTab::Rules => {
+                            if self.agent_rules.is_empty() {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(s.no_rules)
+                                            .size(FONT_META)
+                                            .color(p.text_muted),
+                                    )
+                                    .wrap(),
+                                );
+                            } else {
+                                let rules = self.agent_rules.clone();
+                                for rule in rules {
+                                    let mut enabled = self.enabled_rule_paths.contains(&rule.path);
+                                    let scope_lbl = if rule.path.starts_with(&self.workspace_root) {
+                                        s.source_workspace
+                                    } else {
+                                        s.source_global
+                                    };
+                                    ui.push_id(&rule.path, |ui| {
+                                        Frame::none()
+                                            .fill(p.bg_surface_elevated)
+                                            .rounding(Rounding::same(RADIUS_CARD))
+                                            .inner_margin(Margin::symmetric(12.0, 10.0))
+                                            .show(ui, |ui| {
+                                                ui.set_width(ui.available_width());
+                                                centered_row(ui, 24.0, |ui| {
+                                                    ui.spacing_mut().item_spacing.x = 8.0;
+                                                    if theme::checkbox(ui, &mut enabled, "", &p)
+                                                        .changed()
+                                                    {
+                                                        if enabled {
+                                                            self.enabled_rule_paths
+                                                                .insert(rule.path.clone());
+                                                        } else {
+                                                            self.enabled_rule_paths
+                                                                .remove(&rule.path);
+                                                        }
+                                                    }
+                                                    ui.label(
+                                                        RichText::new(&rule.filename)
                                                             .monospace()
                                                             .strong()
                                                             .size(FONT_CODE)
-                                                            .color(p.accent_soft),
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    self.input.push_str(&format!("/{name} "));
-                                                    self.composer_needs_focus = true;
-                                                    self.overlay = OverlayKind::None;
-                                                }
-                                                origin_tag(ui, &origin, p);
-                                                ui.with_layout(
-                                                    Layout::right_to_left(Align::Center),
-                                                    |ui| {
-                                                        if icons::ghost_icon_button(
-                                                            ui,
-                                                            Icon::Folder,
-                                                            24.0,
-                                                            false,
-                                                            false,
-                                                            s.open_folder_btn,
+                                                            .color(p.text_primary),
+                                                    );
+                                                    origin_tag(ui, scope_lbl, p);
+                                                    ui.with_layout(
+                                                        Layout::right_to_left(Align::Center),
+                                                        |ui| {
+                                                            if icons::ghost_icon_button(
+                                                                ui,
+                                                                Icon::Folder,
+                                                                24.0,
+                                                                false,
+                                                                false,
+                                                                s.open_folder_btn,
+                                                            )
+                                                            .clicked()
+                                                            {
+                                                                self.open_path_in_file_manager(
+                                                                    &rule.path,
+                                                                );
+                                                            }
+                                                        },
+                                                    );
+                                                });
+                                                let snippet: String = rule
+                                                    .content
+                                                    .lines()
+                                                    .find(|l| !l.trim().is_empty())
+                                                    .unwrap_or("")
+                                                    .chars()
+                                                    .take(96)
+                                                    .collect();
+                                                if !snippet.is_empty() {
+                                                    ui.add_space(3.0);
+                                                    ui.add(
+                                                        egui::Label::new(
+                                                            RichText::new(snippet)
+                                                                .size(FONT_META)
+                                                                .color(p.text_secondary),
                                                         )
-                                                        .clicked()
-                                                        {
-                                                            self.open_path_in_file_manager(
-                                                                &source_path,
-                                                            );
-                                                        }
-                                                    },
-                                                );
+                                                        .wrap(),
+                                                    );
+                                                }
                                             });
-                                            if !desc.is_empty() {
-                                                ui.add_space(2.0);
-                                                ui.label(
-                                                    RichText::new(&desc)
-                                                        .size(FONT_META)
-                                                        .color(p.text_secondary),
-                                                );
-                                            }
-                                        });
-                                });
-                                ui.add_space(6.0);
+                                    });
+                                    ui.add_space(6.0);
+                                }
                             }
                         }
-
-                        ui.add_space(SPACE_CARD_GAP);
-
-                        // 3. Discovered MCP Servers
-                        ui.label(
-                            RichText::new(s.mcp_hdr)
-                                .strong()
-                                .size(FONT_CONTROL)
-                                .color(p.text_primary),
-                        );
-                        ui.add_space(SPACE_CONTROL_GAP);
-                        if self.mcp.servers.is_empty() {
-                            ui.label(RichText::new(s.no_mcp).size(FONT_META).color(p.text_muted));
-                        } else {
-                            for srv in &mut self.mcp.servers {
-                                let origin = srv.source_origin().to_string();
-                                let lbl = format!("{} ({})", srv.name, srv.transport);
-                                centered_row(ui, 26.0, |ui| {
-                                    ui.spacing_mut().item_spacing.x = 8.0;
-                                    theme::checkbox(ui, &mut srv.enabled, &lbl, &p);
-                                    origin_tag(ui, &origin, p);
-                                });
+                        SkillsTab::Workflows => {
+                            let mut insert_wf: Option<WorkflowKind> = None;
+                            let mut toggle_wf: Option<WorkflowKind> = None;
+                            for wf in WorkflowKind::ALL {
+                                let active = self.active_workflows.contains(&wf);
+                                Frame::none()
+                                    .fill(if active {
+                                        p.accent_tint
+                                    } else {
+                                        p.bg_surface_elevated
+                                    })
+                                    .rounding(Rounding::same(RADIUS_CARD))
+                                    .inner_margin(Margin::symmetric(12.0, 10.0))
+                                    .show(ui, |ui| {
+                                        ui.set_width(ui.available_width());
+                                        centered_row(ui, 26.0, |ui| {
+                                            ui.spacing_mut().item_spacing.x = 8.0;
+                                            let mut checked = active;
+                                            if theme::checkbox(ui, &mut checked, "", &p).changed() {
+                                                toggle_wf = Some(wf);
+                                            }
+                                            ui.label(
+                                                RichText::new(wf.cmd())
+                                                    .monospace()
+                                                    .strong()
+                                                    .size(FONT_CODE)
+                                                    .color(p.accent_soft),
+                                            );
+                                            ui.with_layout(
+                                                Layout::right_to_left(Align::Center),
+                                                |ui| {
+                                                    if theme::secondary_button(
+                                                        ui,
+                                                        s.workflow_insert_btn,
+                                                        &p,
+                                                    )
+                                                    .clicked()
+                                                    {
+                                                        insert_wf = Some(wf);
+                                                    }
+                                                },
+                                            );
+                                        });
+                                        ui.add_space(3.0);
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(wf.desc(s))
+                                                    .size(FONT_META)
+                                                    .color(p.text_secondary),
+                                            )
+                                            .wrap(),
+                                        );
+                                    });
+                                ui.add_space(6.0);
+                            }
+                            if let Some(wf) = toggle_wf {
+                                self.toggle_workflow(wf);
+                            } else if let Some(wf) = insert_wf {
+                                let token = format!("{} ", wf.cmd());
+                                if !self.input.contains(wf.cmd()) {
+                                    if !self.input.is_empty() && !self.input.ends_with(' ') {
+                                        self.input.push(' ');
+                                    }
+                                    self.input.push_str(&token);
+                                }
+                                self.overlay = OverlayKind::None;
+                                self.composer_needs_focus = true;
                             }
                         }
                     });
@@ -5674,7 +6722,7 @@ impl GeminiDockApp {
                 |ui| {
                     ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
                     if theme::secondary_button(ui, s.workspace_apply_btn, &p).clicked() {
-                        let cand = PathBuf::from(self.workspace_input.trim());
+                        let cand = expand_tilde(self.workspace_input.trim());
                         if cand.is_dir() {
                             self.reload_workspace(cand);
                             self.set_toast(s.toast_workspace_updated);
@@ -5703,17 +6751,19 @@ impl GeminiDockApp {
             ui.set_width(inner_w);
 
             ui.add_space(8.0);
-            settings_split_row(
-                ui,
-                s.settings_allowed_folders,
-                s.settings_allowed_folders_desc,
-                p,
-                |ui| {
-                    if theme::secondary_button(ui, s.add_folder_btn, &p).clicked() {
-                        self.trigger_folder_picker(FolderPickTarget::AllowedRoot);
-                    }
-                },
-            );
+            let (allowed_title, allowed_desc) = if cfg!(target_os = "windows") {
+                (s.settings_allowed_folders, s.settings_allowed_folders_desc)
+            } else {
+                (
+                    s.settings_allowed_folders_unix,
+                    s.settings_allowed_folders_desc_unix,
+                )
+            };
+            settings_split_row(ui, allowed_title, allowed_desc, p, |ui| {
+                if theme::secondary_button(ui, s.add_folder_btn, &p).clicked() {
+                    self.trigger_folder_picker(FolderPickTarget::AllowedRoot);
+                }
+            });
             ui.add_space(8.0);
 
             if self.allowed_roots.is_empty() {
@@ -5772,7 +6822,12 @@ impl GeminiDockApp {
             ui.add_space(8.0);
 
             let mut allow_ext = self.allow_explicit_external_files;
-            settings_toggle_row(ui, s.settings_allow_external_files, None, &mut allow_ext, p);
+            let allow_ext_lbl = if cfg!(target_os = "windows") {
+                s.settings_allow_external_files
+            } else {
+                s.settings_allow_external_files_unix
+            };
+            settings_toggle_row(ui, allow_ext_lbl, None, &mut allow_ext, p);
             if allow_ext != self.allow_explicit_external_files {
                 self.allow_explicit_external_files = allow_ext;
                 self.sync_security_guard();
@@ -5856,24 +6911,68 @@ impl GeminiDockApp {
             ui.set_width(inner_w);
 
             ui.add_space(8.0);
-            let mut save_hotkey = false;
-            settings_split_row(ui, s.settings_hotkey, s.settings_hotkey_desc, p, |ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                if theme::primary_button(ui, s.save_btn, &p).clicked() {
-                    save_hotkey = true;
+            let prev_hk_enabled = self.hotkey_enabled;
+            settings_toggle_row(
+                ui,
+                s.settings_hotkey_enable,
+                Some(s.settings_hotkey_desc),
+                &mut self.hotkey_enabled,
+                p,
+            );
+            if self.hotkey_enabled != prev_hk_enabled {
+                if self.hotkey_enabled {
+                    if self.hotkey_spec.trim().is_empty()
+                        || self.hotkey_spec.trim().eq_ignore_ascii_case("none")
+                    {
+                        self.hotkey_spec = DEFAULT_HOTKEY_SPEC.to_string();
+                    }
+                    self.rebind_global_hotkey();
+                } else {
+                    self.disable_global_hotkey();
                 }
-                tonal_text_edit(
-                    ui,
-                    "settings_hotkey_input",
-                    &mut self.hotkey_spec,
-                    "Alt+Space",
-                    128.0,
-                    false,
-                    p,
-                );
-            });
-            if save_hotkey {
-                self.rebind_global_hotkey();
+            }
+            if self.hotkey_enabled {
+                ui.add_space(8.0);
+                let mut save_hotkey = false;
+                settings_split_row(ui, s.settings_hotkey, "", p, |ui| {
+                    ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                    if theme::primary_button(ui, s.save_btn, &p).clicked() {
+                        save_hotkey = true;
+                    }
+                    tonal_text_edit(
+                        ui,
+                        "settings_hotkey_input",
+                        &mut self.hotkey_spec,
+                        DEFAULT_HOTKEY_SPEC,
+                        148.0,
+                        false,
+                        p,
+                    );
+                });
+                if save_hotkey {
+                    self.rebind_global_hotkey();
+                }
+                if is_wayland_session() {
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(s.settings_hotkey_wayland_note)
+                                .size(FONT_META)
+                                .color(p.text_muted),
+                        )
+                        .wrap(),
+                    );
+                } else if let Some(ref err) = self.hotkey_error {
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!("{} ({err})", s.settings_hotkey_failed))
+                                .size(FONT_META)
+                                .color(p.amber),
+                        )
+                        .wrap(),
+                    );
+                }
             }
             ui.add_space(10.0);
 
@@ -5881,7 +6980,8 @@ impl GeminiDockApp {
             ui.add_space(8.0);
 
             let prev_enter = self.enter_to_send;
-            settings_toggle_row(ui, s.settings_enter_send, None, &mut self.enter_to_send, p);
+            let enter_lbl = format_shortcut_text(s.settings_enter_send);
+            settings_toggle_row(ui, &enter_lbl, None, &mut self.enter_to_send, p);
             if self.enter_to_send != prev_enter {
                 self.persist_settings();
             }
@@ -6030,339 +7130,16 @@ impl GeminiDockApp {
         let avail_w = ui.available_width();
         let inner_w = (avail_w - 32.0).max(160.0);
 
-        ui.label(
-            RichText::new(s.settings_cli_status)
-                .size(FONT_META)
-                .strong()
-                .color(p.text_muted),
-        );
-        ui.add_space(6.0);
-
-        // Card 1: Official Gemini CLI (In-App Background Install + Google Sign-In + GEMINI_API_KEY)
-        let gemini_active = self.backend_kind == BackendKind::GeminiCli;
-        settings_backend_frame(&p, gemini_active).show(ui, |ui| {
-            ui.set_width(inner_w);
-            ui.add_space(6.0);
-            centered_row(ui, CONTROL_HEIGHT, |ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                paint_status_dot(ui, if self.gemini_cli_ok { p.green } else { p.amber });
-                ui.label(
-                    RichText::new("Gemini CLI")
-                        .strong()
-                        .size(FONT_CONTROL)
-                        .color(p.text_primary),
-                );
-                ui.label(
-                    RichText::new(if self.gemini_cli_ok {
-                        s.cli_connected
-                    } else {
-                        s.cli_missing
-                    })
-                    .size(FONT_META)
-                    .color(if self.gemini_cli_ok {
-                        p.green
-                    } else {
-                        p.text_muted
-                    }),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if gemini_active {
-                        active_tag(ui, s.login_active_badge, p);
-                    } else if theme::ghost_button(ui, s.login_use_backend_btn, &p).clicked() {
-                        self.set_backend(BackendKind::GeminiCli);
-                    }
-                });
-            });
-            ui.add_space(6.0);
-
-            if !self.gemini_cli_ok {
-                Frame::none()
-                    .fill(p.bg_code_body)
-                    .rounding(Rounding::same(RADIUS_BTN))
-                    .inner_margin(Margin::symmetric(10.0, 5.0))
-                    .show(ui, |ui| {
-                        centered_row(ui, 26.0, |ui| {
-                            ui.label(
-                                RichText::new(GEMINI_CLI_INSTALL_CMD)
-                                    .monospace()
-                                    .size(FONT_META)
-                                    .color(p.text_primary),
-                            );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if theme::ghost_button(ui, s.copy_btn, &p).clicked() {
-                                    ctx.copy_text(GEMINI_CLI_INSTALL_CMD.to_string());
-                                    self.set_toast(s.toast_install_cmd_copied);
-                                }
-                            });
-                        });
-                    });
-                ui.add_space(SPACE_CONTROL_GAP);
-            }
-
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(SPACE_CONTROL_GAP, 6.0);
-                if self.gemini_cli_ok {
-                    if theme::secondary_button(ui, s.login_official_signin_btn, &p).clicked() {
-                        self.launch_official_gemini_signin();
-                    }
-                } else if theme::primary_button(ui, s.login_install_btn, &p).clicked() {
-                    self.trigger_in_app_gemini_install();
-                }
-                if theme::secondary_button(ui, s.login_test_btn, &p).clicked() {
-                    self.trigger_backend_test(BackendKind::GeminiCli);
-                }
-            });
-            draw_conn_test_state_block(ui, &self.gemini_test, s, p);
-            draw_install_status_inline(ui, &self.gemini_install_state, s, p);
-
-            if self.gemini_cli_ok {
-                ui.add_space(6.0);
-                let hint_fill = if self.gemini_signin_hint_shown {
-                    p.accent_tint
-                } else if p.is_dark() {
-                    p.bg_surface_elevated
-                } else {
-                    p.bg_surface
-                };
-                Frame::none()
-                    .fill(hint_fill)
-                    .rounding(Rounding::same(RADIUS_BTN))
-                    .inner_margin(Margin::symmetric(10.0, 6.0))
-                    .show(ui, |ui| {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(s.login_signin_hint)
-                                    .size(FONT_META)
-                                    .color(p.text_secondary),
-                            )
-                            .wrap(),
-                        );
-                    });
-            }
-
-            ui.add_space(10.0);
-            settings_row_divider(ui, p);
-            ui.add_space(8.0);
-
-            // Direct in-app Official GEMINI_API_KEY (zero terminal popup ever!)
-            ui.label(
-                RichText::new(s.login_gemini_api_key_label)
-                    .size(FONT_META)
-                    .strong()
-                    .color(p.text_primary),
-            );
-            ui.add_space(2.0);
-            ui.add(
-                egui::Label::new(
-                    RichText::new(s.login_gemini_api_key_hint)
-                        .size(FONT_META)
-                        .color(p.text_muted),
-                )
-                .wrap(),
-            );
-            ui.add_space(6.0);
-            ui.allocate_ui_with_layout(
-                Vec2::new(inner_w, CONTROL_HEIGHT),
-                Layout::right_to_left(Align::Center),
-                |ui| {
-                    ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                    let has_key = self.gemini_api_key.is_some();
-                    if has_key && theme::ghost_button(ui, s.clear_btn, &p).clicked() {
-                        self.gemini_api_key = None;
-                        self.gemini_api_key_input.clear();
-                        self.persist_settings();
-                        self.set_toast(s.toast_settings_saved);
-                    }
-                    if theme::primary_button(ui, s.save_btn, &p).clicked() {
-                        let clean = self.gemini_api_key_input.trim();
-                        self.gemini_api_key = if clean.is_empty() {
-                            None
-                        } else {
-                            Some(clean.to_string())
-                        };
-                        self.persist_settings();
-                        self.set_toast(s.toast_settings_saved);
-                        if self.gemini_cli_ok {
-                            self.trigger_backend_test(BackendKind::GeminiCli);
-                        }
-                    }
-                    tonal_text_edit(
-                        ui,
-                        "gemini_api_key_input",
-                        &mut self.gemini_api_key_input,
-                        "AIza...",
-                        f32::INFINITY,
-                        true,
-                        p,
-                    );
-                },
-            );
-            ui.add_space(8.0);
-        });
-
+        // Primary Option 1: Direct Official Gemini API Key (Recommended · No Terminal / Node.js)
+        self.draw_direct_api_key_card(ui, avail_w, p);
         ui.add_space(SPACE_CARD_GAP);
 
-        // Card 2: Antigravity CLI (agy)
-        let agy_active = self.backend_kind == BackendKind::AntigravityCli;
-        settings_backend_frame(&p, agy_active).show(ui, |ui| {
-            ui.set_width(inner_w);
-            ui.add_space(6.0);
-            centered_row(ui, CONTROL_HEIGHT, |ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                paint_status_dot(ui, if self.agy_cli_ok { p.green } else { p.amber });
-                ui.label(
-                    RichText::new("Antigravity CLI (agy)")
-                        .strong()
-                        .size(FONT_CONTROL)
-                        .color(p.text_primary),
-                );
-                ui.label(
-                    RichText::new(if self.agy_cli_ok {
-                        s.cli_connected
-                    } else {
-                        s.cli_missing
-                    })
-                    .size(FONT_META)
-                    .color(if self.agy_cli_ok {
-                        p.green
-                    } else {
-                        p.text_muted
-                    }),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if agy_active {
-                        active_tag(ui, s.login_active_badge, p);
-                    } else if theme::ghost_button(ui, s.login_use_backend_btn, &p).clicked() {
-                        self.set_backend(BackendKind::AntigravityCli);
-                    }
-                });
-            });
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(SPACE_CONTROL_GAP, 6.0);
-                if theme::secondary_button(ui, s.login_test_btn, &p).clicked() {
-                    self.trigger_backend_test(BackendKind::AntigravityCli);
-                }
-            });
-            draw_conn_test_state_block(ui, &self.agy_test, s, p);
-            ui.add_space(8.0);
-        });
-
+        // Primary Option 2: Google Account Sign-In (Free Gemini CLI)
+        self.draw_google_cli_card(ui, ctx, avail_w, p);
         ui.add_space(SPACE_CARD_GAP);
 
-        // Card 3: Local OpenAI-Compatible API
-        let local_active = self.backend_kind == BackendKind::LocalOpenAi;
-        settings_backend_frame(&p, local_active).show(ui, |ui| {
-            ui.set_width(inner_w);
-            ui.add_space(6.0);
-            centered_row(ui, CONTROL_HEIGHT, |ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                paint_status_dot(ui, p.accent);
-                ui.label(
-                    RichText::new(s.settings_local_api)
-                        .strong()
-                        .size(FONT_CONTROL)
-                        .color(p.text_primary),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if local_active {
-                        active_tag(ui, s.login_active_badge, p);
-                    } else if theme::ghost_button(ui, s.login_use_backend_btn, &p).clicked() {
-                        self.set_backend(BackendKind::LocalOpenAi);
-                    }
-                });
-            });
-            ui.add_space(8.0);
-
-            let label_w = 104.0;
-            let field_w = (inner_w - label_w - SPACE_CONTROL_GAP).max(160.0);
-
-            centered_row(ui, CONTROL_HEIGHT, |ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                ui.add_sized(
-                    Vec2::new(label_w, CONTROL_HEIGHT),
-                    egui::Label::new(
-                        RichText::new(s.login_local_url_label)
-                            .size(FONT_META)
-                            .color(p.text_secondary),
-                    ),
-                );
-                tonal_text_edit(
-                    ui,
-                    "local_url_input",
-                    &mut self.local_config.base_url,
-                    "http://127.0.0.1:8080",
-                    field_w,
-                    false,
-                    p,
-                );
-            });
-            ui.add_space(6.0);
-
-            centered_row(ui, CONTROL_HEIGHT, |ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                ui.add_sized(
-                    Vec2::new(label_w, CONTROL_HEIGHT),
-                    egui::Label::new(
-                        RichText::new(s.login_local_model_label)
-                            .size(FONT_META)
-                            .color(p.text_secondary),
-                    ),
-                );
-                tonal_text_edit(
-                    ui,
-                    "local_model_input",
-                    &mut self.local_config.model,
-                    "local-model",
-                    field_w,
-                    false,
-                    p,
-                );
-            });
-            ui.add_space(6.0);
-
-            centered_row(ui, CONTROL_HEIGHT, |ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                ui.add_sized(
-                    Vec2::new(label_w, CONTROL_HEIGHT),
-                    egui::Label::new(
-                        RichText::new(s.login_local_api_key)
-                            .size(FONT_META)
-                            .color(p.text_secondary),
-                    ),
-                );
-                tonal_text_edit(
-                    ui,
-                    "local_key_input",
-                    &mut self.local_api_key_input,
-                    "",
-                    field_w,
-                    true,
-                    p,
-                );
-            });
-            ui.add_space(8.0);
-
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(SPACE_CONTROL_GAP, 6.0);
-                if theme::secondary_button(ui, s.save_btn, &p).clicked() {
-                    let key = self.local_api_key_input.trim();
-                    self.local_config.api_key = if key.is_empty() {
-                        None
-                    } else {
-                        Some(key.to_string())
-                    };
-                    self.persist_settings();
-                    self.set_toast(s.toast_settings_saved);
-                }
-                if theme::secondary_button(ui, s.login_test_btn, &p).clicked() {
-                    self.trigger_backend_test(BackendKind::LocalOpenAi);
-                }
-            });
-            draw_conn_test_state_block(ui, &self.local_test, s, p);
-            ui.add_space(8.0);
-        });
-
+        // Collapsible Other Backends (Local AI · Antigravity CLI)
+        self.draw_other_backends_collapsible(ui, avail_w, p);
         ui.add_space(SPACE_CARD_GAP);
 
         // Quota Auto-Fallback Group (with crisp Unicode arrows →)
@@ -6384,19 +7161,57 @@ impl GeminiDockApp {
         });
     }
 
+    fn disable_global_hotkey(&mut self) {
+        if let Some(ref listener) = self.hotkey_listener {
+            listener.stop();
+        }
+        self.hotkey_listener = None;
+        self.hotkey_handle = None;
+        self.hotkey_enabled = false;
+        self.hotkey_error = None;
+        self.persist_settings();
+        self.set_toast(tr(self.lang).toast_settings_saved);
+    }
+
+    fn format_shortcut_hint_bar(&self) -> String {
+        let s = tr(self.lang);
+        let rest = format_shortcut_text(s.shortcut_hint_rest);
+        if self.hotkey_enabled
+            && !self.hotkey_spec.trim().is_empty()
+            && !self.hotkey_spec.trim().eq_ignore_ascii_case("none")
+        {
+            format!(
+                "{} {}  ·  {rest}",
+                self.hotkey_spec.trim(),
+                s.shortcut_hint_toggle_word
+            )
+        } else {
+            rest
+        }
+    }
+
     fn rebind_global_hotkey(&mut self) {
         let s = tr(self.lang);
         let new_spec = self.hotkey_spec.trim().to_string();
+        if new_spec.is_empty() || new_spec.eq_ignore_ascii_case("none") {
+            self.disable_global_hotkey();
+            return;
+        }
         if let Some(ref mut handle) = self.hotkey_handle {
             match handle.rebind(&new_spec) {
                 Ok(new_id) => {
                     if let Some(ref listener) = self.hotkey_listener {
                         listener.set_hotkey_id(new_id);
                     }
+                    self.hotkey_enabled = true;
+                    self.hotkey_error = None;
                     self.persist_settings();
                     self.set_toast(format!("{}: {new_spec}", s.toast_hotkey_prefix));
                 }
-                Err(e) => self.set_toast(e.to_string()),
+                Err(e) => {
+                    self.hotkey_error = Some(e.to_string());
+                    self.set_toast(e.to_string());
+                }
             }
         } else {
             match GlobalHotkeyHandle::register(&new_spec) {
@@ -6426,10 +7241,15 @@ impl GeminiDockApp {
                         }));
                     }
                     self.hotkey_handle = Some(handle);
+                    self.hotkey_enabled = true;
+                    self.hotkey_error = None;
                     self.persist_settings();
                     self.set_toast(format!("{}: {new_spec}", s.toast_hotkey_prefix));
                 }
-                Err(e) => self.set_toast(e.to_string()),
+                Err(e) => {
+                    self.hotkey_error = Some(e.to_string());
+                    self.set_toast(e.to_string());
+                }
             }
         }
     }
@@ -6470,11 +7290,10 @@ impl GeminiDockApp {
     fn handle_frameless_resize_and_border(&mut self, ctx: &egui::Context, p: Palette) {
         let rect = ctx.screen_rect();
 
-        // On Windows 11 with DWM chrome applied, DWM already renders native anti-aliased rounded
-        // corners (`DWMWCP_ROUND`), crisp `DWMWA_BORDER_COLOR`, and outer drop shadow. Painting a
-        // second tessellated egui rounded stroke on top causes a jagged double-corner seam. Keep
-        // the 1px egui outer border only on non-Windows platforms or if Win11 chrome was unapplied.
-        let native_win11_border = cfg!(target_os = "windows") && self.win11_chrome_applied;
+        // On Windows 11 when DWM actually accepted both rounded corners and border color,
+        // DWM draws the native anti-aliased border; on Windows 10 (where DWM border color is
+        // unavailable) or non-Windows platforms, keep the crisp 1px egui outer border.
+        let native_win11_border = cfg!(target_os = "windows") && self.win11_native_border;
         if !self.is_maximized && !native_win11_border {
             ctx.layer_painter(LayerId::new(
                 Order::Foreground,
@@ -6488,8 +7307,8 @@ impl GeminiDockApp {
         }
 
         // On Windows, native Win32 WS_THICKFRAME + WM_NCHITTEST handles 8-way resize smoothly
-        // once chrome is applied; keep egui BeginResize fallback on non-Windows or if unapplied.
-        if (cfg!(target_os = "windows") && self.win11_chrome_applied)
+        // once chrome is applied (both Win10 & Win11); keep egui BeginResize fallback elsewhere.
+        if (cfg!(target_os = "windows") && self.win_chrome_applied)
             || self.is_maximized
             || ctx.is_using_pointer()
         {
@@ -6591,6 +7410,19 @@ impl eframe::App for GeminiDockApp {
         self.drain_worker_events();
         self.drain_bg_results();
         self.handle_fullscreen_auto_yield(ctx);
+        self.ime_committed_this_frame = false;
+
+        // Auto-poll Gemini CLI auth status every 2s while Connect/Onboarding modal is open
+        // after launching official Google sign-in, so it flips to green automatically.
+        let in_connect_ui =
+            self.show_onboarding || self.overlay == OverlayKind::Settings(SettingsTab::Account);
+        if self.gemini_signin_polling && in_connect_ui {
+            if self.last_auth_poll.elapsed() >= Duration::from_secs(2) {
+                self.last_auth_poll = Instant::now();
+                self.trigger_auth_poll();
+            }
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
 
         ctx.input(|i| {
             let vp = i.viewport();
@@ -6603,24 +7435,60 @@ impl eframe::App for GeminiDockApp {
             if let Some(foc) = vp.focused {
                 self.window_focused.store(foc, Ordering::SeqCst);
             }
+            if !self.is_maximized && !self.docked_right {
+                if let Some(outer) = vp.outer_rect {
+                    self.last_known_outer_pos = Some(outer.min);
+                }
+                if let Some(inner) = vp.inner_rect {
+                    if inner.width() >= 400.0 && inner.height() >= 420.0 {
+                        self.last_known_inner_size = Some(inner.size());
+                    }
+                }
+            }
             for ev in &i.raw.events {
                 if let Event::Ime(ime) = ev {
                     match ime {
                         ImeEvent::Preedit(s) => self.ime_composing = !s.is_empty(),
-                        ImeEvent::Commit(_) | ImeEvent::Disabled => self.ime_composing = false,
+                        ImeEvent::Commit(_) => {
+                            self.ime_composing = false;
+                            self.ime_committed_this_frame = true;
+                        }
+                        ImeEvent::Disabled => self.ime_composing = false,
                         ImeEvent::Enabled => {}
                     }
                 }
             }
         });
 
-        if !self.win11_chrome_applied || self.is_maximized != self.last_chrome_maximized {
-            let applied =
-                apply_win11_window_chrome_ex(self.theme_mode.is_dark(), self.is_maximized);
-            if applied {
-                self.win11_chrome_applied = true;
-                self.last_chrome_maximized = self.is_maximized;
+        // Debounced window geometry persistence (skip docked/screenshot/onboarding states)
+        if !self.show_onboarding && self.screenshot_out.is_none() && !self.docked_right {
+            let cur_w = self.last_known_inner_size.map(|sz| sz.x.round());
+            let cur_h = self.last_known_inner_size.map(|sz| sz.y.round());
+            let size_changed = cur_w != self.window_width_saved
+                || cur_h != self.window_height_saved
+                || self.is_maximized != self.window_maximized_saved;
+            if size_changed {
+                if let Some(w) = cur_w {
+                    self.window_width_saved = Some(w);
+                }
+                if let Some(h) = cur_h {
+                    self.window_height_saved = Some(h);
+                }
+                self.window_maximized_saved = self.is_maximized;
+                self.window_resize_dirty_since = Some(Instant::now());
             }
+            if let Some(ts) = self.window_resize_dirty_since {
+                if ts.elapsed() >= Duration::from_millis(800) {
+                    self.window_resize_dirty_since = None;
+                    self.persist_settings();
+                }
+            }
+        }
+
+        if self.native_hwnd.is_some()
+            && (!self.win_chrome_applied || self.is_maximized != self.last_chrome_maximized)
+        {
+            self.apply_win_chrome();
         }
 
         let p = theme::palette(self.theme_mode);
@@ -6657,36 +7525,7 @@ impl eframe::App for GeminiDockApp {
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
         for f in dropped {
             if let Some(raw_path) = f.path {
-                let path = match self.security_guard.validate_user_attached_path(&raw_path) {
-                    Ok(valid) => valid,
-                    Err(_) => {
-                        self.set_toast(tr(self.lang).toast_path_blocked);
-                        continue;
-                    }
-                };
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| path.display().to_string());
-                let tex = if std::fs::metadata(&path).is_ok_and(|m| m.len() <= 10 * 1024 * 1024) {
-                    image::open(&path).ok().map(|dyn_img| {
-                        let thumb = dyn_img
-                            .thumbnail(MAX_THUMBNAIL_PX, MAX_THUMBNAIL_PX)
-                            .to_rgba8();
-                        let size = [thumb.width() as usize, thumb.height() as usize];
-                        let color_img = ColorImage::from_rgba_unmultiplied(size, thumb.as_raw());
-                        ctx.load_texture(&name, color_img, egui::TextureOptions::LINEAR)
-                    })
-                } else {
-                    None
-                };
-                self.chips.push(AttachmentChip {
-                    label: name,
-                    path: Some(path),
-                    inline_text: None,
-                    texture: tex,
-                    is_temp_clipboard: false,
-                });
+                self.attach_user_file(raw_path);
             }
         }
 
@@ -6796,11 +7635,13 @@ fn resolve_initial_backend_and_model(
     saved: &AppSettings,
     gemini_cli_ok: bool,
     agy_cli_ok: bool,
+    has_gemini_api_key: bool,
 ) -> (BackendKind, String) {
+    let gemini_usable = gemini_cli_ok || has_gemini_api_key;
     if let Some(bk) = saved.backend_kind {
         let effective = match bk {
-            BackendKind::AntigravityCli if !agy_cli_ok && gemini_cli_ok => BackendKind::GeminiCli,
-            BackendKind::GeminiCli if !gemini_cli_ok && agy_cli_ok => BackendKind::AntigravityCli,
+            BackendKind::AntigravityCli if !agy_cli_ok && gemini_usable => BackendKind::GeminiCli,
+            BackendKind::GeminiCli if !gemini_usable && agy_cli_ok => BackendKind::AntigravityCli,
             other => other,
         };
         let model = match effective {
@@ -6816,12 +7657,129 @@ fn resolve_initial_backend_and_model(
         };
         return (effective, model);
     }
-    if gemini_cli_ok {
+    if gemini_usable {
         (BackendKind::GeminiCli, "gemini-2.5-pro".to_string())
     } else if agy_cli_ok {
         (BackendKind::AntigravityCli, "agy-default".to_string())
     } else {
         (BackendKind::GeminiCli, "gemini-2.5-pro".to_string())
+    }
+}
+
+fn format_shortcut_text(raw: &str) -> String {
+    if cfg!(target_os = "macos") {
+        raw.replace("Ctrl+", "Cmd+")
+    } else {
+        raw.to_string()
+    }
+}
+
+fn expand_tilde(raw: &str) -> PathBuf {
+    let trimmed = raw.trim();
+    if trimmed == "~" {
+        return user_home_dir().unwrap_or_else(|| PathBuf::from(trimmed));
+    }
+    if let Some(rest) = trimmed
+        .strip_prefix("~/")
+        .or_else(|| trimmed.strip_prefix("~\\"))
+    {
+        if let Some(home) = user_home_dir() {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(trimmed)
+}
+
+fn is_unsafe_workspace_dir(path: &Path) -> bool {
+    // Reject filesystem root or drive root (e.g. `/` or `C:\`)
+    if path.parent().is_none() {
+        return true;
+    }
+    if let Some(home) = user_home_dir() {
+        if same_path_entry(path, &home) {
+            return true;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            if same_path_entry(path, exe_dir) {
+                return true;
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let norm = path
+            .to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_ascii_lowercase();
+        for env_key in ["WINDIR", "SystemRoot", "ProgramFiles", "ProgramFiles(x86)"] {
+            if let Some(val) = std::env::var_os(env_key) {
+                let env_norm = PathBuf::from(val)
+                    .to_string_lossy()
+                    .replace('/', "\\")
+                    .trim_end_matches('\\')
+                    .to_ascii_lowercase();
+                if !env_norm.is_empty()
+                    && (norm == env_norm || norm.starts_with(&format!("{env_norm}\\")))
+                {
+                    return true;
+                }
+            }
+        }
+        if norm.ends_with("\\system32") || norm.ends_with("\\syswow64") {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_custom_local_url(url: &str) -> bool {
+    let clean = url.trim().trim_end_matches('/');
+    !clean.is_empty()
+        && !clean.eq_ignore_ascii_case(OpenAiCompatConfig::default().base_url.trim_end_matches('/'))
+}
+
+fn ensure_cli_auth_dir() -> PathBuf {
+    let base = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir);
+    let dir = base.join("gemini-dock").join("cli-auth");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+fn node_install_command() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "winget install OpenJS.NodeJS.LTS"
+    } else if cfg!(target_os = "macos") {
+        "brew install node"
+    } else {
+        "sudo apt install nodejs npm"
+    }
+}
+
+fn redact_secret_chips(chips: &mut [AttachmentChip]) {
+    for chip in chips {
+        if let Some(ref mut inline) = chip.inline_text {
+            *inline = SecurityGuard::mask_secrets(inline);
+        } else if let Some(ref path) = chip.path {
+            if !chip.is_temp_clipboard
+                && std::fs::metadata(path).is_ok_and(|m| m.len() <= 128 * 1024)
+            {
+                if let Ok(bytes) = std::fs::read(path) {
+                    if !bytes.iter().take(1024).any(|&b| b == 0) {
+                        if let Ok(txt) = std::str::from_utf8(&bytes) {
+                            if !SecurityGuard::scan_secrets(txt).is_empty() {
+                                let masked = SecurityGuard::mask_secrets(txt);
+                                chip.inline_text =
+                                    Some(format!("[Attached (masked): {}]\n{masked}", chip.label));
+                                chip.path = None;
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -6901,7 +7859,8 @@ fn worker_status_label(status: WorkerStatus, s: &Strings) -> &'static str {
 fn probe_cli_version(bin: &Path) -> (bool, String) {
     let mut cmd = Command::new(bin);
     cmd.arg("--version").env("GEMINI_CLI_NO_RELAUNCH", "true");
-    prepend_path_env(&mut cmd, bin.parent());
+    let node_dir = find_node_bin_dir();
+    prepend_path_dirs(&mut cmd, bin.parent(), node_dir.as_deref());
     apply_no_window_std(&mut cmd);
     match cmd.output() {
         Ok(out) if out.status.success() => {
@@ -6919,42 +7878,106 @@ fn probe_cli_version(bin: &Path) -> (bool, String) {
     }
 }
 
-fn probe_local_openai(base_url: &str) -> (bool, String) {
+fn parse_host_port_for_probe(base_url: &str) -> Result<(String, String, bool), String> {
     let trimmed = base_url.trim();
-    if trimmed.contains(['\r', '\n']) {
-        return (false, "Invalid URL characters".to_string());
+    if trimmed.is_empty() || trimmed.contains(['\r', '\n']) {
+        return Err(trimmed.to_string());
     }
+    let is_https = trimmed.starts_with("https://");
     let without_scheme = trimmed
         .strip_prefix("http://")
         .or_else(|| trimmed.strip_prefix("https://"))
         .unwrap_or(trimmed);
-    let host_port = without_scheme.split('/').next().unwrap_or("127.0.0.1:8080");
-    let addr = if host_port.contains(':') {
-        host_port.to_string()
-    } else if trimmed.starts_with("https://") {
-        format!("{host_port}:443")
+    let authority = without_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim();
+    if authority.is_empty() {
+        return Err(trimmed.to_string());
+    }
+    let default_port = if is_https { 443 } else { 80 };
+    let addr = if let Some(rest) = authority.strip_prefix('[') {
+        // IPv6 literal: `[::1]` or `[::1]:11434`
+        let Some((host, after_bracket)) = rest.split_once(']') else {
+            return Err(authority.to_string());
+        };
+        if let Some(port_str) = after_bracket.strip_prefix(':') {
+            if port_str.is_empty() || !port_str.chars().all(|c| c.is_ascii_digit()) {
+                return Err(authority.to_string());
+            }
+            format!("[{host}]:{port_str}")
+        } else if after_bracket.is_empty() {
+            format!("[{host}]:{default_port}")
+        } else {
+            return Err(authority.to_string());
+        }
+    } else if authority.contains(':') {
+        authority.to_string()
     } else {
-        format!("{host_port}:80")
+        format!("{authority}:{default_port}")
+    };
+    Ok((authority.to_string(), addr, is_https))
+}
+
+fn probe_local_openai(base_url: &str, api_key: Option<&str>, s: &Strings) -> (bool, String) {
+    let Ok((host_header, addr, is_https)) = parse_host_port_for_probe(base_url) else {
+        return (
+            false,
+            format!("{}: {}", s.local_probe_invalid_host, base_url.trim()),
+        );
     };
     let Ok(mut addrs) = std::net::ToSocketAddrs::to_socket_addrs(addr.as_str()) else {
-        return (false, format!("Invalid host: {host_port}"));
+        return (
+            false,
+            format!("{}: {host_header}", s.local_probe_invalid_host),
+        );
     };
     let Some(sock) = addrs.next() else {
-        return (false, format!("Could not resolve {host_port}"));
+        return (
+            false,
+            format!("{}: {host_header}", s.local_probe_no_resolve),
+        );
     };
     match std::net::TcpStream::connect_timeout(&sock, Duration::from_secs(2)) {
         Ok(mut stream) => {
             let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
             let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
-            if trimmed.starts_with("http://") {
-                let req = format!(
-                    "GET /v1/models HTTP/1.1\r\nHost: {host_port}\r\nConnection: close\r\n\r\n"
-                );
-                let _ = stream.write_all(req.as_bytes());
+            if is_https {
+                return (true, format!("{} ({host_header})", s.local_probe_reachable));
             }
-            (true, format!("Reachable ({host_port})"))
+            let auth_hdr = api_key
+                .map(str::trim)
+                .filter(|k| !k.is_empty() && !k.contains(['\r', '\n']))
+                .map(|k| format!("Authorization: Bearer {k}\r\n"))
+                .unwrap_or_default();
+            let req = format!(
+                "GET /v1/models HTTP/1.1\r\nHost: {host_header}\r\n{auth_hdr}Connection: close\r\n\r\n"
+            );
+            if stream.write_all(req.as_bytes()).is_err() {
+                return (false, format!("{host_header}: write failed"));
+            }
+            let mut resp_buf = [0u8; 512];
+            match stream.read(&mut resp_buf) {
+                Ok(n) if n > 0 => {
+                    let head = String::from_utf8_lossy(&resp_buf[..n]);
+                    let status_line = head.lines().next().unwrap_or("").trim();
+                    let status_code = status_line
+                        .split_whitespace()
+                        .nth(1)
+                        .and_then(|c| c.parse::<u16>().ok());
+                    match status_code {
+                        Some(code) if (200..300).contains(&code) || code == 401 => {
+                            (true, format!("{} ({host_header})", s.local_probe_reachable))
+                        }
+                        Some(code) => (false, format!("{host_header}: HTTP {code}")),
+                        None => (false, format!("{host_header}: non-HTTP response")),
+                    }
+                }
+                _ => (false, format!("{host_header}: no HTTP response")),
+            }
         }
-        Err(e) => (false, format!("{host_port}: {e}")),
+        Err(e) => (false, format!("{host_header}: {e}")),
     }
 }
 
@@ -6987,16 +8010,27 @@ fn same_path_entry(a: &Path, b: &Path) -> bool {
     #[cfg(target_os = "windows")]
     {
         let norm = |p: &Path| {
-            p.to_string_lossy()
-                .replace('/', "\\")
-                .trim_end_matches('\\')
-                .to_ascii_lowercase()
+            let s = p.to_string_lossy().replace('/', "\\");
+            let s = s.strip_prefix(r"\\?\").unwrap_or(&s);
+            s.trim_end_matches('\\').to_ascii_lowercase()
         };
         norm(a) == norm(b)
     }
     #[cfg(not(target_os = "windows"))]
     {
-        a == b
+        if let (Ok(ca), Ok(cb)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+            return ca == cb;
+        }
+        let norm = |p: &Path| {
+            let s = p.to_string_lossy();
+            let trimmed = s.trim_end_matches('/');
+            if trimmed.is_empty() && !s.is_empty() {
+                "/".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        };
+        norm(a) == norm(b)
     }
 }
 
@@ -7018,11 +8052,16 @@ fn write_private_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
     }
 }
 
-fn prepend_path_env(cmd: &mut Command, dir: Option<&Path>) {
-    let Some(dir) = dir else {
+fn prepend_path_dirs(cmd: &mut Command, dir1: Option<&Path>, dir2: Option<&Path>) {
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for d in [dir1, dir2].into_iter().flatten() {
+        if !paths.iter().any(|p| same_path_entry(p, d)) {
+            paths.push(d.to_path_buf());
+        }
+    }
+    if paths.is_empty() {
         return;
-    };
-    let mut paths = vec![dir.to_path_buf()];
+    }
     if let Some(existing) = std::env::var_os("PATH") {
         paths.extend(std::env::split_paths(&existing));
     }
@@ -7032,22 +8071,45 @@ fn prepend_path_env(cmd: &mut Command, dir: Option<&Path>) {
 }
 
 #[cfg(not(target_os = "windows"))]
+fn parse_semver_tuple(name: &str) -> (u32, u32, u32) {
+    let s = name.trim().trim_start_matches(['v', 'V']);
+    let mut parts = s.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+#[cfg(not(target_os = "windows"))]
 fn find_unix_npm_binary() -> Option<PathBuf> {
+    if let Ok(found) = which::which("npm") {
+        if found.is_file() {
+            return Some(found);
+        }
+    }
     let home = user_home_dir();
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(nvm_bin) = std::env::var_os("NVM_BIN") {
         candidates.push(PathBuf::from(nvm_bin).join("npm"));
     }
     if let Some(ref h) = home {
-        let nvm_versions = h.join(".nvm").join("versions").join("node");
+        let nvm_versions = std::env::var_os("NVM_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| h.join(".nvm"))
+            .join("versions")
+            .join("node");
         if let Ok(entries) = std::fs::read_dir(&nvm_versions) {
-            let mut dirs: Vec<PathBuf> = entries
+            let mut dirs: Vec<(String, PathBuf)> = entries
                 .filter_map(Result::ok)
-                .map(|e| e.path().join("bin").join("npm"))
-                .filter(|p| p.is_file())
+                .filter_map(|e| {
+                    let fname = e.file_name().to_string_lossy().into_owned();
+                    let npm = e.path().join("bin").join("npm");
+                    npm.is_file().then_some((fname, npm))
+                })
                 .collect();
-            dirs.sort();
-            if let Some(newest) = dirs.pop() {
+            dirs.sort_by_key(|(name, _)| parse_semver_tuple(name));
+            if let Some((_, newest)) = dirs.pop() {
                 candidates.push(newest);
             }
         }
@@ -7071,6 +8133,8 @@ fn find_unix_npm_binary() -> Option<PathBuf> {
         );
         candidates.push(h.join(".local").join("bin").join("npm"));
     }
+    candidates.push(PathBuf::from("/opt/homebrew/bin/npm"));
+    candidates.push(PathBuf::from("/home/linuxbrew/.linuxbrew/bin/npm"));
     candidates.push(PathBuf::from("/usr/local/bin/npm"));
     candidates.push(PathBuf::from("/usr/bin/npm"));
     candidates.into_iter().find(|p| p.is_file())
@@ -7080,25 +8144,44 @@ fn hidden_npm_command(args: &[&str]) -> Command {
     #[cfg(target_os = "windows")]
     {
         let mut candidates: Vec<PathBuf> = Vec::new();
+        if let Ok(found) = which::which("npm") {
+            if found.is_file() {
+                candidates.push(found);
+            }
+        }
+        if let Some(node_dir) = find_node_bin_dir() {
+            candidates.push(node_dir.join("npm.cmd"));
+            candidates.push(node_dir.join("npm.exe"));
+        }
         if let Some(pf) = std::env::var_os("ProgramFiles") {
             candidates.push(PathBuf::from(pf).join("nodejs").join("npm.cmd"));
         }
         if let Some(nvm) = std::env::var_os("NVM_SYMLINK") {
             candidates.push(PathBuf::from(nvm).join("npm.cmd"));
         }
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            candidates.push(
-                PathBuf::from(local)
-                    .join("Programs")
-                    .join("nodejs")
-                    .join("npm.cmd"),
-            );
+        if let Some(volta) = std::env::var_os("VOLTA_HOME") {
+            let volta_bin = PathBuf::from(volta).join("bin");
+            candidates.push(volta_bin.join("npm.exe"));
+            candidates.push(volta_bin.join("npm.cmd"));
         }
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let l = PathBuf::from(local);
+            candidates.push(l.join("Volta").join("bin").join("npm.exe"));
+            candidates.push(l.join("Programs").join("nodejs").join("npm.cmd"));
+        }
+        if let Some(home) = user_home_dir() {
+            candidates.push(home.join("scoop").join("shims").join("npm.cmd"));
+            candidates.push(home.join(".volta").join("bin").join("npm.exe"));
+        }
+        let node_dir = find_node_bin_dir();
         let mut cmd = if let Some(found) = candidates.into_iter().find(|p| p.is_file()) {
-            Command::new(found)
+            let mut c = Command::new(&found);
+            prepend_path_dirs(&mut c, found.parent(), node_dir.as_deref());
+            c
         } else {
             let mut fallback = Command::new("cmd");
             fallback.arg("/C").arg("npm");
+            prepend_path_dirs(&mut fallback, node_dir.as_deref(), None);
             fallback
         };
         cmd.args(args);
@@ -7107,12 +8190,15 @@ fn hidden_npm_command(args: &[&str]) -> Command {
     }
     #[cfg(not(target_os = "windows"))]
     {
+        let node_dir = find_node_bin_dir();
         let mut cmd = if let Some(found) = find_unix_npm_binary() {
             let mut c = Command::new(&found);
-            prepend_path_env(&mut c, found.parent());
+            prepend_path_dirs(&mut c, found.parent(), node_dir.as_deref());
             c
         } else {
-            Command::new("npm")
+            let mut c = Command::new("npm");
+            prepend_path_dirs(&mut c, node_dir.as_deref(), None);
+            c
         };
         cmd.args(args);
         apply_no_window_std(&mut cmd);
@@ -7156,14 +8242,50 @@ fn build_gemini_install_command() -> Command {
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn launch_unix_terminal_for_binary(bin_path: &Path) -> bool {
+fn linux_terminal_exec_flags(term_prog: &str) -> Vec<&'static str> {
+    let base = Path::new(term_prog)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(term_prog);
+    match base {
+        "ptyxis" | "kgx" | "gnome-terminal" | "kitty" | "foot" => vec!["--"],
+        "wezterm" => vec!["start", "--"],
+        "xfce4-terminal" => vec!["-x"],
+        _ => vec!["-e"],
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn launch_unix_terminal_for_binary(
+    bin_path: &Path,
+    auth_dir: &Path,
+    node_dir: Option<&Path>,
+    header_line: &str,
+) -> bool {
     let bin_str = bin_path.display().to_string();
-    let script = "\"$1\"; printf '\\nPress Enter to close...'; read -r _";
+    let mut extra_paths = Vec::new();
+    if let Some(p) = bin_path.parent() {
+        extra_paths.push(p.display().to_string());
+    }
+    if let Some(nd) = node_dir {
+        extra_paths.push(nd.display().to_string());
+    }
+    let path_export = extra_paths.join(":");
+    let script = concat!(
+        "export PATH=\"$2:$PATH\"; ",
+        "export GEMINI_CLI_TRUST_WORKSPACE=true GEMINI_CLI_NO_RELAUNCH=true; ",
+        "printf '\\n%s\\n\\n' \"$3\"; ",
+        "\"$1\"; ",
+        "printf '\\nPress Enter to close...'; read -r _"
+    );
     let mut terms: Vec<(String, Vec<&str>)> = Vec::new();
     if let Ok(t) = std::env::var("TERMINAL") {
         let trimmed = t.trim();
         if !trimmed.is_empty() {
-            terms.push((trimmed.to_string(), vec!["-e"]));
+            if let Some(prog) = trimmed.split_whitespace().next() {
+                let flags = linux_terminal_exec_flags(prog);
+                terms.push((prog.to_string(), flags));
+            }
         }
     }
     for (prog, flags) in [
@@ -7184,11 +8306,26 @@ fn launch_unix_terminal_for_binary(bin_path: &Path) -> bool {
     }
     for (prog, flags) in terms {
         let mut cmd = Command::new(&prog);
-        prepend_path_env(&mut cmd, bin_path.parent());
-        cmd.args(&flags)
-            .args(["sh", "-lc", script, "gemini-dock", &bin_str]);
-        if cmd.spawn().is_ok() {
-            return true;
+        cmd.current_dir(auth_dir)
+            .env("GEMINI_CLI_TRUST_WORKSPACE", "true")
+            .env("GEMINI_CLI_NO_RELAUNCH", "true");
+        prepend_path_dirs(&mut cmd, bin_path.parent(), node_dir);
+        cmd.args(&flags).args([
+            "sh",
+            "-c",
+            script,
+            "gemini-dock",
+            &bin_str,
+            &path_export,
+            header_line,
+        ]);
+        if let Ok(mut child) = cmd.spawn() {
+            // Brief check so immediate flag errors (e.g. broken $TERMINAL) fall through cleanly.
+            std::thread::sleep(Duration::from_millis(80));
+            match child.try_wait() {
+                Ok(Some(st)) if !st.success() => continue,
+                _ => return true,
+            }
         }
     }
     false
@@ -7219,11 +8356,14 @@ fn settings_split_row(
 ) {
     let avail = ui.available_width();
     if avail < 360.0 {
-        ui.label(
-            RichText::new(title)
-                .size(FONT_CONTROL)
-                .strong()
-                .color(p.text_primary),
+        ui.add(
+            egui::Label::new(
+                RichText::new(title)
+                    .size(FONT_CONTROL)
+                    .strong()
+                    .color(p.text_primary),
+            )
+            .wrap(),
         );
         if !desc.is_empty() {
             ui.add_space(2.0);
@@ -7236,40 +8376,32 @@ fn settings_split_row(
         return;
     }
 
-    ui.allocate_ui_with_layout(
-        Vec2::new(avail, 40.0),
-        Layout::right_to_left(Align::Center),
-        |ui| {
-            ui.spacing_mut().item_spacing.x = SPACE_CARD_GAP;
-            right_widget(ui);
-            let left_w = ui.available_width().max(100.0);
-            ui.allocate_ui_with_layout(
-                Vec2::new(left_w, 40.0),
-                Layout::top_down(Align::LEFT),
-                |ui| {
-                    ui.set_max_width(left_w);
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(title)
-                                .size(FONT_CONTROL)
-                                .strong()
-                                .color(p.text_primary),
-                        )
-                        .wrap(),
-                    );
-                    if !desc.is_empty() {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(desc).size(FONT_META).color(p.text_muted),
-                            )
-                            .wrap(),
-                        );
-                    }
-                },
+    // Dynamic height row: right_to_left top-aligned so wrapped multi-line descriptions never clip.
+    ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
+        ui.set_min_width(avail);
+        ui.spacing_mut().item_spacing.x = SPACE_CARD_GAP;
+        right_widget(ui);
+        let left_w = ui.available_width().max(120.0);
+        ui.vertical(|ui| {
+            ui.set_width(left_w);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.add(
+                egui::Label::new(
+                    RichText::new(title)
+                        .size(FONT_CONTROL)
+                        .strong()
+                        .color(p.text_primary),
+                )
+                .wrap(),
             );
-        },
-    );
+            if !desc.is_empty() {
+                ui.add(
+                    egui::Label::new(RichText::new(desc).size(FONT_META).color(p.text_muted))
+                        .wrap(),
+                );
+            }
+        });
+    });
 }
 
 fn settings_toggle_row(
@@ -7280,44 +8412,35 @@ fn settings_toggle_row(
     p: Palette,
 ) {
     let avail = ui.available_width();
-    let row_h = if desc.is_some() { 40.0 } else { CONTROL_HEIGHT };
-    ui.allocate_ui_with_layout(
-        Vec2::new(avail, row_h),
-        Layout::right_to_left(Align::Center),
-        |ui| {
-            ui.spacing_mut().item_spacing.x = SPACE_CARD_GAP;
+    // Dynamic height toggle row so wrapped labels in ES/EN/JA/ZH/KO never collide with dividers.
+    ui.with_layout(Layout::right_to_left(Align::TOP), |ui| {
+        ui.set_min_width(avail);
+        ui.spacing_mut().item_spacing.x = SPACE_CARD_GAP;
+        ui.vertical(|ui| {
+            ui.add_space(2.0);
             theme::toggle_switch(ui, value, &p);
-            let left_w = ui.available_width().max(100.0);
-            ui.allocate_ui_with_layout(
-                Vec2::new(left_w, row_h),
-                Layout::top_down(Align::LEFT),
-                |ui| {
-                    ui.set_max_width(left_w);
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    if desc.is_none() {
-                        ui.add_space(6.0);
-                    }
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(title)
-                                .size(FONT_CONTROL)
-                                .strong()
-                                .color(p.text_primary),
-                        )
-                        .wrap(),
-                    );
-                    if let Some(sub) = desc {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(sub).size(FONT_META).color(p.text_secondary),
-                            )
-                            .wrap(),
-                        );
-                    }
-                },
+        });
+        let left_w = ui.available_width().max(120.0);
+        ui.vertical(|ui| {
+            ui.set_width(left_w);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.add(
+                egui::Label::new(
+                    RichText::new(title)
+                        .size(FONT_CONTROL)
+                        .strong()
+                        .color(p.text_primary),
+                )
+                .wrap(),
             );
-        },
-    );
+            if let Some(sub) = desc {
+                ui.add(
+                    egui::Label::new(RichText::new(sub).size(FONT_META).color(p.text_secondary))
+                        .wrap(),
+                );
+            }
+        });
+    });
 }
 
 fn settings_row_divider(ui: &mut egui::Ui, p: Palette) {
@@ -7504,16 +8627,97 @@ fn group_sessions_by_workspace(
     groups.into_iter().map(|(g, _, list)| (g, list)).collect()
 }
 
-fn draw_install_status_inline(ui: &mut egui::Ui, state: &InstallState, s: &Strings, p: Palette) {
-    let (msg, col) = match state {
-        InstallState::Idle => return,
-        InstallState::Installing => (s.login_installing.to_string(), p.accent_soft),
-        InstallState::Installed => (s.login_installed_ok.to_string(), p.green),
-        InstallState::NodeRequired => (s.login_node_required.to_string(), p.amber),
-        InstallState::Failed(err) => (format!("{} · {err}", s.login_failed), p.red),
-    };
-    ui.add_space(6.0);
-    ui.add(egui::Label::new(RichText::new(msg).size(FONT_META).color(col)).wrap());
+fn draw_install_status_inline(
+    ui: &mut egui::Ui,
+    state: &InstallState,
+    s: &Strings,
+    p: Palette,
+    copy_node_cmd: &mut bool,
+) {
+    match state {
+        InstallState::Idle => (),
+        InstallState::Installing => {
+            ui.add_space(6.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(s.login_installing)
+                        .size(FONT_META)
+                        .color(p.accent_soft),
+                )
+                .wrap(),
+            );
+        }
+        InstallState::Installed => {
+            ui.add_space(6.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(s.login_installed_ok)
+                        .size(FONT_META)
+                        .color(p.green),
+                )
+                .wrap(),
+            );
+        }
+        InstallState::NodeRequired => {
+            ui.add_space(6.0);
+            Frame::none()
+                .fill(p.amber_tint)
+                .rounding(Rounding::same(RADIUS_BTN))
+                .inner_margin(Margin::symmetric(10.0, 8.0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(s.login_node_required)
+                                .size(FONT_META)
+                                .strong()
+                                .color(p.amber),
+                        )
+                        .wrap(),
+                    );
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                        ui.hyperlink_to(
+                            RichText::new(s.node_download_link)
+                                .size(FONT_META)
+                                .color(p.accent),
+                            "https://nodejs.org",
+                        );
+                        let cmd = node_install_command();
+                        ui.label(
+                            RichText::new(cmd)
+                                .monospace()
+                                .size(FONT_META)
+                                .color(p.text_primary),
+                        );
+                        if theme::ghost_button(ui, s.copy_btn, &p).clicked() {
+                            *copy_node_cmd = true;
+                        }
+                    });
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(s.node_install_hint_api)
+                                .size(FONT_META)
+                                .color(p.text_secondary),
+                        )
+                        .wrap(),
+                    );
+                });
+        }
+        InstallState::Failed(err) => {
+            ui.add_space(6.0);
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!("{} · {err}", s.login_failed))
+                        .size(FONT_META)
+                        .color(p.red),
+                )
+                .wrap(),
+            );
+        }
+    }
 }
 
 fn paint_inline_icon(ui: &mut egui::Ui, icon: Icon, size: f32, color: Color32) {
@@ -7907,6 +9111,7 @@ fn model_picker_pill(
     current_label: &str,
     current_id: &str,
     dot_color: Color32,
+    local_ai_label: &str,
     configure_label: &str,
     p: Palette,
 ) -> Option<ModelPickerAction> {
@@ -7975,6 +9180,7 @@ fn model_picker_pill(
             ui.set_min_width(196.0);
             ui.spacing_mut().item_spacing.y = 2.0;
             for (lbl, id, _) in MODEL_PRESETS {
+                let display_lbl = if id == "local" { local_ai_label } else { lbl };
                 let selected = current_id == id;
                 let (item_r, item_resp) =
                     ui.allocate_exact_size(Vec2::new(196.0, 28.0), Sense::click());
@@ -7994,7 +9200,7 @@ fn model_picker_pill(
                 }
                 let ifg = if selected { p.accent } else { p.text_primary };
                 let ig = ui.painter().layout_no_wrap(
-                    lbl.to_string(),
+                    display_lbl.to_string(),
                     FontId::proportional(FONT_CONTROL),
                     ifg,
                 );
@@ -8180,47 +9386,59 @@ fn auto_edit_toggle_btn(
 
 fn quick_card(
     ui: &mut egui::Ui,
-    size: Vec2,
+    width: f32,
+    min_height: f32,
     icon: Icon,
     title: &str,
     desc: &str,
     p: Palette,
 ) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let id = ui.make_persistent_id(("quick_card", title));
+    let was_hovered = ui
+        .ctx()
+        .memory(|m| m.data.get_temp::<bool>(id))
+        .unwrap_or(false);
+    let fill = if was_hovered {
+        p.bg_surface_elevated
+    } else {
+        p.bg_surface
+    };
+    let inner_w = (width - 28.0).max(110.0);
+    let resp = Frame::none()
+        .fill(fill)
+        .rounding(Rounding::same(RADIUS_CARD))
+        .inner_margin(Margin::symmetric(14.0, 12.0))
+        .show(ui, |ui| {
+            ui.vertical(|ui| {
+                ui.set_width(inner_w);
+                ui.set_min_height((min_height - 24.0).max(40.0));
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    paint_inline_icon(ui, icon, 15.0, p.accent);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(title)
+                                .size(FONT_CONTROL)
+                                .strong()
+                                .color(p.text_primary),
+                        )
+                        .wrap(),
+                    );
+                });
+                ui.add_space(5.0);
+                ui.add(
+                    egui::Label::new(RichText::new(desc).size(FONT_META).color(p.text_secondary))
+                        .wrap(),
+                );
+            });
+        })
+        .response
+        .interact(Sense::click());
     let hovered = resp.hovered();
+    ui.ctx().memory_mut(|m| m.data.insert_temp(id, hovered));
     if hovered {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
-    ui.painter().rect_filled(
-        rect,
-        Rounding::same(RADIUS_CARD),
-        if hovered {
-            p.bg_surface_elevated
-        } else {
-            p.bg_surface
-        },
-    );
-    let inner = rect.shrink2(Vec2::new(14.0, 12.0));
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(inner)
-            .layout(Layout::top_down(Align::LEFT)),
-    );
-    centered_row(&mut child, 20.0, |ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        paint_inline_icon(ui, icon, 15.0, p.accent);
-        ui.add(
-            egui::Label::new(
-                RichText::new(title)
-                    .size(FONT_CONTROL)
-                    .strong()
-                    .color(p.text_primary),
-            )
-            .wrap(),
-        );
-    });
-    child.add_space(5.0);
-    child.add(egui::Label::new(RichText::new(desc).size(FONT_META).color(p.text_secondary)).wrap());
     resp
 }
 
@@ -8531,6 +9749,7 @@ mod tests {
             backend_kind: Some(BackendKind::AntigravityCli),
             model_id: "agy-default".into(),
             hotkey_spec: "Ctrl+Shift+G".into(),
+            hotkey_enabled: true,
             fallback_enabled: false,
             enter_to_send: false,
             auto_edit: true,
@@ -8543,6 +9762,9 @@ mod tests {
             local_model: "qwen2.5-coder".into(),
             local_api_key: Some("test-local-token".into()),
             workspace_root: None,
+            window_width: Some(1040.0),
+            window_height: Some(680.0),
+            window_maximized: true,
         };
         let raw = orig.serialize();
         let parsed = AppSettings::parse(&raw);
@@ -8551,6 +9773,7 @@ mod tests {
         assert_eq!(parsed.backend_kind, Some(BackendKind::AntigravityCli));
         assert_eq!(parsed.model_id, "agy-default");
         assert_eq!(parsed.hotkey_spec, "Ctrl+Shift+G");
+        assert!(parsed.hotkey_enabled);
         assert!(!parsed.fallback_enabled);
         assert!(!parsed.enter_to_send);
         assert!(parsed.auto_edit);
@@ -8565,6 +9788,12 @@ mod tests {
         assert_eq!(parsed.local_base_url, "http://127.0.0.1:11434");
         assert_eq!(parsed.local_model, "qwen2.5-coder");
         assert_eq!(parsed.local_api_key.as_deref(), Some("test-local-token"));
+        assert_eq!(parsed.window_width, Some(1040.0));
+        assert_eq!(parsed.window_height, Some(680.0));
+        assert!(parsed.window_maximized);
+
+        let disabled = AppSettings::parse("hotkey=none\n");
+        assert!(!disabled.hotkey_enabled);
     }
 
     #[test]
@@ -8663,13 +9892,29 @@ mod tests {
             show_onboarding: false,
             sidebar_collapsed: false,
             swarm_active_session: false,
-            win11_chrome_applied: false,
+            native_hwnd: None,
+            win_chrome_applied: false,
+            win11_native_border: false,
             last_chrome_maximized: false,
+            pre_dock_rect: None,
+            last_known_outer_pos: None,
+            last_known_inner_size: None,
+            window_width_saved: None,
+            window_height_saved: None,
+            window_maximized_saved: false,
+            window_resize_dirty_since: None,
+            workspace_is_unsafe_cwd: false,
             folder_picker_busy: false,
             gemini_cli_ok: true,
+            gemini_auth_status: GeminiAuthStatus::Configured,
             agy_cli_ok: false,
             gemini_install_state: InstallState::Idle,
+            gemini_install_cancel: Arc::new(AtomicBool::new(false)),
             gemini_signin_hint_shown: false,
+            gemini_signin_polling: false,
+            last_auth_poll: Instant::now(),
+            other_backends_expanded: false,
+            api_key_test: ConnTestState::Idle,
             gemini_test: ConnTestState::Idle,
             agy_test: ConnTestState::Idle,
             local_test: ConnTestState::Idle,
@@ -8698,13 +9943,16 @@ mod tests {
             is_maximized: false,
             window_minimized: Arc::new(AtomicBool::new(false)),
             window_focused: Arc::new(AtomicBool::new(true)),
-            hotkey_spec: "Alt+Space".to_string(),
+            hotkey_spec: DEFAULT_HOTKEY_SPEC.to_string(),
+            hotkey_enabled: true,
+            hotkey_error: None,
             hotkey_handle: None,
             hotkey_listener: None,
             input: String::new(),
             composer_focused_last_frame: false,
             composer_needs_focus: false,
             ime_composing: false,
+            ime_committed_this_frame: false,
             term_cmd: String::new(),
             term_running: false,
             chips: Vec::new(),
@@ -8713,6 +9961,7 @@ mod tests {
             last_popup_query: String::new(),
             pending_secret_hits: Vec::new(),
             pending_secret_prompt: None,
+            skills_tab: SkillsTab::Skills,
             search_tab: SearchTab::Conversations,
             search_query: String::new(),
             search_needs_focus: false,
@@ -8721,6 +9970,7 @@ mod tests {
             search_in_flight: false,
             search_cancel: Arc::new(AtomicBool::new(false)),
             search_history_hits: Vec::new(),
+            search_filename_hits: Vec::new(),
             search_file_hits: Vec::new(),
             last_overlay_sheet_rect: Rect::NOTHING,
             copied_msg_idx: None,
@@ -8915,6 +10165,7 @@ mod tests {
         app.open_saved_session(sid_beta);
         assert_eq!(app.swarm.active_worker().session_db_id, Some(sid_beta));
         assert_eq!(app.swarm.active_worker().messages.len(), 2);
+        assert!(same_path_entry(&app.workspace_root, &ws_beta));
         let first_msg = &app.swarm.active_worker().messages[0].content;
         assert_eq!(first_msg, "Refactor beta API");
 
@@ -8933,20 +10184,81 @@ mod tests {
         };
 
         // Missing agy + installed gemini -> auto-switches to GeminiCli.
-        let (bk, model) = resolve_initial_backend_and_model(&saved, true, false);
+        let (bk, model) = resolve_initial_backend_and_model(&saved, true, false, false);
         assert_eq!(bk, BackendKind::GeminiCli);
         assert_eq!(model, "gemini-2.5-pro");
 
-        // Missing gemini + installed agy -> auto-switches to AntigravityCli.
+        // Missing gemini (no API key) + installed agy -> auto-switches to AntigravityCli.
         saved.backend_kind = Some(BackendKind::GeminiCli);
         saved.model_id = "gemini-2.5-flash".to_string();
-        let (bk2, model2) = resolve_initial_backend_and_model(&saved, false, true);
+        let (bk2, model2) = resolve_initial_backend_and_model(&saved, false, true, false);
         assert_eq!(bk2, BackendKind::AntigravityCli);
         assert_eq!(model2, "agy-default");
 
+        // Missing gemini CLI, but direct GEMINI_API_KEY configured -> stays on GeminiCli!
+        let (bk_key, model_key) = resolve_initial_backend_and_model(&saved, false, true, true);
+        assert_eq!(bk_key, BackendKind::GeminiCli);
+        assert_eq!(model_key, "gemini-2.5-flash");
+
         // Installed saved backend is preserved verbatim.
-        let (bk3, model3) = resolve_initial_backend_and_model(&saved, true, true);
+        let (bk3, model3) = resolve_initial_backend_and_model(&saved, true, true, false);
         assert_eq!(bk3, BackendKind::GeminiCli);
         assert_eq!(model3, "gemini-2.5-flash");
+    }
+
+    #[test]
+    fn secret_guard_masks_attached_disk_files_inline() {
+        let tmp = TempTestDir::new("secret-file");
+        let env_path = tmp.0.join(".env");
+        // Synthetic Google API key pattern (39 chars total starting with AIza)
+        let fake_key = "AIzaSyD1234567890abcdefghijklmnopqrstuv";
+        std::fs::write(&env_path, format!("GEMINI_API_KEY={fake_key}\n")).expect("write .env");
+
+        let mut chips = vec![AttachmentChip {
+            label: ".env".to_string(),
+            path: Some(env_path),
+            inline_text: None,
+            texture: None,
+            is_temp_clipboard: false,
+        }];
+        redact_secret_chips(&mut chips);
+        assert!(
+            chips[0].path.is_none(),
+            "disk path must be cleared after masking"
+        );
+        let inlined = chips[0].inline_text.as_deref().unwrap_or("");
+        assert!(
+            !inlined.contains(fake_key),
+            "raw secret must not survive masking"
+        );
+        assert!(inlined.contains("[REDACTED:"), "redaction tag must appear");
+    }
+
+    #[test]
+    fn probe_url_parser_handles_ipv6_and_portless_hosts() {
+        let (hdr, addr, is_https) = parse_host_port_for_probe("http://[::1]").expect("ipv6");
+        assert_eq!(hdr, "[::1]");
+        assert_eq!(addr, "[::1]:80");
+        assert!(!is_https);
+
+        let (hdr2, addr2, _) =
+            parse_host_port_for_probe("http://[::1]:11434/v1").expect("ipv6 with port");
+        assert_eq!(hdr2, "[::1]:11434");
+        assert_eq!(addr2, "[::1]:11434");
+
+        let (_, addr3, is_https3) =
+            parse_host_port_for_probe("https://example.local").expect("https default port");
+        assert_eq!(addr3, "example.local:443");
+        assert!(is_https3);
+    }
+
+    #[test]
+    fn unsafe_workspace_and_tilde_expansion_work() {
+        if let Some(home) = user_home_dir() {
+            assert!(is_unsafe_workspace_dir(&home));
+            assert_eq!(expand_tilde("~/demo-proj"), home.join("demo-proj"));
+        }
+        let tmp = TempTestDir::new("safe-ws");
+        assert!(!is_unsafe_workspace_dir(&tmp.0));
     }
 }

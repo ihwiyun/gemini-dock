@@ -35,7 +35,11 @@ fn infer_skill_origin(path: &Path) -> &'static str {
         .to_string_lossy()
         .replace('\\', "/")
         .to_ascii_lowercase();
-    if norm.contains("/.gemini/antigravity/") || norm.ends_with("/.gemini/antigravity/skills") {
+    if norm.contains("/.gemini-dock/") || norm.ends_with("/.gemini-dock/skills") {
+        "Gemini Dock"
+    } else if norm.contains("/.gemini/antigravity/")
+        || norm.ends_with("/.gemini/antigravity/skills")
+    {
         "Antigravity"
     } else if norm.contains("/.claude/") || norm.ends_with("/.claude/skills") {
         "Claude"
@@ -46,6 +50,71 @@ fn infer_skill_origin(path: &Path) -> &'static str {
     } else {
         "Project"
     }
+}
+
+/// Dedicated per-user skills folder (`~/.gemini-dock/skills`) that never pollutes git repos.
+pub fn user_dock_skills_dir() -> Option<PathBuf> {
+    dirs::home_dir().map(|h| h.join(".gemini-dock").join("skills"))
+}
+
+/// Dedicated per-user rules folder (`~/.gemini-dock/rules`) that never pollutes git repos.
+pub fn user_dock_rules_dir() -> Option<PathBuf> {
+    dirs::home_dir().map(|h| h.join(".gemini-dock").join("rules"))
+}
+
+fn sanitize_skill_slug(name: &str) -> String {
+    let mut slug = String::new();
+    let mut prev_dash = false;
+    for ch in name.trim().chars() {
+        let lower = ch.to_ascii_lowercase();
+        if lower.is_ascii_alphanumeric() || lower == '_' {
+            slug.push(lower);
+            prev_dash = false;
+        } else if (lower == '-' || lower.is_whitespace()) && !slug.is_empty() && !prev_dash {
+            slug.push('-');
+            prev_dash = true;
+        }
+    }
+    let cleaned = slug.trim_matches('-').to_string();
+    if cleaned.is_empty() {
+        "my-skill".to_string()
+    } else {
+        cleaned
+    }
+}
+
+/// Creates a starter `<dir>/<slug>/SKILL.md` template if missing and returns its path.
+pub fn create_starter_skill(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+    let slug = sanitize_skill_slug(name);
+    let skill_dir = dir.join(&slug);
+    std::fs::create_dir_all(&skill_dir)?;
+    let skill_path = skill_dir.join("SKILL.md");
+    if !skill_path.exists() {
+        let template = format!(
+            "---\nname: {slug}\ndescription: Custom reusable skill for Gemini Dock\n---\n\n\
+             # {slug}\n\n\
+             Describe the step-by-step instructions the assistant should follow \
+             when this skill is enabled.\n"
+        );
+        std::fs::write(&skill_path, template)?;
+    }
+    Ok(skill_path)
+}
+
+/// Creates a starter `<dir>/AGENTS.md` rule template if missing and returns its path.
+pub fn create_starter_rule(dir: &Path) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let rule_path = dir.join("AGENTS.md");
+    if !rule_path.exists() {
+        let template = concat!(
+            "# Agent Rules\n\n",
+            "- Keep responses concise, accurate, and actionable.\n",
+            "- Follow the repository's existing conventions and tests.\n",
+            "- Explain key trade-offs before making large structural changes.\n",
+        );
+        std::fs::write(&rule_path, template)?;
+    }
+    Ok(rule_path)
 }
 
 fn infer_mcp_origin(path: &Path) -> &'static str {
@@ -108,6 +177,7 @@ impl SkillLoader {
             roots.push((extra.to_path_buf(), infer_skill_origin(extra)));
         }
         if let Some(home) = home_dir {
+            roots.push((home.join(".gemini-dock").join("skills"), "Gemini Dock"));
             roots.push((
                 home.join(".gemini").join("antigravity").join("skills"),
                 "Antigravity",
@@ -155,8 +225,47 @@ impl SkillLoader {
                     parsed.source = origin.to_string();
                     self.skills.push(parsed);
                 }
+            } else if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+            {
+                if let Some(mut parsed) = Self::parse_skill_file(&path)
+                    .or_else(|| Self::parse_plain_markdown_skill(&path))
+                {
+                    parsed.source = origin.to_string();
+                    self.skills.push(parsed);
+                }
             }
         }
+    }
+
+    fn parse_plain_markdown_skill(path: &Path) -> Option<SkillEntry> {
+        let raw = std::fs::read_to_string(path).ok()?;
+        let stripped = raw.strip_prefix('\u{feff}').unwrap_or(&raw);
+        let body = stripped.replace("\r\n", "\n").trim().to_string();
+        if body.is_empty() {
+            return None;
+        }
+        let stem = path.file_stem()?.to_str()?.trim();
+        if stem.is_empty() {
+            return None;
+        }
+        let description = body
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty() && !line.starts_with('#'))
+            .unwrap_or("Custom Markdown skill")
+            .chars()
+            .take(120)
+            .collect();
+        Some(SkillEntry {
+            name: stem.to_string(),
+            description,
+            body,
+            source: infer_skill_origin(path).to_string(),
+            source_path: path.to_path_buf(),
+        })
     }
 
     pub fn parse_skill_file(path: &Path) -> Option<SkillEntry> {
@@ -165,7 +274,8 @@ impl SkillLoader {
     }
 
     pub fn parse_skill_str(raw: &str, source_path: &Path) -> Option<SkillEntry> {
-        let normalized = raw.replace("\r\n", "\n");
+        let stripped = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+        let normalized = stripped.replace("\r\n", "\n");
         let rest = normalized.strip_prefix("---\n")?;
         let end_idx = rest.find("\n---")?;
         let yaml_block = &rest[..end_idx];
@@ -356,7 +466,8 @@ fn read_utf8_capped(path: &Path, max_bytes: usize) -> Option<String> {
         }
     };
 
-    let normalized = raw.replace("\r\n", "\n");
+    let stripped = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    let normalized = stripped.replace("\r\n", "\n");
     let trimmed = normalized.trim();
     if trimmed.is_empty() {
         return None;
@@ -384,22 +495,57 @@ fn read_utf8_capped(path: &Path, max_bytes: usize) -> Option<String> {
 pub fn discover_agent_rules(workspace_root: &Path, home_dir: Option<&Path>) -> Vec<AgentRuleEntry> {
     let ws_gemini = workspace_root.join(".gemini").join("GEMINI.md");
     let ws_claude = workspace_root.join(".claude").join("CLAUDE.md");
-    let mut candidates: Vec<(&'static str, PathBuf, &'static str)> = vec![
-        ("AGENTS.md", workspace_root.join("AGENTS.md"), "Project"),
-        ("AGENT.md", workspace_root.join("AGENT.md"), "Project"),
-        ("GEMINI.md", workspace_root.join("GEMINI.md"), "Project"),
-        ("CLAUDE.md", workspace_root.join("CLAUDE.md"), "Project"),
-        (".gemini/GEMINI.md", ws_gemini, "Project"),
-        (".claude/CLAUDE.md", ws_claude, "Project"),
+    let mut candidates: Vec<(String, PathBuf, &'static str)> = vec![
+        (
+            "AGENTS.md".to_string(),
+            workspace_root.join("AGENTS.md"),
+            "Project",
+        ),
+        (
+            "AGENT.md".to_string(),
+            workspace_root.join("AGENT.md"),
+            "Project",
+        ),
+        (
+            "GEMINI.md".to_string(),
+            workspace_root.join("GEMINI.md"),
+            "Project",
+        ),
+        (
+            "CLAUDE.md".to_string(),
+            workspace_root.join("CLAUDE.md"),
+            "Project",
+        ),
+        (".gemini/GEMINI.md".to_string(), ws_gemini, "Project"),
+        (".claude/CLAUDE.md".to_string(), ws_claude, "Project"),
     ];
 
     if let Some(home) = home_dir {
+        let dock_rules_dir = home.join(".gemini-dock").join("rules");
+        if let Ok(entries) = std::fs::read_dir(&dock_rules_dir) {
+            let mut md_files: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.is_file()
+                        && p.extension()
+                            .and_then(|e| e.to_str())
+                            .is_some_and(|e| e.eq_ignore_ascii_case("md"))
+                })
+                .collect();
+            md_files.sort();
+            for path in md_files {
+                if let Some(fname) = path.file_name().and_then(|n| n.to_str()) {
+                    candidates.push((fname.to_string(), path, "Gemini Dock"));
+                }
+            }
+        }
         let g_gemini = home.join(".gemini").join("GEMINI.md");
         let g_claude = home.join(".claude").join("CLAUDE.md");
         let g_agents = home.join(".agents").join("AGENTS.md");
-        candidates.push(("GEMINI.md", g_gemini, "Gemini"));
-        candidates.push(("CLAUDE.md", g_claude, "Claude"));
-        candidates.push(("AGENTS.md", g_agents, "Agents"));
+        candidates.push(("GEMINI.md".to_string(), g_gemini, "Gemini"));
+        candidates.push(("CLAUDE.md".to_string(), g_claude, "Claude"));
+        candidates.push(("AGENTS.md".to_string(), g_agents, "Agents"));
     }
 
     let mut seen = std::collections::HashSet::new();
@@ -414,7 +560,7 @@ pub fn discover_agent_rules(workspace_root: &Path, home_dir: Option<&Path>) -> V
         }
         if let Some(content) = read_utf8_capped(&path, MAX_AGENT_RULE_BYTES) {
             rules.push(AgentRuleEntry {
-                filename: filename.to_string(),
+                filename,
                 path,
                 source: source.to_string(),
                 content,
@@ -685,5 +831,54 @@ mod tests {
         assert!(formatted.contains("Always run cargo test."));
         assert!(formatted.contains("rust-review (Project)"));
         assert!(formatted.contains("Check ownership and clippy warnings."));
+    }
+
+    #[test]
+    fn strips_utf8_bom_and_discovers_dedicated_dock_skills_and_rules() {
+        let fake_home = tempdir().expect("home");
+        let fake_ws = tempdir().expect("ws");
+
+        // Windows Notepad / PowerShell UTF-8 BOM frontmatter must parse cleanly.
+        let bom_raw = concat!(
+            "\u{feff}---\r\n",
+            "name: bom-skill\r\n",
+            "description: Saved on Windows\r\n",
+            "---\r\n",
+            "Body text\r\n",
+        );
+        let parsed = SkillLoader::parse_skill_str(bom_raw, Path::new("SKILL.md"))
+            .expect("BOM SKILL.md parses");
+        assert_eq!(parsed.name, "bom-skill");
+        assert_eq!(parsed.description, "Saved on Windows");
+
+        // Dedicated ~/.gemini-dock/skills and ~/.gemini-dock/rules creation & discovery.
+        let dock_skills = fake_home.path().join(".gemini-dock").join("skills");
+        let dock_rules = fake_home.path().join(".gemini-dock").join("rules");
+
+        let created_skill =
+            create_starter_skill(&dock_skills, "Code Review Helper").expect("create skill");
+        assert!(created_skill.is_file());
+        let created_rule = create_starter_rule(&dock_rules).expect("create rule");
+        assert!(created_rule.is_file());
+        std::fs::write(
+            dock_rules.join("style.md"),
+            "\u{feff}Always prefer clarity.\n",
+        )
+        .expect("write extra rule");
+
+        let mut loader = SkillLoader::new();
+        loader.scan_roots(Some(fake_home.path()), fake_ws.path(), None);
+        assert!(loader
+            .skills()
+            .iter()
+            .any(|s| s.name == "code-review-helper" && s.source_origin() == "Gemini Dock"));
+
+        let rules = discover_agent_rules(fake_ws.path(), Some(fake_home.path()));
+        assert!(rules
+            .iter()
+            .any(|r| r.filename == "AGENTS.md" && r.source == "Gemini Dock"));
+        assert!(rules
+            .iter()
+            .any(|r| r.filename == "style.md" && r.content == "Always prefer clarity."));
     }
 }
