@@ -68,8 +68,8 @@ impl MarkdownPalette {
             text_primary: Color32::from_rgb(236, 239, 244), // #ECEFF4
             text_bold: Color32::from_rgb(248, 250, 252),   // #F8FAFC
             text_secondary: Color32::from_rgb(156, 163, 175), // #9CA3AF
-            text_muted: Color32::from_rgb(107, 114, 128),  // #6B7280
-            accent: Color32::from_rgb(76, 130, 247),       // #4C82F7
+            text_muted: Color32::from_rgb(133, 142, 158),  // #858E9E
+            accent: Color32::from_rgb(59, 113, 232),       // #3B71E8
             accent_soft: Color32::from_rgb(126, 168, 252), // #7EA8FC
             green: Color32::from_rgb(52, 211, 153),        // #34D399
             green_tint: Color32::from_rgb(19, 35, 30),     // #13231E
@@ -77,7 +77,7 @@ impl MarkdownPalette {
             syntax_string: Color32::from_rgb(110, 231, 183), // #6EE7B7
             syntax_number: Color32::from_rgb(253, 186, 116), // #FDBA74
             syntax_type: Color32::from_rgb(125, 211, 252), // #7DD3FC
-            syntax_comment: Color32::from_rgb(107, 114, 128), // #6B7280
+            syntax_comment: Color32::from_rgb(133, 142, 158), // #858E9E
             syntax_plain: Color32::from_rgb(226, 232, 240), // #E2E8F0
         }
     }
@@ -94,16 +94,16 @@ impl MarkdownPalette {
             text_primary: Color32::from_rgb(17, 24, 39),      // #111827
             text_bold: Color32::from_rgb(11, 15, 25),         // #0B0F19
             text_secondary: Color32::from_rgb(75, 85, 99),    // #4B5563
-            text_muted: Color32::from_rgb(139, 149, 165),     // #8B95A5
+            text_muted: Color32::from_rgb(92, 102, 118),      // #5C6676
             accent: Color32::from_rgb(37, 99, 235),           // #2563EB
             accent_soft: Color32::from_rgb(37, 99, 235),      // #2563EB
-            green: Color32::from_rgb(22, 163, 74),            // #16A34A
+            green: Color32::from_rgb(21, 128, 61),            // #15803D
             green_tint: Color32::from_rgb(239, 247, 242),     // #EFF7F2
             syntax_keyword: Color32::from_rgb(124, 58, 237),  // #7C3AED
             syntax_string: Color32::from_rgb(5, 150, 105),    // #059669
             syntax_number: Color32::from_rgb(194, 107, 8),    // #C26B08
             syntax_type: Color32::from_rgb(2, 132, 199),      // #0284C7
-            syntax_comment: Color32::from_rgb(107, 114, 128), // #6B7280
+            syntax_comment: Color32::from_rgb(133, 142, 158), // #858E9E
             syntax_plain: Color32::from_rgb(31, 41, 55),      // #1F2937
         }
     }

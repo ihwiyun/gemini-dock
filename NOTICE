@@ -50,5 +50,6 @@ Apache-2.0, compatible with GPL-3.0):
 - uuid                  (MIT OR Apache-2.0) — Unique identifier generation
 - which                 (MIT)               — Executable lookup on PATH
 - windows-sys           (MIT OR Apache-2.0) — Windows system bindings
+- winresource           (MIT)               — Windows executable icon and version resource embedding
 
 For the exact resolved dependency tree and versions, refer to `Cargo.lock`.

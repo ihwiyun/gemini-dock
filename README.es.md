@@ -36,15 +36,15 @@
 </details>
 
 <details>
-<summary><strong>Ver Tema Claro, Barra Lateral Compacta, Ajustes e Inicio de Sesión Guiado</strong></summary>
+<summary><strong>Ver Tema Claro, Barra Lateral Compacta, Ajustes en 2 Columnas y Cuenta</strong></summary>
 
 | Tema Claro | Barra Lateral Compacta |
 | :---: | :---: |
 | <img src="docs/screenshots/preview-light.png" alt="Tema claro" width="440" /> | <img src="docs/screenshots/preview-sidebar.png" alt="Barra lateral compacta" width="260" /> |
 
-| Ajustes por Pestañas | Inicio de Sesión Guiado (CLI Oficial) |
+| Diálogo de Ajustes en 2 Columnas | Configuración de Cuenta y Motores |
 | :---: | :---: |
-| <img src="docs/screenshots/preview-settings.png" alt="Ajustes por pestañas" width="440" /> | <img src="docs/screenshots/preview-login.png" alt="Inicio de sesión guiado" width="440" /> |
+| <img src="docs/screenshots/preview-settings.png" alt="Diálogo de Ajustes en 2 Columnas" width="440" /> | <img src="docs/screenshots/preview-login.png" alt="Configuración de Cuenta y Motores" width="440" /> |
 
 </details>
 
@@ -68,11 +68,12 @@ La mayoría de las aplicaciones de escritorio de IA empaquetan un navegador web 
 
 ## Características Destacadas
 
-- **Temas Claro y Oscuro**: Alterna entre un tema claro nítido y un tema oscuro sereno en un clic, con bloques de código resaltados y botón **Copiar** instantáneo.
-- **Flujos Integrados con `/`**: Escribe `/` para lanzar flujos guiados por sesión — `/swarm` (divide tareas complejas dinámicamente en subtareas paralelas a medida, sin ranuras fijas), `/boost` (modo de razonamiento profundo), `/plan` (plan paso a paso), `/grill-me` (entrevista interactiva de diseño), `/review` (revisión automática de cambios) y `/fix` (diagnóstico rápido de errores + diff).
-- **Instalación e Inicio de Sesión en 1 Clic + 3 Motores**: Detecta automáticamente la CLI oficial de **Google Gemini (`gemini`)** sin buscar manualmente en tu PATH y ofrece **Instalar e iniciar sesión** en 1 clic; también soporta **Antigravity CLI (`agy`)** y cualquier **IA local compatible con OpenAI** (Ollama, LM Studio, llama.cpp) con prueba de conexión y respaldo automático.
-- **Modo Opcional Auto-Edit + Escudo de Secretos**: Funciona en modo seguro **Lectura / Sugerencia** por defecto, o activa **Auto-Edit** para permitir que la CLI oficial de Gemini edite archivos locales directamente con punto de control Git automático, vista Diff y **Deshacer en 1 clic**. El Escudo de Secretos detecta y enmascara claves API antes de enviar.
-- **Contexto `@`, Capturas `Ctrl+V` y Búsqueda Local `Ctrl+K`**: Usa `@` para adjuntar archivos, habilidades, `@clipboard` o `@git_diff`; pega capturas con `Ctrl+V` o usa `Ctrl+Shift+E` para adjuntar error + `git diff` en 1 segundo; busca chats y código local al instante con `Ctrl+K`.
+- **Ajustes en 2 Columnas y Temas Claro/Oscuro**: Cambia entre tema Claro y Oscuro, elige idioma, configura atajos, gestiona Carpetas Permitidas y prueba motores desde un limpio **diálogo de Ajustes en 2 columnas**, con bloques de código resaltados y botón **Copiar** instantáneo.
+- **Instalación Silenciosa de Gemini CLI, `GEMINI_API_KEY` Opcional y 3 Motores**: Detecta automáticamente la CLI oficial de **Google Gemini (`gemini`)** sin buscar en tu PATH, permite **instalarla silenciosamente desde la app**, iniciar sesión vía OAuth oficial o ingresar una `GEMINI_API_KEY` opcional guardada solo localmente; también soporta **Antigravity CLI (`agy`)** y cualquier **IA local compatible con OpenAI** (Ollama, LM Studio, llama.cpp) con prueba de conexión y respaldo automático.
+- **Selector Nativo de Carpetas y Carpetas Permitidas Multi-Unidad**: Elige tu espacio de trabajo y añade carpetas permitidas adicionales en distintas unidades (p. ej. `C:`, `D:`, `E:`) con el selector nativo de tu sistema operativo.
+- **Flujos Integrados con `/` y Atajos de Contexto**: Escribe `/` para lanzar flujos guiados por sesión — `/swarm` (divide tareas complejas dinámicamente en subtareas paralelas), `/boost` (modo de razonamiento profundo), `/plan` (plan paso a paso), `/grill-me` (entrevista interactiva de diseño), `/review` (revisión automática de cambios), `/fix` (diagnóstico rápido de errores + diff) y `/compact` (compactación de contexto).
+- **Modo Opcional Auto-Edit + Escudo de Secretos**: Funciona en modo seguro **Lectura / Sugerencia** por defecto, o activa **Auto-Edit** para permitir que la CLI oficial de Gemini edite archivos locales directamente con punto de control Git automático, vista Diff y **Deshacer en 1 clic**. El Escudo de Secretos analiza el mensaje y los adjuntos para enmascarar claves API antes de enviar.
+- **Contexto `@`, Capturas `Ctrl+V` y Búsqueda Local `Ctrl+K`**: Usa `@` para adjuntar archivos, habilidades, `@clipboard`, `@git_diff` o `@recent_errors`; pega capturas con `Ctrl+V` o usa `Ctrl+Shift+E` para adjuntar error + `git diff` en 1 segundo; busca chats y código local al instante con `Ctrl+K`.
 - **Amigable con tu Enfoque y Pantalla Completa + 5 Idiomas**: Las tareas en segundo plano nunca roban el foco, "Siempre visible" se aparta automáticamente durante juegos o vídeos a pantalla completa y soporta **Español, English, 한국어, 日本語 y 简体中文**.
 
 ---
@@ -81,7 +82,7 @@ La mayoría de las aplicaciones de escritorio de IA empaquetan un navegador web 
 
 ¿Ya utilizas **Antigravity** o **Claude Code**? `gemini-dock` se integra con tu entorno actual sin configuraciones duplicadas:
 
-1. **Detección Automática de Habilidades y MCP**: Descubre automáticamente tus habilidades (`SKILL.md`) de Gemini, Antigravity y Claude Code, así como configuraciones MCP de solo lectura, mostrándolas en el autocompletado de `@` y `/` con etiquetas claras de origen.
+1. **Detección Automática de Reglas (`AGENTS.md` / `GEMINI.md` / `CLAUDE.md`), Habilidades y MCP**: Descubre automáticamente los archivos de instrucciones del proyecto (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`), tus habilidades (`SKILL.md`) de Gemini, Antigravity y Claude Code, y configuraciones MCP de solo lectura, mostrándolas en el autocompletado de `@` y `/` con etiquetas claras de origen.
 2. **Traspaso Estructurado en 1 Clic (`Copy Handoff`)**: Cada respuesta y diff incluye un botón **Copy Handoff** que copia un bloque Markdown limpio y autocontenido listo para pegar en **Antigravity, Claude Code, Cursor o un PR de GitHub**.
 3. **CLI Compañero y Habilidades Listas para Usar**: Permite que Antigravity o Claude Code invoquen `gemini-dock` desde la terminal para segundas opiniones (con Escudo de Secretos y respaldo automático) o búsqueda local:
    ```bash
@@ -96,21 +97,24 @@ La mayoría de las aplicaciones de escritorio de IA empaquetan un navegador web 
 
 ## Inicio Rápido (3 Pasos)
 
-1. **Instala (en 1 Línea o Versión Portátil)**:
-   - **Windows (PowerShell, sin permisos de administrador)**:
+1. **Instala (en 1 Línea con Verificación SHA256 o Versión Portátil)**:
+   - **Windows (PowerShell, sin permisos de administrador — crea accesos directos en Menú Inicio y Escritorio)**:
      ```powershell
      irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
      ```
-   - **Linux**:
+     *(Opcional: define `$env:GEMINI_DOCK_NO_DESKTOP_SHORTCUT = "1"` antes para omitir el acceso directo del Escritorio. El instalador verifica `SHA256SUMS.txt` y cancela la instalación si falta o no coincide la suma.)*
+     > **Nota sobre Windows SmartScreen**: Los ejecutables de lanzamiento son binarios de código abierto sin firma compilados directamente en GitHub Actions, por lo que SmartScreen puede mostrar una advertencia la primera vez. Verifica el hash con `SHA256SUMS.txt` y haz clic en **Más información → Ejecutar de todas formas**.
+   - **Linux (x86_64 — crea entrada de lanzador `.desktop`)**:
      ```bash
      curl -fsSL https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.sh | sh
      ```
    - **O Descarga Portátil**: Obtén **`gemini-dock-windows-x86_64.exe`** o **`gemini-dock-linux-x86_64`** (con `SHA256SUMS.txt`) desde el [Último Lanzamiento](https://github.com/ihwiyun/gemini-dock/releases/latest).
-2. **Inicia y Conecta (Configuración Guiada)**: Abre `gemini-dock` y haz clic en el indicador superior de motor o en **Ajustes → Cuenta y Motores**:
-   - **Google Gemini (Recomendado)**: Haz clic en **Instalar e iniciar sesión** (o **Iniciar sesión con Gemini CLI oficial** si ya está instalada) — detecta rutas habituales automáticamente sin buscar en tu PATH y tus credenciales permanecen únicamente dentro de la CLI oficial.
+2. **Inicia y Conecta (Ajustes en 2 Columnas)**: Abre `gemini-dock` desde Menú Inicio / Escritorio (o ejecuta `gemini-dock`) y entra en **Ajustes → Cuenta y Motores**:
+   - **Google Gemini (Recomendado)**: Instala silenciosamente la CLI oficial de Gemini dentro de la app si falta e inicia sesión vía OAuth oficial, o introduce opcionalmente tu `GEMINI_API_KEY` (guardada solo localmente en `settings.conf` con acceso exclusivo para tu usuario).
    - **Antigravity CLI (`agy`)**: Se detecta automáticamente si está instalada, con botón de **Probar conexión**.
    - **IA Local**: Introduce la URL de tu servidor local (p. ej. `http://127.0.0.1:11434/v1` para Ollama o `http://127.0.0.1:1234/v1` para LM Studio) y pulsa **Probar conexión**.
 3. **Invoca en Cualquier Momento**: Pulsa **`Alt + Space`** cuando quieras para mostrar u ocultar `gemini-dock` junto a tu ventana activa.
+   > *Nota para Linux Wayland*: Los atajos globales como `Alt + Space` dependen del soporte del compositor; si tu compositor Wayland restringe atajos globales, asigna un atajo de escritorio para abrir o enfocar `gemini-dock`.
 
 ### Compilar desde el Código Fuente
 
@@ -124,15 +128,31 @@ cargo build --release --bin gemini-dock
 
 En Linux, instala primero los paquetes de desarrollo de GTK/Wayland/X11 (consulta la lista exacta de `apt` en [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
+### Desinstalar
+
+- **Windows (PowerShell)** *(cierra `gemini-dock` primero)*:
+  ```powershell
+  $dir = Join-Path $env:LOCALAPPDATA "gemini-dock"
+  Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item (Join-Path ([Environment]::GetFolderPath("Programs")) "gemini-dock.lnk") -Force -ErrorAction SilentlyContinue
+  Remove-Item (Join-Path ([Environment]::GetFolderPath("Desktop")) "gemini-dock.lnk") -Force -ErrorAction SilentlyContinue
+  $p = ([Environment]::GetEnvironmentVariable("Path","User") -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $dir }) -join ';'
+  [Environment]::SetEnvironmentVariable("Path", $p, "User")
+  ```
+- **Linux**:
+  ```bash
+  rm -rf ~/.local/bin/gemini-dock ~/.local/share/applications/gemini-dock.desktop ~/.local/share/icons/hicolor/256x256/apps/gemini-dock.png ~/.config/gemini-dock ~/.local/share/gemini-dock
+  ```
+
 ---
 
 ## Atajos Útiles
 
 | Atajo | Acción |
 | :--- | :--- |
-| **`Alt + Space`** | Mostrar u ocultar `gemini-dock` desde cualquier lugar *(personalizable en Ajustes)* |
-| **`@`** | Adjuntar archivos del proyecto, habilidades, `@clipboard` o `@git_diff` |
-| **`/`** | Flujos integrados (`/swarm`, `/boost`, `/plan`, `/grill-me`, `/review`, `/fix`), comandos (`/find`, `/undo`, `/model`, `/lang`, `/clear`) y habilidades |
+| **`Alt + Space`** | Mostrar u ocultar `gemini-dock` desde cualquier lugar *(personalizable en Ajustes; depende del compositor en Linux Wayland)* |
+| **`@`** | Adjuntar archivos del proyecto, habilidades, `@clipboard`, `@git_diff` o `@recent_errors` |
+| **`/`** | Flujos integrados (`/swarm`, `/boost`, `/plan`, `/grill-me`, `/review`, `/fix`, `/compact`), comandos (`/find`, `/undo`, `/model`, `/lang`, `/clear`) y habilidades |
 | **`Ctrl + K`** | Buscar al instante en conversaciones pasadas y archivos locales |
 | **`Ctrl + V`** | Pegar una captura de pantalla directamente desde el portapapeles |
 | **`Ctrl + Shift + E`** | Captura de error en 1 segundo (adjunta el error del portapapeles + `git diff` actual) |
@@ -144,7 +164,7 @@ En Linux, instala primero los paquetes de desarrollo de GTK/Wayland/X11 (consult
 
 - **Aviso de No Afiliación y Marcas Registradas**: **Proyecto de código abierto no oficial; no está afiliado, respaldado ni patrocinado por Google LLC. Gemini es una marca comercial de Google LLC.** *(Unofficial open-source project; not affiliated with, endorsed by, or sponsored by Google LLC. Gemini is a trademark of Google LLC.)* Todos los demás nombres de productos y marcas pertenecen a sus respectivos propietarios y se mencionan únicamente para describir la interoperabilidad.
 - **100% Local y Cero Telemetría**: `gemini-dock` nunca rastrea tu uso, nunca envía datos a terceros y almacena todo el historial e índices de búsqueda localmente en tu dispositivo.
-- **Solo CLI Oficial**: `gemini-dock` contiene **cero** extracción no oficial de tokens OAuth, ingeniería inversa de APIs privadas o ganchos (hooks) sobre editores. Solo ejecuta la CLI oficial [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` instalada por ti o se conecta a tu propio servidor local compatible con OpenAI.
+- **Solo CLI Oficial y Claves Locales Transparentes**: `gemini-dock` contiene **cero** extracción no oficial de tokens OAuth, ingeniería inversa de APIs privadas o ganchos (hooks) sobre editores. El inicio de sesión OAuth de Google ocurre exclusivamente dentro de la CLI oficial [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` instalada por ti; cualquier `GEMINI_API_KEY` (o clave de IA local) opcional que introduzcas se guarda localmente en `settings.conf` de uso exclusivo para tu usuario (`0600` en Unix) y se pasa únicamente por variable de entorno a la CLI oficial.
   > *Nota: Diseñado para cumplir con los Términos de Servicio de Google según revisión del 7 de diciembre de 2026. Dado que las políticas de terceros pueden cambiar sin previo aviso, no se puede garantizar el cumplimiento perpetuo y corresponde al usuario revisar los términos vigentes.*
 
 ---

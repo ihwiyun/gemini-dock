@@ -2,14 +2,14 @@
 //!
 //! Supports both **Dark** (matte obsidian) and **Light** (crisp paper-white) modes as
 //! exact structural twins: 100% opaque tonal surfaces, `Stroke::NONE` controls by default,
-//! uniform radii (`6px` / `8px` / `10px`), one disciplined cobalt accent, and whisper-thin
-//! neutral slate scrollbars.
+//! uniform radii (`6px` / `8px` / `10px` / `12px`), soft modal shadows, one disciplined cobalt
+//! accent, and whisper-thin neutral slate scrollbars.
 
 #![allow(dead_code)]
 
 use egui::{
-    Color32, CursorIcon, FontId, Frame, Margin, Response, RichText, Rounding, Stroke, Style,
-    TextStyle, Theme, Ui, Visuals,
+    Align2, Color32, CursorIcon, FontId, Frame, Margin, Rect, Response, Rounding, Sense, Shadow,
+    Stroke, Style, TextStyle, Theme, Ui, Visuals, WidgetInfo, WidgetType,
 };
 
 // ---------------------------------------------------------------------------
@@ -31,11 +31,11 @@ pub const BORDER_FOCUS: Color32 = Color32::from_rgb(0x4C, 0x82, 0xF7); // #4C82F
 
 pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(0xEC, 0xEF, 0xF4); // #ECEFF4
 pub const TEXT_SECONDARY: Color32 = Color32::from_rgb(0x9C, 0xA3, 0xAF); // #9CA3AF
-pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x6B, 0x72, 0x80); // #6B7280
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x85, 0x8E, 0x9E); // #858E9E
 
-// Single disciplined cobalt accent
-pub const ACCENT: Color32 = Color32::from_rgb(0x4C, 0x82, 0xF7); // #4C82F7
-pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x61, 0x92, 0xFA); // #6192FA
+// Single disciplined cobalt accent (WCAG AA >= 4.5:1 with white text)
+pub const ACCENT: Color32 = Color32::from_rgb(0x3B, 0x71, 0xE8); // #3B71E8
+pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x4C, 0x82, 0xF7); // #4C82F7
 pub const ACCENT_SOFT: Color32 = Color32::from_rgb(0x7E, 0xA8, 0xFC); // #7EA8FC
 pub const ACCENT_TINT: Color32 = Color32::from_rgb(0x16, 0x22, 0x38); // #162238
 pub const ACCENT_VIOLET: Color32 = Color32::from_rgb(0x7C, 0x85, 0xF2); // #7C85F2
@@ -53,13 +53,14 @@ pub const SYNTAX_KEYWORD: Color32 = Color32::from_rgb(0xC0, 0x84, 0xFC); // #C08
 pub const SYNTAX_STRING: Color32 = Color32::from_rgb(0x6E, 0xE7, 0xB7); // #6EE7B7
 pub const SYNTAX_NUMBER: Color32 = Color32::from_rgb(0xFD, 0xBA, 0x74); // #FDBA74
 pub const SYNTAX_TYPE: Color32 = Color32::from_rgb(0x7D, 0xD3, 0xFC); // #7DD3FC
-pub const SYNTAX_COMMENT: Color32 = Color32::from_rgb(0x6B, 0x72, 0x80); // #6B7280
+pub const SYNTAX_COMMENT: Color32 = Color32::from_rgb(0x85, 0x8E, 0x9E); // #858E9E
 pub const SYNTAX_PLAIN: Color32 = Color32::from_rgb(0xE2, 0xE8, 0xF0); // #E2E8F0
 
 // ---------------------------------------------------------------------------
 // Unified Radii, Spacing Rhythm & Typography Scale Tokens
 // ---------------------------------------------------------------------------
 
+pub const RADIUS_MODAL: f32 = 12.0;
 pub const RADIUS_COMPOSER: f32 = 10.0;
 pub const RADIUS_CARD: f32 = 8.0;
 pub const RADIUS_BTN: f32 = 6.0;
@@ -246,7 +247,7 @@ impl Palette {
 
             text_primary: Color32::from_rgb(0x11, 0x18, 0x27), // #111827
             text_secondary: Color32::from_rgb(0x4B, 0x55, 0x63), // #4B5563
-            text_muted: Color32::from_rgb(0x8B, 0x95, 0xA5),   // #8B95A5
+            text_muted: Color32::from_rgb(0x5C, 0x66, 0x76),   // #5C6676
             on_accent: Color32::WHITE,
 
             accent: Color32::from_rgb(0x25, 0x63, 0xEB), // #2563EB
@@ -255,7 +256,7 @@ impl Palette {
             accent_tint: Color32::from_rgb(0xEE, 0xF4, 0xFF), // #EEF4FF
             accent_violet: Color32::from_rgb(0x4F, 0x46, 0xE5), // #4F46E5
 
-            green: Color32::from_rgb(0x16, 0xA3, 0x4A), // #16A34A
+            green: Color32::from_rgb(0x15, 0x80, 0x3D), // #15803D
             green_tint: Color32::from_rgb(0xEF, 0xF7, 0xF2), // #EFF7F2
             amber: Color32::from_rgb(0xB4, 0x53, 0x09), // #B45309
             amber_tint: Color32::from_rgb(0xFA, 0xF5, 0xEB), // #FAF5EB
@@ -281,6 +282,12 @@ impl Palette {
             ThemeMode::Light => Self::light(),
         }
     }
+
+    /// Returns `true` when this palette represents the Dark theme.
+    #[inline]
+    pub const fn is_dark(&self) -> bool {
+        self.bg_canvas.r() < 128
+    }
 }
 
 /// Convenience accessor returning the active `Palette` for `mode`.
@@ -300,86 +307,145 @@ pub fn active_palette(ctx: &egui::Context) -> Palette {
 }
 
 // ---------------------------------------------------------------------------
-// Unified Borderless Component Helpers (Primary / Secondary / Ghost / Card)
+// Unified Borderless Component Helpers (Shadows / Buttons / Cards / Controls)
 // ---------------------------------------------------------------------------
+
+/// Soft, realistic elevation drop shadow for floating modal dialogs.
+#[inline]
+pub fn modal_shadow(p: &Palette) -> Shadow {
+    if p.is_dark() {
+        Shadow {
+            offset: egui::vec2(0.0, 14.0),
+            blur: 36.0,
+            spread: 0.0,
+            color: Color32::from_black_alpha(120),
+        }
+    } else {
+        Shadow {
+            offset: egui::vec2(0.0, 12.0),
+            blur: 32.0,
+            spread: 0.0,
+            color: Color32::from_black_alpha(36),
+        }
+    }
+}
+
+struct ButtonColors {
+    bg_idle: Color32,
+    bg_hover: Color32,
+    bg_active: Color32,
+    fg_idle: Color32,
+    fg_hover: Color32,
+}
+
+fn render_tonal_button(ui: &mut Ui, label: &str, colors: ButtonColors) -> Response {
+    let pad_x = ui.spacing().button_padding.x.max(12.0);
+    let font_id = FontId::proportional(FONT_CONTROL);
+    let galley = {
+        let painter = ui.painter();
+        painter.layout_no_wrap(label.to_owned(), font_id.clone(), colors.fg_idle)
+    };
+    let desired = egui::vec2(
+        galley.size().x + pad_x * 2.0,
+        (galley.size().y + 8.0).max(CONTROL_HEIGHT),
+    );
+    let (rect, resp) = ui.allocate_at_least(desired, Sense::click());
+    resp.widget_info(|| WidgetInfo::labeled(WidgetType::Button, ui.is_enabled(), label));
+
+    if ui.is_rect_visible(rect) {
+        let enabled = ui.is_enabled();
+        let (fill, fg) = if !enabled {
+            let muted = Color32::from_rgba_unmultiplied(
+                colors.fg_idle.r(),
+                colors.fg_idle.g(),
+                colors.fg_idle.b(),
+                colors.fg_idle.a() / 2,
+            );
+            (colors.bg_idle, muted)
+        } else if resp.is_pointer_button_down_on() {
+            (colors.bg_active, colors.fg_hover)
+        } else if resp.hovered() || resp.has_focus() {
+            (colors.bg_hover, colors.fg_hover)
+        } else {
+            (colors.bg_idle, colors.fg_idle)
+        };
+
+        let painter = ui.painter();
+        if fill != Color32::TRANSPARENT {
+            painter.rect_filled(rect, Rounding::same(RADIUS_BTN), fill);
+        }
+        let text_rect = Align2::CENTER_CENTER.align_size_within_rect(galley.size(), rect);
+        let galley = if fg == colors.fg_idle {
+            galley
+        } else {
+            painter.layout_no_wrap(label.to_owned(), font_id, fg)
+        };
+        painter.galley(text_rect.min, galley, fg);
+    }
+
+    if ui.is_enabled() && resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    resp
+}
 
 /// Primary CTA button: solid `p.accent` fill + `p.on_accent` text, `6px` radius, zero stroke.
 pub fn primary_button(ui: &mut Ui, label: &str, p: &Palette) -> Response {
-    ui.scope(|ui| {
-        let w = &mut ui.visuals_mut().widgets;
-        w.inactive.weak_bg_fill = p.accent;
-        w.hovered.weak_bg_fill = p.accent_hover;
-        w.active.weak_bg_fill = p.accent_hover;
-        w.inactive.bg_stroke = Stroke::NONE;
-        w.hovered.bg_stroke = Stroke::NONE;
-        w.active.bg_stroke = Stroke::NONE;
-
-        let text = RichText::new(label).size(FONT_CONTROL).color(p.on_accent);
-        let resp = ui.add(
-            egui::Button::new(text)
-                .rounding(Rounding::same(RADIUS_BTN))
-                .min_size(egui::vec2(0.0, CONTROL_HEIGHT)),
-        );
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-        }
-        resp
-    })
-    .inner
+    render_tonal_button(
+        ui,
+        label,
+        ButtonColors {
+            bg_idle: p.accent,
+            bg_hover: p.accent_hover,
+            bg_active: p.accent_hover,
+            fg_idle: p.on_accent,
+            fg_hover: p.on_accent,
+        },
+    )
 }
 
-/// Secondary tonal button: `bg_surface_elevated` -> `bg_surface_active` hover, zero stroke.
+/// Secondary tonal button: crisp visible fill on both Dark (`#272E3B` / `#313949`) and
+/// Light (`#E4E8F0` / `#D7DDE8`), zero outer stroke, exact `CONTROL_HEIGHT`, centered text.
 pub fn secondary_button(ui: &mut Ui, label: &str, p: &Palette) -> Response {
-    ui.scope(|ui| {
-        let w = &mut ui.visuals_mut().widgets;
-        w.inactive.weak_bg_fill = p.bg_surface_elevated;
-        w.hovered.weak_bg_fill = p.bg_surface_active;
-        w.active.weak_bg_fill = p.bg_surface_active;
-        w.inactive.bg_stroke = Stroke::NONE;
-        w.hovered.bg_stroke = Stroke::NONE;
-        w.active.bg_stroke = Stroke::NONE;
-
-        let fg = p.text_primary;
-        let text = RichText::new(label).size(FONT_CONTROL).color(fg);
-        let resp = ui.add(
-            egui::Button::new(text)
-                .rounding(Rounding::same(RADIUS_BTN))
-                .min_size(egui::vec2(0.0, CONTROL_HEIGHT)),
-        );
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-        }
-        resp
-    })
-    .inner
+    let (bg_idle, bg_hover, bg_active) = if p.is_dark() {
+        (
+            Color32::from_rgb(0x27, 0x2E, 0x3B), // #272E3B
+            Color32::from_rgb(0x31, 0x39, 0x49), // #313949
+            Color32::from_rgb(0x38, 0x41, 0x52), // #384152
+        )
+    } else {
+        (
+            Color32::from_rgb(0xE4, 0xE8, 0xF0), // #E4E8F0
+            Color32::from_rgb(0xD7, 0xDD, 0xE8), // #D7DDE8
+            Color32::from_rgb(0xCC, 0xD4, 0xE2), // #CCD4E2
+        )
+    };
+    render_tonal_button(
+        ui,
+        label,
+        ButtonColors {
+            bg_idle,
+            bg_hover,
+            bg_active,
+            fg_idle: p.text_primary,
+            fg_hover: p.text_primary,
+        },
+    )
 }
 
 /// Ghost button: transparent at rest -> `bg_surface_elevated` hover, zero stroke.
 pub fn ghost_button(ui: &mut Ui, label: &str, p: &Palette) -> Response {
-    ui.scope(|ui| {
-        let vis = ui.visuals_mut();
-        vis.override_text_color = None;
-        vis.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
-        vis.widgets.hovered.weak_bg_fill = p.bg_surface_elevated;
-        vis.widgets.active.weak_bg_fill = p.bg_surface_active;
-        vis.widgets.inactive.bg_stroke = Stroke::NONE;
-        vis.widgets.hovered.bg_stroke = Stroke::NONE;
-        vis.widgets.active.bg_stroke = Stroke::NONE;
-        vis.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, p.text_secondary);
-        vis.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-        vis.widgets.active.fg_stroke = Stroke::new(1.0_f32, p.text_primary);
-
-        let resp = ui.add(
-            egui::Button::new(RichText::new(label).size(FONT_CONTROL))
-                .rounding(Rounding::same(RADIUS_BTN))
-                .min_size(egui::vec2(0.0, CONTROL_HEIGHT)),
-        );
-        if resp.hovered() {
-            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
-        }
-        resp
-    })
-    .inner
+    render_tonal_button(
+        ui,
+        label,
+        ButtonColors {
+            bg_idle: Color32::TRANSPARENT,
+            bg_hover: p.bg_surface_elevated,
+            bg_active: p.bg_surface_active,
+            fg_idle: p.text_secondary,
+            fg_hover: p.text_primary,
+        },
+    )
 }
 
 /// Borderless tonal card frame (`bg_surface`, `8px` radius, `16px` padding).
@@ -395,6 +461,247 @@ pub fn card_frame(p: &Palette, selected: bool) -> Frame {
         } else {
             Stroke::NONE
         })
+}
+
+/// Antigravity-style grouped settings card (`bg_canvas` in Light / `bg_surface` in Dark).
+/// Draws a whisper-thin `1px` `p.border_subtle` hairline ONLY on the outer group container.
+#[inline]
+pub fn settings_group_frame(p: &Palette) -> Frame {
+    let fill = if p.is_dark() {
+        p.bg_surface
+    } else {
+        p.bg_canvas
+    };
+    Frame::none()
+        .fill(fill)
+        .rounding(Rounding::same(RADIUS_CARD))
+        .inner_margin(Margin::symmetric(16.0, 4.0))
+        .stroke(Stroke::new(1.0_f32, p.border_subtle))
+}
+
+/// Antigravity-style segmented toggle control (`[Dark | Light]`, language pills, etc.).
+///
+/// Renders a recessed tonal track with a raised active pill highlight, zero harsh outlines,
+/// exact `CONTROL_HEIGHT`, and vertically centered labels. Returns `Some(index)` when the
+/// user clicks an option other than `selected`.
+pub fn segmented_control(
+    ui: &mut Ui,
+    p: &Palette,
+    options: &[&str],
+    selected: usize,
+) -> Option<usize> {
+    if options.is_empty() {
+        return None;
+    }
+
+    let pad_outer = 3.0_f32;
+    let seg_gap = 2.0_f32;
+    let seg_pad_x = 12.0_f32;
+    let uniform = options.len() <= 2;
+    let min_w = if uniform { 64.0 } else { 40.0 };
+    let font_id = FontId::proportional(FONT_CONTROL);
+
+    let mut natural_widths = Vec::with_capacity(options.len());
+    let mut max_w = 0.0_f32;
+    for &opt in options {
+        let g = {
+            let painter = ui.painter();
+            painter.layout_no_wrap(opt.to_owned(), font_id.clone(), p.text_primary)
+        };
+        let w = (g.size().x + seg_pad_x * 2.0).max(min_w);
+        max_w = max_w.max(w);
+        natural_widths.push(w);
+    }
+
+    let mut total_w = pad_outer * 2.0;
+    for (idx, &w) in natural_widths.iter().enumerate() {
+        if idx > 0 {
+            total_w += seg_gap;
+        }
+        total_w += if uniform { max_w } else { w };
+    }
+
+    let (base_id, outer_rect) = ui.allocate_space(egui::vec2(total_w, CONTROL_HEIGHT));
+    let visible = ui.is_rect_visible(outer_rect);
+    let (track_bg, pill_bg, hover_bg) = if p.is_dark() {
+        (
+            Color32::from_rgb(0x10, 0x13, 0x19),
+            Color32::from_rgb(0x25, 0x2C, 0x38),
+            Color32::from_rgb(0x1B, 0x20, 0x2A),
+        )
+    } else {
+        (
+            Color32::from_rgb(0xEA, 0xEE, 0xF4),
+            p.bg_canvas,
+            Color32::from_rgb(0xDF, 0xE4, 0xED),
+        )
+    };
+
+    if visible {
+        let painter = ui.painter();
+        painter.rect_filled(outer_rect, Rounding::same(RADIUS_BTN), track_bg);
+    }
+
+    let pill_h = CONTROL_HEIGHT - pad_outer * 2.0;
+    let pill_rounding = Rounding::same(RADIUS_BTN - 1.5);
+    let mut cursor_x = outer_rect.min.x + pad_outer;
+    let mut clicked = None;
+
+    for (idx, (&label, &nat_w)) in options.iter().zip(natural_widths.iter()).enumerate() {
+        let seg_w = if uniform { max_w } else { nat_w };
+        let seg_rect = Rect::from_min_size(
+            egui::pos2(cursor_x, outer_rect.min.y + pad_outer),
+            egui::vec2(seg_w, pill_h),
+        );
+        cursor_x += seg_w + seg_gap;
+
+        let is_active = idx == selected;
+        let resp = ui.interact(seg_rect, base_id.with(idx), Sense::click());
+        resp.widget_info(|| {
+            WidgetInfo::selected(WidgetType::SelectableLabel, ui.is_enabled(), is_active, label)
+        });
+
+        if visible {
+            let painter = ui.painter();
+            let hovered = ui.is_enabled() && (resp.hovered() || resp.has_focus());
+            if is_active {
+                if !p.is_dark() {
+                    let pill_shadow = Shadow {
+                        offset: egui::vec2(0.0, 1.0),
+                        blur: 3.0,
+                        spread: 0.0,
+                        color: Color32::from_black_alpha(20),
+                    };
+                    painter.add(pill_shadow.as_shape(seg_rect, pill_rounding));
+                }
+                painter.rect_filled(seg_rect, pill_rounding, pill_bg);
+            } else if hovered {
+                painter.rect_filled(seg_rect, pill_rounding, hover_bg);
+            }
+
+            let fg = if is_active || hovered {
+                p.text_primary
+            } else {
+                p.text_secondary
+            };
+            let galley = painter.layout_no_wrap(label.to_owned(), font_id.clone(), fg);
+            let text_rect = Align2::CENTER_CENTER.align_size_within_rect(galley.size(), seg_rect);
+            painter.galley(text_rect.min, galley, fg);
+        }
+
+        if ui.is_enabled() && resp.hovered() {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        }
+        if resp.clicked() && !is_active {
+            clicked = Some(idx);
+        }
+    }
+
+    clicked
+}
+
+/// Crisp themed checkbox (`18px` rounded box, `p.accent` + vector checkmark when checked,
+/// `1px` `p.border_strong` hairline when unchecked, vertically centered optional label).
+pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str, p: &Palette) -> Response {
+    let box_size = 18.0_f32;
+    let gap = 8.0_f32;
+    let font_id = FontId::proportional(FONT_CONTROL);
+    let galley = if label.is_empty() {
+        None
+    } else {
+        let painter = ui.painter();
+        Some(painter.layout_no_wrap(label.to_owned(), font_id, p.text_primary))
+    };
+
+    let (total_w, total_h) = if let Some(g) = &galley {
+        (box_size + gap + g.size().x, (g.size().y + 4.0).max(24.0))
+    } else {
+        (box_size, box_size)
+    };
+    let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(total_w, total_h), Sense::click());
+    if ui.is_enabled() && resp.clicked() {
+        *checked = !*checked;
+        resp.mark_changed();
+    }
+    resp.widget_info(|| {
+        WidgetInfo::selected(WidgetType::Checkbox, ui.is_enabled(), *checked, label)
+    });
+
+    if ui.is_rect_visible(rect) {
+        let hovered = ui.is_enabled() && (resp.hovered() || resp.has_focus());
+        let box_rect = Rect::from_min_size(
+            egui::pos2(rect.min.x, rect.center().y - box_size * 0.5),
+            egui::vec2(box_size, box_size),
+        );
+        let painter = ui.painter();
+        let rounding = Rounding::same(4.0);
+
+        if *checked {
+            let fill = if hovered { p.accent_hover } else { p.accent };
+            painter.rect_filled(box_rect, rounding, fill);
+            let stroke = Stroke::new(1.8_f32, p.on_accent);
+            let p1 = egui::pos2(box_rect.min.x + 4.2, box_rect.center().y + 0.2);
+            let p2 = egui::pos2(box_rect.min.x + 7.4, box_rect.max.y - 4.8);
+            let p3 = egui::pos2(box_rect.max.x - 4.0, box_rect.min.y + 5.0);
+            painter.line_segment([p1, p2], stroke);
+            painter.line_segment([p2, p3], stroke);
+        } else {
+            let stroke_color = if hovered { p.accent } else { p.border_strong };
+            painter.rect_filled(box_rect, rounding, p.bg_canvas);
+            painter.rect_stroke(box_rect, rounding, Stroke::new(1.0_f32, stroke_color));
+        }
+
+        if let Some(g) = galley {
+            let text_y = rect.center().y - g.size().y * 0.5;
+            painter.galley(egui::pos2(box_rect.max.x + gap, text_y), g, p.text_primary);
+        }
+    }
+
+    if ui.is_enabled() && resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    resp
+}
+
+/// Crisp Antigravity-style pill toggle switch (`36x20` track, `14px` sliding knob).
+pub fn toggle_switch(ui: &mut Ui, on: &mut bool, p: &Palette) -> Response {
+    let size = egui::vec2(36.0, 20.0);
+    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click());
+    if ui.is_enabled() && resp.clicked() {
+        *on = !*on;
+        resp.mark_changed();
+    }
+    resp.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, ui.is_enabled(), *on, ""));
+
+    if ui.is_rect_visible(rect) {
+        let hovered = ui.is_enabled() && (resp.hovered() || resp.has_focus());
+        let track_fill = match (*on, p.is_dark(), hovered) {
+            (true, _, true) => p.accent_hover,
+            (true, _, false) => p.accent,
+            (false, true, true) => Color32::from_rgb(0x35, 0x3D, 0x4E),
+            (false, true, false) => Color32::from_rgb(0x2A, 0x31, 0x40),
+            (false, false, true) => Color32::from_rgb(0xBC, 0xC4, 0xD3),
+            (false, false, false) => Color32::from_rgb(0xCB, 0xD2, 0xDF),
+        };
+
+        let painter = ui.painter();
+        let radius = rect.height() * 0.5;
+        painter.rect_filled(rect, Rounding::same(radius), track_fill);
+
+        let knob_r = 7.0_f32;
+        let knob_x = if *on {
+            rect.max.x - radius
+        } else {
+            rect.min.x + radius
+        };
+        let knob_center = egui::pos2(knob_x, rect.center().y);
+        painter.circle_filled(knob_center, knob_r, Color32::WHITE);
+    }
+
+    if ui.is_enabled() && resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    resp
 }
 
 /// Applies the ultra-clean borderless `egui` theme for `mode` (`Dark` or `Light`).
@@ -427,11 +734,20 @@ pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) {
     v.warn_fg_color = p.amber;
     v.error_fg_color = p.red;
 
-    v.window_rounding = Rounding::same(RADIUS_COMPOSER);
+    v.window_rounding = Rounding::same(RADIUS_MODAL);
     v.menu_rounding = Rounding::same(RADIUS_CARD);
     v.window_stroke = Stroke::new(1.0_f32, p.border_subtle);
-    v.window_shadow = egui::epaint::Shadow::NONE;
-    v.popup_shadow = egui::epaint::Shadow::NONE;
+    v.window_shadow = modal_shadow(&p);
+    v.popup_shadow = Shadow {
+        offset: egui::vec2(0.0, 6.0),
+        blur: 18.0,
+        spread: 0.0,
+        color: if mode.is_dark() {
+            Color32::from_black_alpha(96)
+        } else {
+            Color32::from_black_alpha(28)
+        },
+    };
     v.button_frame = true;
 
     // Soft neutral slate scrollbar handles (never harsh black in Light mode).
@@ -509,8 +825,8 @@ pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) {
     // Whisper-thin floating scrollbar matched to neutral slate palette
     style.spacing.scroll.bar_width = 4.0;
     style.spacing.scroll.floating = true;
-    style.spacing.scroll.bar_inner_margin = 4.0;
-    style.spacing.scroll.bar_outer_margin = 3.0;
+    style.spacing.scroll.bar_inner_margin = 6.0;
+    style.spacing.scroll.bar_outer_margin = 4.0;
     style.spacing.scroll.handle_min_length = 28.0;
     style.spacing.scroll.floating_width = 3.0;
     style.spacing.scroll.floating_allocated_width = 0.0;
@@ -518,7 +834,7 @@ pub fn apply_theme(ctx: &egui::Context, mode: ThemeMode) {
     style.spacing.scroll.dormant_background_opacity = 0.0;
     style.spacing.scroll.active_background_opacity = 0.0;
     style.spacing.scroll.interact_background_opacity = 0.0;
-    style.spacing.scroll.dormant_handle_opacity = 0.22;
+    style.spacing.scroll.dormant_handle_opacity = 0.36;
     style.spacing.scroll.active_handle_opacity = 0.55;
     style.spacing.scroll.interact_handle_opacity = 0.75;
 
@@ -580,11 +896,80 @@ mod tests {
             assert!(!style.spacing.scroll.foreground_color);
             assert!((style.spacing.scroll.bar_width - 4.0).abs() < f32::EPSILON);
             assert!(style.spacing.scroll.floating);
+            assert!((style.spacing.scroll.bar_outer_margin - 4.0).abs() < f32::EPSILON);
+            assert!((style.spacing.scroll.bar_inner_margin - 6.0).abs() < f32::EPSILON);
+            assert_eq!(style.visuals.window_shadow, modal_shadow(&palette(mode)));
             if mode.is_dark() {
                 assert_eq!(w.inactive.bg_fill, Color32::from_rgb(0x34, 0x3B, 0x48));
             } else {
                 assert_eq!(w.inactive.bg_fill, Color32::from_rgb(0xCB, 0xD2, 0xDC));
             }
+        }
+    }
+
+    #[test]
+    fn modal_shadow_and_settings_group_frame_match_spec() {
+        assert!((RADIUS_MODAL - 12.0).abs() < f32::EPSILON);
+
+        let light = Palette::light();
+        let light_shadow = modal_shadow(&light);
+        assert_eq!(light_shadow.offset, egui::vec2(0.0, 12.0));
+        assert!((light_shadow.blur - 32.0).abs() < f32::EPSILON);
+        assert!(light_shadow.spread.abs() < f32::EPSILON);
+        assert_eq!(light_shadow.color, Color32::from_black_alpha(36));
+
+        let dark = Palette::dark();
+        let dark_shadow = modal_shadow(&dark);
+        assert_eq!(dark_shadow.offset, egui::vec2(0.0, 14.0));
+        assert!((dark_shadow.blur - 36.0).abs() < f32::EPSILON);
+        assert!(dark_shadow.spread.abs() < f32::EPSILON);
+        assert_eq!(dark_shadow.color, Color32::from_black_alpha(120));
+
+        let lf = settings_group_frame(&light);
+        assert_eq!(lf.fill, light.bg_canvas);
+        assert_eq!(lf.rounding, Rounding::same(RADIUS_CARD));
+        assert_eq!(lf.inner_margin, Margin::symmetric(16.0, 4.0));
+        assert_eq!(lf.stroke, Stroke::new(1.0_f32, light.border_subtle));
+
+        let df = settings_group_frame(&dark);
+        assert_eq!(df.fill, dark.bg_surface);
+        assert_eq!(df.rounding, Rounding::same(RADIUS_CARD));
+        assert_eq!(df.inner_margin, Margin::symmetric(16.0, 4.0));
+        assert_eq!(df.stroke, Stroke::new(1.0_f32, dark.border_subtle));
+    }
+
+    #[test]
+    fn buttons_and_segmented_control_align_to_control_height() {
+        for mode in [ThemeMode::Dark, ThemeMode::Light] {
+            let ctx = egui::Context::default();
+            apply_theme(&ctx, mode);
+            let p = palette(mode);
+            let screen = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(640.0, 240.0));
+            let raw = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _ = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.horizontal_centered(|ui| {
+                        let r1 = primary_button(ui, "Primary", &p);
+                        let r2 = secondary_button(ui, "Save", &p);
+                        let r3 = ghost_button(ui, "Cancel", &p);
+                        assert!((r1.rect.height() - CONTROL_HEIGHT).abs() < 0.5);
+                        assert!((r2.rect.height() - CONTROL_HEIGHT).abs() < 0.5);
+                        assert!((r3.rect.height() - CONTROL_HEIGHT).abs() < 0.5);
+                    });
+                    assert_eq!(segmented_control(ui, &p, &["Dark", "Light"], 0), None);
+                    assert_eq!(segmented_control(ui, &p, &[], 0), None);
+                    let mut checked = true;
+                    let cb = checkbox(ui, &mut checked, "Enable", &p);
+                    assert!(cb.rect.height() >= 24.0);
+                    let mut on = false;
+                    let sw = toggle_switch(ui, &mut on, &p);
+                    assert!((sw.rect.width() - 36.0).abs() < 0.5);
+                    assert!((sw.rect.height() - 20.0).abs() < 0.5);
+                });
+            });
         }
     }
 }

@@ -147,6 +147,13 @@ impl ChildHandle {
             match self.child.try_wait()? {
                 Some(status) => {
                     exit_code = status.code();
+                    #[cfg(target_os = "linux")]
+                    if self.pgid > 0 {
+                        // SAFETY: Reap any lingering grandchild holding stdout/stderr pipes open.
+                        unsafe {
+                            libc::killpg(self.pgid, libc::SIGKILL);
+                        }
+                    }
                     break;
                 }
                 None => {
@@ -186,6 +193,17 @@ impl Drop for ChildHandle {
                     CloseHandle(self.job_handle as *mut core::ffi::c_void);
                 }
                 self.job_handle = 0;
+            }
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            if self.pgid > 0 {
+                // SAFETY: `self.pgid` is the dedicated process group created via `setpgid(0, 0)`.
+                unsafe {
+                    libc::killpg(self.pgid, libc::SIGKILL);
+                }
+                self.pgid = 0;
             }
         }
     }
@@ -262,6 +280,18 @@ impl PlatformSandbox for NativeSandbox {
 }
 
 #[cfg(target_os = "windows")]
+fn clean_windows_cwd(cwd: &Path) -> std::path::PathBuf {
+    let raw = cwd.to_string_lossy();
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        std::path::PathBuf::from(format!(r"\\{unc}"))
+    } else if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+        std::path::PathBuf::from(stripped)
+    } else {
+        cwd.to_path_buf()
+    }
+}
+
+#[cfg(target_os = "windows")]
 fn spawn_windows_guarded(
     cmd: &str,
     cwd: &Path,
@@ -308,15 +338,17 @@ fn spawn_windows_guarded(
         ));
     }
 
+    let clean_cwd = clean_windows_cwd(cwd);
+    let utf8_cmd = format!("chcp 65001>nul & {cmd}");
     let mut command = Command::new("cmd");
     command
-        .args(["/C", cmd])
-        .current_dir(cwd)
+        .args(["/C", &utf8_cmd])
+        .current_dir(&clean_cwd)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     apply_no_window_std(&mut command);
 
-    let child = command.spawn().map_err(|e| {
+    let mut child = command.spawn().map_err(|e| {
         unsafe {
             CloseHandle(job);
         }
@@ -326,7 +358,16 @@ fn spawn_windows_guarded(
     // SAFETY: Both `job` and `child.as_raw_handle()` are valid handles.
     let assigned = unsafe { AssignProcessToJobObject(job, child.as_raw_handle()) };
     if assigned == 0 {
-        tracing::warn!("AssignProcessToJobObject returned 0; falling back to direct child handle");
+        tracing::error!("AssignProcessToJobObject returned 0; terminating unsandboxed child");
+        let _ = child.kill();
+        let _ = child.wait();
+        // SAFETY: `job` is a valid Job Object handle that will not be used again.
+        unsafe {
+            CloseHandle(job);
+        }
+        return Err(PlatformError::SandboxSetupFailed(
+            "AssignProcessToJobObject failed".into(),
+        ));
     }
 
     Ok(ChildHandle {
@@ -344,8 +385,17 @@ fn spawn_linux_guarded(
     max_mem_mb: u64,
     timeout_ms: u64,
 ) -> Result<ChildHandle, PlatformError> {
-    let mem_bytes = max_mem_mb.saturating_mul(1024 * 1024);
-    let cpu_secs = (timeout_ms / 1000).max(2);
+    // `RLIMIT_AS` limits virtual address space (not RSS), so enforce at least 4 GiB when
+    // enabled to avoid crashing V8/Node, Go, or Rust/cargo virtual guard-page reservations.
+    let mem_bytes = if max_mem_mb > 0 {
+        max_mem_mb.max(4096).saturating_mul(1024 * 1024)
+    } else {
+        0
+    };
+    let cpus = std::thread::available_parallelism()
+        .map(|n| n.get() as u64)
+        .unwrap_or(1);
+    let cpu_secs = (timeout_ms / 1000).max(2).saturating_mul(cpus);
 
     let mut command = Command::new("sh");
     command
@@ -355,24 +405,66 @@ fn spawn_linux_guarded(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    // SAFETY: Only async-signal-safe syscalls (`setpgid`, `setrlimit`) are invoked in `pre_exec`.
+    // SAFETY: Only async-signal-safe syscalls (`setpgid`, `prctl`, `getrlimit`, `setrlimit`).
     unsafe {
         command.pre_exec(move || {
             if libc::setpgid(0, 0) != 0 {
                 return Err(std::io::Error::last_os_error());
             }
+            let _ = libc::prctl(
+                libc::PR_SET_PDEATHSIG,
+                libc::SIGKILL as libc::c_ulong,
+                0 as libc::c_ulong,
+                0 as libc::c_ulong,
+                0 as libc::c_ulong,
+            );
             if mem_bytes > 0 {
-                let lim = libc::rlimit {
-                    rlim_cur: mem_bytes,
-                    rlim_max: mem_bytes,
+                let mut cur = libc::rlimit {
+                    rlim_cur: 0,
+                    rlim_max: 0,
                 };
-                let _ = libc::setrlimit(libc::RLIMIT_AS, &lim);
+                if libc::getrlimit(libc::RLIMIT_AS, &mut cur) == 0 {
+                    let cap = mem_bytes.min(cur.rlim_max);
+                    let lim = libc::rlimit {
+                        rlim_cur: cap,
+                        rlim_max: cap,
+                    };
+                    if libc::setrlimit(libc::RLIMIT_AS, &lim) != 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                }
             }
-            let cpu_lim = libc::rlimit {
-                rlim_cur: cpu_secs,
-                rlim_max: cpu_secs + 1,
+            let mut cur_nofile = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
             };
-            let _ = libc::setrlimit(libc::RLIMIT_CPU, &cpu_lim);
+            if libc::getrlimit(libc::RLIMIT_NOFILE, &mut cur_nofile) == 0
+                && cur_nofile.rlim_max > 0
+            {
+                let cap_fd = 1024u64.min(cur_nofile.rlim_max);
+                let fd_lim = libc::rlimit {
+                    rlim_cur: cap_fd,
+                    rlim_max: cap_fd,
+                };
+                if libc::setrlimit(libc::RLIMIT_NOFILE, &fd_lim) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            let mut cur_cpu = libc::rlimit {
+                rlim_cur: 0,
+                rlim_max: 0,
+            };
+            if libc::getrlimit(libc::RLIMIT_CPU, &mut cur_cpu) == 0 {
+                let cap_cpu = cpu_secs.min(cur_cpu.rlim_max);
+                let max_cpu = cap_cpu.saturating_add(1).min(cur_cpu.rlim_max);
+                let cpu_lim = libc::rlimit {
+                    rlim_cur: cap_cpu,
+                    rlim_max: max_cpu,
+                };
+                if libc::setrlimit(libc::RLIMIT_CPU, &cpu_lim) != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
             Ok(())
         });
     }

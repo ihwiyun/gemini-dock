@@ -73,6 +73,22 @@ impl ToolRegistry {
         })
     }
 
+    /// Constructs a `ToolRegistry` using a pre-configured `SecurityGuard` (e.g. with extra
+    /// multi-drive `allowed_roots`).
+    pub fn with_guard(workspace_root: PathBuf, guard: SecurityGuard) -> Self {
+        let _ = workspace_root;
+        Self {
+            guard,
+            sandbox: Box::new(NativeSandbox::new()),
+            checkpoints: Mutex::new(Vec::new()),
+            tainted: Mutex::new(false),
+        }
+    }
+
+    pub fn set_guard(&mut self, guard: SecurityGuard) {
+        self.guard = guard;
+    }
+
     pub fn guard(&self) -> &SecurityGuard {
         &self.guard
     }
@@ -400,5 +416,25 @@ mod tests {
             .run_shell("rm -rf /tmp/nonexistent", false, 256, 3000)
             .expect("assess");
         assert!(matches!(res, ToolOutput::PendingApproval { .. }));
+    }
+
+    #[test]
+    fn with_guard_allows_configured_extra_root() {
+        let ws = tempdir().expect("ws");
+        let extra = tempdir().expect("extra");
+        let extra_file = extra.path().join("shared.txt");
+        std::fs::write(&extra_file, "multi-drive ok\n").expect("write");
+
+        let guard = SecurityGuard::with_allowed_roots(
+            ws.path().to_path_buf(),
+            vec![extra.path().to_path_buf()],
+        );
+        let reg = ToolRegistry::with_guard(ws.path().to_path_buf(), guard);
+        let path_str = extra_file.display().to_string();
+        let out = reg.read_file(&path_str, 0, 10).expect("read extra");
+        match out {
+            ToolOutput::Text(t) => assert!(t.contains("multi-drive ok")),
+            _ => panic!("expected text output"),
+        }
     }
 }

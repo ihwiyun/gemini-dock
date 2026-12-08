@@ -15,9 +15,11 @@ pub use sandbox::{
     CREATE_NO_WINDOW_FLAG,
 };
 pub use window::{
-    is_other_app_fullscreen, parse_hotkey_spec, right_dock_rect, spawn_hotkey_listener,
-    try_recv_hotkey_event, GlobalHotKeyEvent, GlobalHotkeyHandle, HotKeyState, HotkeyListener,
-    NativeWindowOps, SidebarRect, SystemMetrics, DEFAULT_SIDEBAR_WIDTH,
+    apply_win11_window_chrome, apply_win11_window_chrome_ex, is_other_app_fullscreen,
+    is_wayland_session, parse_hotkey_spec, pick_folder_dialog, right_dock_rect,
+    right_dock_rect_for_monitor, spawn_hotkey_listener, try_recv_hotkey_event, GlobalHotKeyEvent,
+    GlobalHotkeyHandle, HotKeyState, HotkeyListener, NativeWindowOps, SidebarRect, SystemMetrics,
+    DEFAULT_SIDEBAR_WIDTH,
 };
 
 #[derive(Debug, Error)]
