@@ -7,6 +7,7 @@ use crate::theme::{
     FONT_SECTION, FONT_WELCOME, RADIUS_BTN, RADIUS_CARD, RADIUS_COMPOSER, RADIUS_MODAL,
     SPACE_CARD_GAP, SPACE_CARD_PAD, SPACE_CONTROL_GAP,
 };
+use dock_backend::gemini_cli::has_configured_gemini_auth;
 use dock_backend::{
     AntigravityCliBackend, BackendKind, ChatMessage, ChatRequest, GeminiCliBackend, MessageRole,
     OpenAiCompatConfig, QuotaFallbackChain, StreamEvent, GEMINI_CLI_INSTALL_CMD,
@@ -20,8 +21,8 @@ use dock_core::{
 };
 use dock_platform::{
     apply_no_window_std, apply_win11_window_chrome_ex, is_other_app_fullscreen, is_wayland_session,
-    pick_folder_dialog, right_dock_rect_for_monitor, spawn_hotkey_listener, GlobalHotkeyHandle,
-    HotkeyListener,
+    open_in_file_manager, pick_folder_dialog, right_dock_rect_for_monitor, spawn_hotkey_listener,
+    GlobalHotkeyHandle, HotkeyListener,
 };
 use egui::{
     Align, Align2, Color32, ColorImage, CursorIcon, Event, FontId, Frame, Id, ImeEvent, Key,
@@ -545,6 +546,7 @@ enum BgResult {
     },
     BackendTestDone {
         kind: BackendKind,
+        installed: bool,
         ok: bool,
         detail: String,
     },
@@ -1432,7 +1434,12 @@ impl GeminiDockApp {
                         }
                     }
                 }
-                BgResult::BackendTestDone { kind, ok, detail } => {
+                BgResult::BackendTestDone {
+                    kind,
+                    installed,
+                    ok,
+                    detail,
+                } => {
                     let state = if ok {
                         ConnTestState::Ok(detail)
                     } else {
@@ -1440,11 +1447,11 @@ impl GeminiDockApp {
                     };
                     match kind {
                         BackendKind::GeminiCli => {
-                            self.gemini_cli_ok = ok;
+                            self.gemini_cli_ok = installed;
                             self.gemini_test = state;
                         }
                         BackendKind::AntigravityCli => {
-                            self.agy_cli_ok = ok;
+                            self.agy_cli_ok = installed;
                             self.agy_test = state;
                         }
                         BackendKind::LocalOpenAi => {
@@ -1492,7 +1499,12 @@ impl GeminiDockApp {
                     if ok {
                         self.gemini_cli_ok = true;
                         self.gemini_install_state = InstallState::Installed;
-                        self.gemini_test = ConnTestState::Ok(detail);
+                        if has_configured_gemini_auth(self.gemini_api_key.as_deref()) {
+                            self.gemini_test = ConnTestState::Ok(detail);
+                        } else {
+                            let msg = format!("{detail} · {}", s.cli_auth_required);
+                            self.gemini_test = ConnTestState::Failed(msg);
+                        }
                     } else if node_missing {
                         self.gemini_install_state = InstallState::NodeRequired;
                     } else {
@@ -1598,23 +1610,48 @@ impl GeminiDockApp {
         let tx = self.bg_tx.clone();
         let ctx = self.egui_ctx.clone();
         let local_url = self.local_config.base_url.clone();
-        let missing_lbl = tr(self.lang).cli_missing.to_string();
+        let gemini_api_key = self.gemini_api_key.clone();
+        let s = tr(self.lang);
+        let missing_lbl = s.cli_missing.to_string();
+        let auth_required_lbl = s.cli_auth_required.to_string();
 
         self.rt.spawn_blocking(move || {
-            let (ok, detail) = match kind {
+            let (installed, ok, detail) = match kind {
                 BackendKind::GeminiCli => match GeminiCliBackend::default().resolve_binary() {
-                    Ok(bin) => probe_cli_version(&bin),
-                    Err(_) => (false, missing_lbl),
+                    Ok(bin) => {
+                        let (ver_ok, ver_detail) = probe_cli_version(&bin);
+                        if ver_ok {
+                            if has_configured_gemini_auth(gemini_api_key.as_deref()) {
+                                (true, true, ver_detail)
+                            } else {
+                                (true, false, format!("{ver_detail} · {auth_required_lbl}"))
+                            }
+                        } else {
+                            (true, false, ver_detail)
+                        }
+                    }
+                    Err(_) => (false, false, missing_lbl),
                 },
                 BackendKind::AntigravityCli => {
                     match AntigravityCliBackend::default().resolve_binary() {
-                        Ok(bin) => probe_cli_version(&bin),
-                        Err(_) => (false, missing_lbl),
+                        Ok(bin) => {
+                            let (ver_ok, ver_detail) = probe_cli_version(&bin);
+                            (true, ver_ok, ver_detail)
+                        }
+                        Err(_) => (false, false, missing_lbl),
                     }
                 }
-                BackendKind::LocalOpenAi => probe_local_openai(&local_url),
+                BackendKind::LocalOpenAi => {
+                    let (ok, detail) = probe_local_openai(&local_url);
+                    (ok, ok, detail)
+                }
             };
-            let _ = tx.send(BgResult::BackendTestDone { kind, ok, detail });
+            let _ = tx.send(BgResult::BackendTestDone {
+                kind,
+                installed,
+                ok,
+                detail,
+            });
             ctx.request_repaint();
         });
     }
@@ -1738,15 +1775,11 @@ impl GeminiDockApp {
         let launched = {
             #[cfg(target_os = "windows")]
             {
+                use std::os::windows::process::CommandExt;
+                const SIGNIN_CMD: &str =
+                    r#"/C start "Gemini CLI - Google Sign In" cmd /K call "%GEMINI_DOCK_BIN%""#;
                 let mut cmd = Command::new("cmd");
-                cmd.env("GEMINI_DOCK_BIN", &bin_str).args([
-                    "/C",
-                    "start",
-                    "Gemini CLI - Google Sign In",
-                    "cmd",
-                    "/K",
-                    "call \"%GEMINI_DOCK_BIN%\"",
-                ]);
+                cmd.env("GEMINI_DOCK_BIN", &bin_str).raw_arg(SIGNIN_CMD);
                 apply_no_window_std(&mut cmd);
                 cmd.spawn().is_ok()
             }
@@ -5037,9 +5070,64 @@ impl GeminiDockApp {
         }
     }
 
+    fn default_skills_folder(&self) -> Option<PathBuf> {
+        let ws_skills = self.workspace_root.join(".gemini").join("skills");
+        if ws_skills.is_dir() {
+            return Some(ws_skills);
+        }
+        if let Some(home) = user_home_dir() {
+            let global_skills = home.join(".gemini").join("skills");
+            if global_skills.is_dir() {
+                return Some(global_skills);
+            }
+            if self.workspace_root.is_dir() {
+                return Some(ws_skills);
+            }
+            return Some(global_skills);
+        }
+        self.workspace_root.is_dir().then_some(ws_skills)
+    }
+
+    fn open_skills_folder(&mut self) {
+        if let Some(dir) = self.default_skills_folder() {
+            let _ = std::fs::create_dir_all(&dir);
+            self.open_path_in_file_manager(&dir);
+        }
+    }
+
+    fn open_path_in_file_manager(&mut self, path: &Path) {
+        if let Err(err) = open_in_file_manager(path) {
+            self.set_toast(err.to_string());
+        }
+    }
+
     fn draw_skills_sheet(&mut self, ui: &mut egui::Ui, max_h: f32, p: Palette) {
         let s = tr(self.lang);
-        self.draw_sheet_header(ui, Icon::FileText, s.rail_skills_rules, p);
+        centered_row(ui, CONTROL_HEIGHT, |ui| {
+            ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+            paint_inline_icon(ui, Icon::FileText, 16.0, p.accent);
+            ui.label(
+                RichText::new(s.rail_skills_rules)
+                    .size(FONT_SECTION)
+                    .strong()
+                    .color(p.text_primary),
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if icons::ghost_icon_button(ui, Icon::Close, 28.0, false, false, s.close_btn)
+                    .clicked()
+                {
+                    self.overlay = OverlayKind::None;
+                }
+                let open_tip = s.open_folder_btn;
+                if icons::ghost_icon_button(ui, Icon::Folder, 28.0, false, false, open_tip)
+                    .clicked()
+                {
+                    self.open_skills_folder();
+                }
+            });
+        });
+        ui.add_space(SPACE_CARD_GAP);
 
         ui.allocate_ui_with_layout(
             Vec2::new(ui.available_width(), CONTROL_HEIGHT),
@@ -5126,6 +5214,25 @@ impl GeminiDockApp {
                                                         .color(p.text_primary),
                                                 );
                                                 origin_tag(ui, &rule.source, p);
+                                                ui.with_layout(
+                                                    Layout::right_to_left(Align::Center),
+                                                    |ui| {
+                                                        if icons::ghost_icon_button(
+                                                            ui,
+                                                            Icon::Folder,
+                                                            24.0,
+                                                            false,
+                                                            false,
+                                                            s.open_folder_btn,
+                                                        )
+                                                        .clicked()
+                                                        {
+                                                            self.open_path_in_file_manager(
+                                                                &rule.path,
+                                                            );
+                                                        }
+                                                    },
+                                                );
                                             });
                                             let snippet: String = rule
                                                 .content
@@ -5175,7 +5282,7 @@ impl GeminiDockApp {
                                     .color(p.text_muted),
                             );
                         } else {
-                            let entries: Vec<(String, String, String, String)> = self
+                            let entries: Vec<(String, String, String, String, PathBuf)> = self
                                 .skills
                                 .skills()
                                 .iter()
@@ -5185,10 +5292,11 @@ impl GeminiDockApp {
                                         sk.name.clone(),
                                         sk.description.clone(),
                                         sk.source_origin().to_string(),
+                                        sk.source_path.clone(),
                                     )
                                 })
                                 .collect();
-                            for (key, name, desc, origin) in entries {
+                            for (key, name, desc, origin, source_path) in entries {
                                 let mut pinned = self.pinned_skills.iter().any(|k| k == &key);
                                 ui.push_id(&key, |ui| {
                                     Frame::none()
@@ -5219,6 +5327,25 @@ impl GeminiDockApp {
                                                     self.overlay = OverlayKind::None;
                                                 }
                                                 origin_tag(ui, &origin, p);
+                                                ui.with_layout(
+                                                    Layout::right_to_left(Align::Center),
+                                                    |ui| {
+                                                        if icons::ghost_icon_button(
+                                                            ui,
+                                                            Icon::Folder,
+                                                            24.0,
+                                                            false,
+                                                            false,
+                                                            s.open_folder_btn,
+                                                        )
+                                                        .clicked()
+                                                        {
+                                                            self.open_path_in_file_manager(
+                                                                &source_path,
+                                                            );
+                                                        }
+                                                    },
+                                                );
                                             });
                                             if !desc.is_empty() {
                                                 ui.add_space(2.0);
@@ -6055,6 +6182,9 @@ impl GeminiDockApp {
                         };
                         self.persist_settings();
                         self.set_toast(s.toast_settings_saved);
+                        if self.gemini_cli_ok {
+                            self.trigger_backend_test(BackendKind::GeminiCli);
+                        }
                     }
                     tonal_text_edit(
                         ui,
@@ -6340,21 +6470,19 @@ impl GeminiDockApp {
     fn handle_frameless_resize_and_border(&mut self, ctx: &egui::Context, p: Palette) {
         let rect = ctx.screen_rect();
 
-        // Always paint a crisp subtle 1px outer border when not maximized so Light mode
-        // never blends into white windows behind it (even alongside native Win11 DWM chrome).
-        if !self.is_maximized {
-            let border_rounding = if cfg!(target_os = "windows") && self.win11_chrome_applied {
-                Rounding::same(8.0)
-            } else {
-                Rounding::ZERO
-            };
+        // On Windows 11 with DWM chrome applied, DWM already renders native anti-aliased rounded
+        // corners (`DWMWCP_ROUND`), crisp `DWMWA_BORDER_COLOR`, and outer drop shadow. Painting a
+        // second tessellated egui rounded stroke on top causes a jagged double-corner seam. Keep
+        // the 1px egui outer border only on non-Windows platforms or if Win11 chrome was unapplied.
+        let native_win11_border = cfg!(target_os = "windows") && self.win11_chrome_applied;
+        if !self.is_maximized && !native_win11_border {
             ctx.layer_painter(LayerId::new(
                 Order::Foreground,
                 Id::new("outer_window_border"),
             ))
             .rect_stroke(
                 rect.shrink(0.5),
-                border_rounding,
+                Rounding::ZERO,
                 Stroke::new(1.0_f32, p.border_default),
             );
         }
@@ -6670,7 +6798,12 @@ fn resolve_initial_backend_and_model(
     agy_cli_ok: bool,
 ) -> (BackendKind, String) {
     if let Some(bk) = saved.backend_kind {
-        let model = match bk {
+        let effective = match bk {
+            BackendKind::AntigravityCli if !agy_cli_ok && gemini_cli_ok => BackendKind::GeminiCli,
+            BackendKind::GeminiCli if !gemini_cli_ok && agy_cli_ok => BackendKind::AntigravityCli,
+            other => other,
+        };
+        let model = match effective {
             BackendKind::GeminiCli => {
                 if saved.model_id.starts_with("gemini-") {
                     saved.model_id.clone()
@@ -6681,7 +6814,7 @@ fn resolve_initial_backend_and_model(
             BackendKind::AntigravityCli => "agy-default".to_string(),
             BackendKind::LocalOpenAi => "local".to_string(),
         };
-        return (bk, model);
+        return (effective, model);
     }
     if gemini_cli_ok {
         (BackendKind::GeminiCli, "gemini-2.5-pro".to_string())
@@ -6767,7 +6900,7 @@ fn worker_status_label(status: WorkerStatus, s: &Strings) -> &'static str {
 
 fn probe_cli_version(bin: &Path) -> (bool, String) {
     let mut cmd = Command::new(bin);
-    cmd.arg("--version");
+    cmd.arg("--version").env("GEMINI_CLI_NO_RELAUNCH", "true");
     prepend_path_env(&mut cmd, bin.parent());
     apply_no_window_std(&mut cmd);
     match cmd.output() {
@@ -8789,5 +8922,31 @@ mod tests {
         assert_eq!(app.saved_sessions.len(), 1);
         assert_eq!(app.saved_sessions[0].id, sid_alpha);
         assert_eq!(app.swarm.active_worker().session_db_id, None);
+    }
+
+    #[test]
+    fn startup_switches_away_from_missing_saved_cli_backend() {
+        let mut saved = AppSettings {
+            backend_kind: Some(BackendKind::AntigravityCli),
+            model_id: "agy-default".to_string(),
+            ..AppSettings::default()
+        };
+
+        // Missing agy + installed gemini -> auto-switches to GeminiCli.
+        let (bk, model) = resolve_initial_backend_and_model(&saved, true, false);
+        assert_eq!(bk, BackendKind::GeminiCli);
+        assert_eq!(model, "gemini-2.5-pro");
+
+        // Missing gemini + installed agy -> auto-switches to AntigravityCli.
+        saved.backend_kind = Some(BackendKind::GeminiCli);
+        saved.model_id = "gemini-2.5-flash".to_string();
+        let (bk2, model2) = resolve_initial_backend_and_model(&saved, false, true);
+        assert_eq!(bk2, BackendKind::AntigravityCli);
+        assert_eq!(model2, "agy-default");
+
+        // Installed saved backend is preserved verbatim.
+        let (bk3, model3) = resolve_initial_backend_and_model(&saved, true, true);
+        assert_eq!(bk3, BackendKind::GeminiCli);
+        assert_eq!(model3, "gemini-2.5-flash");
     }
 }

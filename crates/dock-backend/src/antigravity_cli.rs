@@ -14,6 +14,16 @@ use tokio::sync::mpsc;
 pub const ANTIGRAVITY_CLI_HINT: &str = "agy";
 const MAX_STDERR_BYTES: u64 = 16 * 1024;
 
+fn is_non_retryable_agy_error(detail: &str) -> bool {
+    let lower = detail.to_ascii_lowercase();
+    lower.contains("unauthenticated")
+        || lower.contains("not logged in")
+        || lower.contains("unknown option")
+        || lower.contains("unknown flag")
+        || lower.contains("invalid argument")
+        || lower.contains("permission_denied")
+}
+
 /// Resolves the installed official `agy` CLI path (checking `PATH` and standard Windows locations).
 pub fn resolved_agy_path() -> Option<PathBuf> {
     AntigravityCliBackend::default().resolve_binary().ok()
@@ -324,6 +334,9 @@ impl ModelBackend for AntigravityCliBackend {
                         format!("agy CLI exited with status {status}: {detail}")
                     };
                     last_err = Some(msg);
+                    if is_non_retryable_agy_error(&detail) {
+                        break;
+                    }
                     if attempt < self.max_retries {
                         tokio::time::sleep(exponential_backoff(attempt, 500, 3_000)).await;
                         continue;
@@ -353,5 +366,12 @@ mod tests {
         assert!(paths[1].ends_with("agy.exe"));
         assert!(paths[2].ends_with("agy.cmd"));
         assert!(paths[3].ends_with("agy.exe"));
+    }
+
+    #[test]
+    fn non_retryable_agy_errors_avoid_useless_retries() {
+        assert!(is_non_retryable_agy_error("unknown option: -p"));
+        assert!(is_non_retryable_agy_error("User not logged in"));
+        assert!(!is_non_retryable_agy_error("temporary network reset"));
     }
 }

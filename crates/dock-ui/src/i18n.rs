@@ -211,6 +211,7 @@ pub struct Strings {
     pub save_btn: &'static str,
     pub refresh_btn: &'static str,
     pub rescan_btn: &'static str,
+    pub open_folder_btn: &'static str,
     pub worker_status_idle: &'static str,
     pub worker_status_running: &'static str,
     pub worker_status_waiting: &'static str,
@@ -238,6 +239,7 @@ pub struct Strings {
     pub trademark_disclaimer: &'static str,
     pub cli_connected: &'static str,
     pub cli_missing: &'static str,
+    pub cli_auth_required: &'static str,
 
     // Dual theme, 2-column settings & TOS-safe login/connection flow
     pub theme_label: &'static str,
@@ -490,6 +492,7 @@ static EN: Strings = Strings {
     save_btn: "Save",
     refresh_btn: "Recheck",
     rescan_btn: "Rescan",
+    open_folder_btn: "Open Folder",
     worker_status_idle: "Idle",
     worker_status_running: "Running",
     worker_status_waiting: "Approval",
@@ -524,6 +527,7 @@ static EN: Strings = Strings {
     ),
     cli_connected: "Connected",
     cli_missing: "Not installed",
+    cli_auth_required: "Sign-in required",
 
     theme_label: "Theme",
     theme_dark: "Dark",
@@ -803,6 +807,7 @@ static KO: Strings = Strings {
     save_btn: "저장",
     refresh_btn: "재확인",
     rescan_btn: "다시 스캔",
+    open_folder_btn: "폴더 열기",
     worker_status_idle: "대기",
     worker_status_running: "실행 중",
     worker_status_waiting: "승인 대기",
@@ -836,6 +841,7 @@ static KO: Strings = Strings {
     ),
     cli_connected: "연결됨",
     cli_missing: "미설치",
+    cli_auth_required: "로그인 필요",
 
     theme_label: "테마",
     theme_dark: "다크",
@@ -1096,6 +1102,7 @@ static JA: Strings = Strings {
     save_btn: "保存",
     refresh_btn: "再確認",
     rescan_btn: "再スキャン",
+    open_folder_btn: "フォルダを開く",
     worker_status_idle: "待機",
     worker_status_running: "実行中",
     worker_status_waiting: "承認待ち",
@@ -1130,6 +1137,7 @@ static JA: Strings = Strings {
     ),
     cli_connected: "接続済み",
     cli_missing: "未インストール",
+    cli_auth_required: "サインインが必要",
 
     theme_label: "テーマ",
     theme_dark: "ダーク",
@@ -1378,6 +1386,7 @@ static ZH_CN: Strings = Strings {
     save_btn: "保存",
     refresh_btn: "重新检测",
     rescan_btn: "重新扫描",
+    open_folder_btn: "打开文件夹",
     worker_status_idle: "空闲",
     worker_status_running: "运行中",
     worker_status_waiting: "待确认",
@@ -1409,6 +1418,7 @@ static ZH_CN: Strings = Strings {
     ),
     cli_connected: "已连接",
     cli_missing: "未安装",
+    cli_auth_required: "需要登录",
 
     theme_label: "主题",
     theme_dark: "深色",
@@ -1667,6 +1677,7 @@ static ES: Strings = Strings {
     save_btn: "Guardar",
     refresh_btn: "Comprobar",
     rescan_btn: "Reescanear",
+    open_folder_btn: "Abrir carpeta",
     worker_status_idle: "Inactivo",
     worker_status_running: "Ejecutando",
     worker_status_waiting: "Aprobación",
@@ -1701,6 +1712,7 @@ static ES: Strings = Strings {
     ),
     cli_connected: "Conectado",
     cli_missing: "No instalado",
+    cli_auth_required: "Requiere inicio de sesión",
 
     theme_label: "Tema",
     theme_dark: "Oscuro",
@@ -1835,6 +1847,8 @@ mod tests {
             assert!(!s.secret_mask_send.is_empty());
             assert!(!s.trademark_disclaimer.is_empty());
             assert!(!s.copy_handoff_btn.is_empty());
+            assert!(!s.open_folder_btn.is_empty());
+            assert!(!s.cli_auth_required.is_empty());
             assert!(!s.demo_chat_assistant.contains("#0B0E14"));
             assert!(!s.demo_chat_assistant.contains("34px"));
             assert!(!s.setup_start_btn.contains("->"));

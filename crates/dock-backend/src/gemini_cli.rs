@@ -3,7 +3,7 @@ use crate::{
     ModelBackend, StreamEvent, TokenBucketRateLimiter,
 };
 use dock_platform::apply_no_window_tokio;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -17,6 +17,114 @@ const MAX_STDERR_BYTES: u64 = 16 * 1024;
 /// Resolves the installed official `gemini` CLI path via `PATH` or standard Windows locations.
 pub fn resolved_gemini_path() -> Option<PathBuf> {
     GeminiCliBackend::default().resolve_binary().ok()
+}
+
+/// Checks whether official Gemini CLI authentication is configured via app-level `GEMINI_API_KEY`,
+/// standard official environment variables, or local `~/.gemini` credentials/settings.
+pub fn has_configured_gemini_auth(app_api_key: Option<&str>) -> bool {
+    let env_api_key = std::env::var("GEMINI_API_KEY").ok();
+    let env_vertex = std::env::var("GOOGLE_GENAI_USE_VERTEXAI").ok();
+    let env_gca = std::env::var("GOOGLE_GENAI_USE_GCA").ok();
+    let home_dir = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from);
+    has_gemini_auth_from(
+        app_api_key,
+        env_api_key.as_deref(),
+        env_vertex.as_deref(),
+        env_gca.as_deref(),
+        home_dir.as_deref(),
+    )
+}
+
+fn is_truthy_env_flag(val: Option<&str>) -> bool {
+    match val.map(str::trim) {
+        Some(v) if !v.is_empty() => !matches!(v.to_ascii_lowercase().as_str(), "0" | "false"),
+        _ => false,
+    }
+}
+
+fn json_has_selected_auth_type(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(map) => {
+            if let Some(serde_json::Value::String(sel)) = map.get("selectedType") {
+                if !sel.trim().is_empty() {
+                    return true;
+                }
+            }
+            map.values().any(json_has_selected_auth_type)
+        }
+        serde_json::Value::Array(items) => items.iter().any(json_has_selected_auth_type),
+        _ => false,
+    }
+}
+
+fn has_gemini_auth_from(
+    app_api_key: Option<&str>,
+    env_api_key: Option<&str>,
+    env_vertex: Option<&str>,
+    env_gca: Option<&str>,
+    home_dir: Option<&Path>,
+) -> bool {
+    if app_api_key.is_some_and(|k| !k.trim().is_empty())
+        || env_api_key.is_some_and(|k| !k.trim().is_empty())
+        || is_truthy_env_flag(env_vertex)
+        || is_truthy_env_flag(env_gca)
+    {
+        return true;
+    }
+
+    let Some(home) = home_dir else {
+        return false;
+    };
+    let gemini_dir = home.join(".gemini");
+    let oauth_creds = gemini_dir.join("oauth_creds.json");
+    if let Ok(meta) = std::fs::metadata(&oauth_creds) {
+        if meta.is_file() && meta.len() > 2 {
+            return true;
+        }
+    }
+    let settings_path = gemini_dir.join("settings.json");
+    if let Ok(raw) = std::fs::read_to_string(&settings_path) {
+        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if json_has_selected_auth_type(&parsed) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_auth_cli_error(exit_code: Option<i32>, detail: &str) -> bool {
+    if exit_code == Some(41) {
+        return true;
+    }
+    let lower = detail.to_ascii_lowercase();
+    lower.contains("please set an auth method")
+        || lower.contains("api key not valid")
+        || lower.contains("api_key_invalid")
+        || lower.contains("unauthenticated")
+}
+
+fn is_non_retryable_cli_error(exit_code: Option<i32>, detail: &str) -> bool {
+    if matches!(exit_code, Some(41) | Some(55)) || is_auth_cli_error(exit_code, detail) {
+        return true;
+    }
+    let lower = detail.to_ascii_lowercase();
+    lower.contains("not running in a trusted directory") || lower.contains("permission_denied")
+}
+
+fn format_cli_failure(exit_code: Option<i32>, status_text: &str, detail: &str) -> String {
+    let base = if detail.is_empty() {
+        format!("gemini CLI exited with status {status_text}")
+    } else {
+        format!("gemini CLI exited with status {status_text}: {detail}")
+    };
+    if is_auth_cli_error(exit_code, detail) {
+        format!("{base} (Sign in via Official CLI Login or set GEMINI_API_KEY in Settings)")
+    } else {
+        base
+    }
 }
 
 /// Official `@google/gemini-cli` subprocess backend.
@@ -307,6 +415,8 @@ impl ModelBackend for GeminiCliBackend {
 
                 let mut cmd = Command::new(&binary);
                 cmd.args(Self::build_cli_args(&request))
+                    .env("GEMINI_CLI_TRUST_WORKSPACE", "true")
+                    .env("GEMINI_CLI_NO_RELAUNCH", "true")
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped());
@@ -407,12 +517,13 @@ impl ModelBackend for GeminiCliBackend {
                     return Ok(());
                 } else {
                     let detail = Self::summarize_stderr(&stderr_bytes, api_key.as_deref());
-                    let msg = if detail.is_empty() {
-                        format!("gemini CLI exited with status {status}")
-                    } else {
-                        format!("gemini CLI exited with status {status}: {detail}")
-                    };
+                    let exit_code = status.code();
+                    let status_text = status.to_string();
+                    let msg = format_cli_failure(exit_code, &status_text, &detail);
                     last_err = Some(msg);
+                    if is_non_retryable_cli_error(exit_code, &detail) {
+                        break;
+                    }
                     if attempt < self.max_retries {
                         tokio::time::sleep(exponential_backoff(attempt, 500, 5_000)).await;
                         continue;
@@ -523,5 +634,44 @@ mod tests {
         req.gemini_api_key = Some("  AIzaTestKey123  ".to_string());
         let key = GeminiCliBackend::sanitized_api_key(&req);
         assert_eq!(key, Some("AIzaTestKey123"));
+    }
+
+    #[test]
+    fn detects_configured_gemini_auth_across_sources() {
+        let pid = std::process::id();
+        let tmp = std::env::temp_dir().join(format!("gemini_dock_auth_probe_{pid}"));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).expect("create temp dir");
+
+        assert!(!has_gemini_auth_from(None, None, None, None, Some(&tmp)));
+        assert!(has_gemini_auth_from(Some("AIzaKey"), None, None, None, Some(&tmp)));
+        assert!(has_gemini_auth_from(None, Some("AIzaEnv"), None, None, Some(&tmp)));
+        assert!(has_gemini_auth_from(None, None, Some("true"), None, Some(&tmp)));
+        assert!(!has_gemini_auth_from(None, None, Some("false"), Some("0"), Some(&tmp)));
+
+        let gemini_dir = tmp.join(".gemini");
+        std::fs::create_dir_all(&gemini_dir).expect("create .gemini dir");
+        std::fs::write(
+            gemini_dir.join("settings.json"),
+            r#"{"security":{"auth":{"selectedType":"oauth-personal"}}}"#,
+        )
+        .expect("write settings.json");
+        assert!(has_gemini_auth_from(None, None, None, None, Some(&tmp)));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn auth_and_trust_errors_skip_retries_and_add_hint() {
+        assert!(is_non_retryable_cli_error(Some(41), ""));
+        assert!(is_non_retryable_cli_error(Some(55), ""));
+        assert!(is_non_retryable_cli_error(Some(1), "Please set an Auth method"));
+        let bad_key = "API key not valid. Please pass a valid API key.";
+        assert!(is_non_retryable_cli_error(Some(1), bad_key));
+        assert!(!is_non_retryable_cli_error(Some(1), "429 RESOURCE_EXHAUSTED"));
+
+        let msg = format_cli_failure(Some(41), "exit code: 41", "Please set an Auth method");
+        assert!(msg.contains("Official CLI Login"));
+        assert!(msg.contains("GEMINI_API_KEY"));
     }
 }
