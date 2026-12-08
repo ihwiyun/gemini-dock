@@ -95,7 +95,29 @@ mkdir -p "$INSTALL_DIR"
 mv "$TMP_BIN" "$TARGET_BIN"
 chmod 0755 "$TARGET_BIN"
 
+DESKTOP_DIR="${HOME}/.local/share/applications"
+DESKTOP_FILE="${DESKTOP_DIR}/gemini-dock.desktop"
+DESKTOP_INSTALLED=""
+if mkdir -p "$DESKTOP_DIR" 2>/dev/null; then
+    if cat > "$DESKTOP_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=gemini-dock
+Comment=Lightweight pure-Rust AI sidebar for Gemini CLI, Antigravity & Local LLMs
+Exec=${TARGET_BIN}
+Terminal=false
+Categories=Development;Utility;
+StartupNotify=false
+EOF
+    then
+        DESKTOP_INSTALLED="$DESKTOP_FILE"
+    fi
+fi
+
 printf '\nInstalled gemini-dock to %s\n' "$TARGET_BIN"
+if [ -n "$DESKTOP_INSTALLED" ]; then
+    printf 'Desktop entry: %s\n' "$DESKTOP_INSTALLED"
+fi
 case ":${PATH}:" in
     *":${INSTALL_DIR}:"*)
         ;;

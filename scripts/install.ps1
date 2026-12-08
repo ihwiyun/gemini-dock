@@ -3,6 +3,8 @@
 #   irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
 # Optional version pin:
 #   $env:GEMINI_DOCK_VERSION = "v0.1.0"; irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
+# Optional skip Desktop shortcut:
+#   $env:GEMINI_DOCK_NO_DESKTOP_SHORTCUT = "1"
 
 $ErrorActionPreference = "Stop"
 
@@ -106,9 +108,52 @@ function Install-GeminiDock {
             $env:Path = "$installDir;$env:Path"
         }
 
+        # Create Start Menu & Desktop launcher shortcuts (best-effort)
+        $shortcutDesc = "gemini-dock $([char]0x2014) Lightweight pure-Rust AI sidebar"
+        $startMenuShortcut = $null
+        $desktopShortcut = $null
+        try {
+            $wshShell = New-Object -ComObject WScript.Shell
+
+            $startMenuDir = [Environment]::GetFolderPath("Programs")
+            if (-not [string]::IsNullOrWhiteSpace($startMenuDir)) {
+                New-Item -ItemType Directory -Path $startMenuDir -Force | Out-Null
+                $startMenuPath = Join-Path $startMenuDir "gemini-dock.lnk"
+                $shortcut = $wshShell.CreateShortcut($startMenuPath)
+                $shortcut.TargetPath = $targetExe
+                $shortcut.WorkingDirectory = $env:USERPROFILE
+                $shortcut.IconLocation = "$targetExe,0"
+                $shortcut.Description = $shortcutDesc
+                $shortcut.Save()
+                $startMenuShortcut = $startMenuPath
+            }
+
+            if ($env:GEMINI_DOCK_NO_DESKTOP_SHORTCUT -ne "1") {
+                $desktopDir = [Environment]::GetFolderPath("Desktop")
+                if (-not [string]::IsNullOrWhiteSpace($desktopDir) -and (Test-Path -LiteralPath $desktopDir)) {
+                    $desktopPath = Join-Path $desktopDir "gemini-dock.lnk"
+                    $shortcut = $wshShell.CreateShortcut($desktopPath)
+                    $shortcut.TargetPath = $targetExe
+                    $shortcut.WorkingDirectory = $env:USERPROFILE
+                    $shortcut.IconLocation = "$targetExe,0"
+                    $shortcut.Description = $shortcutDesc
+                    $shortcut.Save()
+                    $desktopShortcut = $desktopPath
+                }
+            }
+        } catch {
+            Write-Host "Note: Could not create Windows shortcuts ($($_.Exception.Message))." -ForegroundColor Yellow
+        }
+
         Write-Host ""
         Write-Host "Installed gemini-dock to $targetExe" -ForegroundColor Green
-        Write-Host "Next: run 'gemini-dock' (open a new terminal if PATH refreshed) and press Alt+Space anytime." -ForegroundColor Cyan
+        if ($startMenuShortcut) {
+            Write-Host "Start Menu shortcut: $startMenuShortcut" -ForegroundColor Green
+        }
+        if ($desktopShortcut) {
+            Write-Host "Desktop shortcut:    $desktopShortcut" -ForegroundColor Green
+        }
+        Write-Host "Next: launch 'gemini-dock' from Start Menu / Desktop (or run 'gemini-dock' in a terminal) and press Alt+Space anytime." -ForegroundColor Cyan
     } finally {
         if (Test-Path -LiteralPath $tempDir) {
             Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
