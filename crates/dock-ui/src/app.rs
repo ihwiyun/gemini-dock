@@ -3042,7 +3042,11 @@ impl GeminiDockApp {
                                     .color(if ok { p.green } else { p.text_muted }),
                             );
                         } else {
-                            ui.label(RichText::new(s.login_ok).size(FONT_META).color(p.text_muted));
+                            ui.label(
+                                RichText::new(s.login_ok)
+                                    .size(FONT_META)
+                                    .color(p.text_muted),
+                            );
                         }
                         ui.add_space(3.0);
                         ui.add(
