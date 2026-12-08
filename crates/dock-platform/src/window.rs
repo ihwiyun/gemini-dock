@@ -435,7 +435,7 @@ fn get_dpi_for_window_safe(hwnd: Hwnd) -> u32 {
             fn GetModuleHandleW(lp_module_name: *const u16) -> *mut core::ffi::c_void;
             fn GetProcAddress(
                 h_module: *mut core::ffi::c_void,
-                lp_proc_name: *const u8,
+                lp_proc_name: *const core::ffi::c_char,
             ) -> *const core::ffi::c_void;
         }
         let module_name: Vec<u16> = "user32.dll\0".encode_utf16().collect();
@@ -445,7 +445,7 @@ fn get_dpi_for_window_safe(hwnd: Hwnd) -> u32 {
             return None;
         }
         // SAFETY: `hmod` is valid and the symbol name is NUL-terminated ASCII.
-        let sym = unsafe { GetProcAddress(hmod, b"GetDpiForWindow\0".as_ptr()) };
+        let sym = unsafe { GetProcAddress(hmod, c"GetDpiForWindow".as_ptr()) };
         if sym.is_null() {
             None
         } else {
@@ -481,7 +481,7 @@ fn get_dpi_for_monitor_safe(hmon: *mut core::ffi::c_void) -> u32 {
             fn LoadLibraryW(lp_lib_file_name: *const u16) -> *mut core::ffi::c_void;
             fn GetProcAddress(
                 h_module: *mut core::ffi::c_void,
-                lp_proc_name: *const u8,
+                lp_proc_name: *const core::ffi::c_char,
             ) -> *const core::ffi::c_void;
         }
         let module_name: Vec<u16> = "shcore.dll\0".encode_utf16().collect();
@@ -495,7 +495,7 @@ fn get_dpi_for_monitor_safe(hmon: *mut core::ffi::c_void) -> u32 {
             return None;
         }
         // SAFETY: `hmod` is valid and symbol name is NUL-terminated ASCII.
-        let sym = unsafe { GetProcAddress(hmod, b"GetDpiForMonitor\0".as_ptr()) };
+        let sym = unsafe { GetProcAddress(hmod, c"GetDpiForMonitor".as_ptr()) };
         if sym.is_null() {
             None
         } else {
@@ -1027,6 +1027,7 @@ fn acquire_single_instance_unix(lock_stem: &str) -> SingleInstanceOutcome {
 
     let file = match OpenOptions::new()
         .create(true)
+        .truncate(false)
         .read(true)
         .write(true)
         .mode(0o600)
