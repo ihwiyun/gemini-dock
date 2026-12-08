@@ -480,13 +480,22 @@ mod tests {
     fn extracts_json_error_messages_cleanly() {
         let openai_err =
             br#"{"error":{"message":"model 'foo' not found","type":"invalid_request"}}"#;
-        assert_eq!(extract_http_error_message(openai_err), "model 'foo' not found");
+        assert_eq!(
+            extract_http_error_message(openai_err),
+            "model 'foo' not found"
+        );
 
         let gemini_arr_err = br#"[{"error":{"code":400,"message":"API key not valid."}}]"#;
-        assert_eq!(extract_http_error_message(gemini_arr_err), "API key not valid.");
+        assert_eq!(
+            extract_http_error_message(gemini_arr_err),
+            "API key not valid."
+        );
 
         let plain = b"Bad Gateway\nupstream down";
-        assert_eq!(extract_http_error_message(plain), "Bad Gateway upstream down");
+        assert_eq!(
+            extract_http_error_message(plain),
+            "Bad Gateway upstream down"
+        );
     }
 
     #[tokio::test]

@@ -83,9 +83,10 @@ fn resolve_gemini_home_dir() -> Option<PathBuf> {
 
 fn is_truthy_env_flag(val: Option<&str>) -> bool {
     match val.map(str::trim) {
-        Some(v) if !v.is_empty() => {
-            !matches!(v.to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off")
-        }
+        Some(v) if !v.is_empty() => !matches!(
+            v.to_ascii_lowercase().as_str(),
+            "0" | "false" | "no" | "off"
+        ),
         _ => false,
     }
 }
@@ -836,7 +837,11 @@ impl GeminiCliBackend {
         if let Some(dir) = appdata.filter(|s| !s.trim().is_empty()) {
             let base = PathBuf::from(dir);
             push_win_bin(&mut paths, base.join("npm"), false);
-            push_win_bin(&mut paths, base.join("fnm").join("aliases").join("default"), false);
+            push_win_bin(
+                &mut paths,
+                base.join("fnm").join("aliases").join("default"),
+                false,
+            );
         }
         if let Some(dir) = pnpm_home.filter(|s| !s.trim().is_empty()) {
             push_win_bin(&mut paths, PathBuf::from(dir), false);
@@ -855,7 +860,11 @@ impl GeminiCliBackend {
             push_win_bin(&mut paths, PathBuf::from(dir).join("bin"), true);
         }
         if let Some(dir) = fnm_dir.filter(|s| !s.trim().is_empty()) {
-            push_win_bin(&mut paths, PathBuf::from(dir).join("aliases").join("default"), false);
+            push_win_bin(
+                &mut paths,
+                PathBuf::from(dir).join("aliases").join("default"),
+                false,
+            );
         }
         if let Some(dir) = nvm_symlink.filter(|s| !s.trim().is_empty()) {
             push_win_bin(&mut paths, PathBuf::from(dir), false);
@@ -1417,8 +1426,11 @@ mod tests {
         // Remove google_accounts & settings, test ~/.gemini/.env
         let _ = std::fs::remove_file(gemini_dir.join("google_accounts.json"));
         let _ = std::fs::remove_file(gemini_dir.join("settings.json"));
-        std::fs::write(gemini_dir.join(".env"), "GEMINI_API_KEY=\"AIzaFromDotEnv\"\n")
-            .expect("write .env");
+        std::fs::write(
+            gemini_dir.join(".env"),
+            "GEMINI_API_KEY=\"AIzaFromDotEnv\"\n",
+        )
+        .expect("write .env");
         assert_eq!(
             probe_gemini_auth_status_from(None, None, None, None, None, None, Some(&tmp)),
             GeminiAuthStatus::Configured

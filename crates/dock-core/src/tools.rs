@@ -347,7 +347,9 @@ impl ToolRegistry {
         }
 
         let ws_root = self.guard.display_workspace_root();
-        let handle = self.sandbox.spawn_guarded(cmd, &ws_root, max_mem_mb, timeout_ms)?;
+        let handle = self
+            .sandbox
+            .spawn_guarded(cmd, &ws_root, max_mem_mb, timeout_ms)?;
         let out = handle.wait_with_output(MAX_SHELL_OUTPUT_BYTES)?;
         let mut combined = String::new();
         if !out.stdout.is_empty() {

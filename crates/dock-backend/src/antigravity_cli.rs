@@ -126,7 +126,12 @@ impl AntigravityCliBackend {
         if let Ok(home) = std::env::var("HOME") {
             if !home.trim().is_empty() {
                 let h = PathBuf::from(home);
-                paths.push(h.join(".gemini").join("antigravity").join("bin").join("agy"));
+                paths.push(
+                    h.join(".gemini")
+                        .join("antigravity")
+                        .join("bin")
+                        .join("agy"),
+                );
                 paths.push(h.join(".local").join("bin").join("agy"));
                 paths.push(h.join(".npm-global").join("bin").join("agy"));
                 paths.push(h.join(".volta").join("bin").join("agy"));
@@ -171,7 +176,11 @@ impl AntigravityCliBackend {
 
         if let Some(dir) = localappdata.filter(|s| !s.trim().is_empty()) {
             let base = PathBuf::from(dir);
-            push_win_bin(&mut paths, base.join("Programs").join("Antigravity").join("bin"), false);
+            push_win_bin(
+                &mut paths,
+                base.join("Programs").join("Antigravity").join("bin"),
+                false,
+            );
             push_win_bin(&mut paths, base.join("Volta").join("bin"), true);
             push_win_bin(&mut paths, base.join("Yarn").join("bin"), false);
             push_win_bin(&mut paths, base.join("pnpm"), false);
@@ -179,7 +188,11 @@ impl AntigravityCliBackend {
         if let Some(dir) = appdata.filter(|s| !s.trim().is_empty()) {
             let base = PathBuf::from(dir);
             push_win_bin(&mut paths, base.join("npm"), false);
-            push_win_bin(&mut paths, base.join("fnm").join("aliases").join("default"), false);
+            push_win_bin(
+                &mut paths,
+                base.join("fnm").join("aliases").join("default"),
+                false,
+            );
         }
         if let Some(dir) = pnpm_home.filter(|s| !s.trim().is_empty()) {
             push_win_bin(&mut paths, PathBuf::from(dir), false);
@@ -191,14 +204,22 @@ impl AntigravityCliBackend {
             push_win_bin(&mut paths, PathBuf::from(dir).join("bin"), true);
         }
         if let Some(dir) = fnm_dir.filter(|s| !s.trim().is_empty()) {
-            push_win_bin(&mut paths, PathBuf::from(dir).join("aliases").join("default"), false);
+            push_win_bin(
+                &mut paths,
+                PathBuf::from(dir).join("aliases").join("default"),
+                false,
+            );
         }
         if let Some(dir) = choco_install.filter(|s| !s.trim().is_empty()) {
             push_win_bin(&mut paths, PathBuf::from(dir).join("bin"), true);
         }
         if let Some(home) = userprofile.filter(|s| !s.trim().is_empty()) {
             let h = PathBuf::from(home);
-            push_win_bin(&mut paths, h.join(".gemini").join("antigravity").join("bin"), true);
+            push_win_bin(
+                &mut paths,
+                h.join(".gemini").join("antigravity").join("bin"),
+                true,
+            );
             push_win_bin(&mut paths, h.join(".volta").join("bin"), true);
             push_win_bin(&mut paths, h.join(".bun").join("bin"), true);
             push_win_bin(&mut paths, h.join("scoop").join("shims"), true);
@@ -480,7 +501,9 @@ mod tests {
         assert!(paths[0].ends_with("agy.cmd"));
         assert!(paths[1].ends_with("agy.exe"));
         let volta = std::path::Path::new("Volta").join("bin").join("agy.exe");
-        let agy_bin = std::path::Path::new("antigravity").join("bin").join("agy.exe");
+        let agy_bin = std::path::Path::new("antigravity")
+            .join("bin")
+            .join("agy.exe");
         assert!(paths.iter().any(|p| p.ends_with(&volta)));
         assert!(paths.iter().any(|p| p.ends_with(&agy_bin)));
     }

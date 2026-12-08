@@ -496,10 +496,26 @@ pub fn discover_agent_rules(workspace_root: &Path, home_dir: Option<&Path>) -> V
     let ws_gemini = workspace_root.join(".gemini").join("GEMINI.md");
     let ws_claude = workspace_root.join(".claude").join("CLAUDE.md");
     let mut candidates: Vec<(String, PathBuf, &'static str)> = vec![
-        ("AGENTS.md".to_string(), workspace_root.join("AGENTS.md"), "Project"),
-        ("AGENT.md".to_string(), workspace_root.join("AGENT.md"), "Project"),
-        ("GEMINI.md".to_string(), workspace_root.join("GEMINI.md"), "Project"),
-        ("CLAUDE.md".to_string(), workspace_root.join("CLAUDE.md"), "Project"),
+        (
+            "AGENTS.md".to_string(),
+            workspace_root.join("AGENTS.md"),
+            "Project",
+        ),
+        (
+            "AGENT.md".to_string(),
+            workspace_root.join("AGENT.md"),
+            "Project",
+        ),
+        (
+            "GEMINI.md".to_string(),
+            workspace_root.join("GEMINI.md"),
+            "Project",
+        ),
+        (
+            "CLAUDE.md".to_string(),
+            workspace_root.join("CLAUDE.md"),
+            "Project",
+        ),
         (".gemini/GEMINI.md".to_string(), ws_gemini, "Project"),
         (".claude/CLAUDE.md".to_string(), ws_claude, "Project"),
     ];
@@ -844,8 +860,11 @@ mod tests {
         assert!(created_skill.is_file());
         let created_rule = create_starter_rule(&dock_rules).expect("create rule");
         assert!(created_rule.is_file());
-        std::fs::write(dock_rules.join("style.md"), "\u{feff}Always prefer clarity.\n")
-            .expect("write extra rule");
+        std::fs::write(
+            dock_rules.join("style.md"),
+            "\u{feff}Always prefer clarity.\n",
+        )
+        .expect("write extra rule");
 
         let mut loader = SkillLoader::new();
         loader.scan_roots(Some(fake_home.path()), fake_ws.path(), None);

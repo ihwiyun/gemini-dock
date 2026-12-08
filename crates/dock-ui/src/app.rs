@@ -810,22 +810,21 @@ impl GeminiDockApp {
                 .expect("tokio runtime"),
         );
 
-        let (workspace_root, workspace_is_unsafe_cwd) = if let Some(saved_ws) =
-            saved.workspace_root.clone().filter(|p| p.is_dir())
-        {
-            (saved_ws, false)
-        } else {
-            let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-            if is_unsafe_workspace_dir(&cwd) {
-                let safe_fallback = dirs::document_dir()
-                    .filter(|p| p.is_dir())
-                    .or_else(user_home_dir)
-                    .unwrap_or_else(|| PathBuf::from("."));
-                (safe_fallback, true)
+        let (workspace_root, workspace_is_unsafe_cwd) =
+            if let Some(saved_ws) = saved.workspace_root.clone().filter(|p| p.is_dir()) {
+                (saved_ws, false)
             } else {
-                (cwd, false)
-            }
-        };
+                let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+                if is_unsafe_workspace_dir(&cwd) {
+                    let safe_fallback = dirs::document_dir()
+                        .filter(|p| p.is_dir())
+                        .or_else(user_home_dir)
+                        .unwrap_or_else(|| PathBuf::from("."));
+                    (safe_fallback, true)
+                } else {
+                    (cwd, false)
+                }
+            };
         let workspace_input = workspace_root.display().to_string();
 
         let lang = opts
@@ -842,7 +841,10 @@ impl GeminiDockApp {
             &saved,
             gemini_cli_ok,
             agy_cli_ok,
-            saved.gemini_api_key.as_deref().is_some_and(|k| !k.trim().is_empty()),
+            saved
+                .gemini_api_key
+                .as_deref()
+                .is_some_and(|k| !k.trim().is_empty()),
         );
 
         let allowed_roots = saved.allowed_roots.clone();
@@ -1783,13 +1785,12 @@ impl GeminiDockApp {
                         if self.gemini_auth_status == GeminiAuthStatus::Configured {
                             self.gemini_test = ConnTestState::Ok(detail);
                         } else {
-                            let suffix = if self.gemini_auth_status
-                                == GeminiAuthStatus::PossiblyKeyring
-                            {
-                                s.cli_installed_verify
-                            } else {
-                                s.cli_auth_required
-                            };
+                            let suffix =
+                                if self.gemini_auth_status == GeminiAuthStatus::PossiblyKeyring {
+                                    s.cli_installed_verify
+                                } else {
+                                    s.cli_auth_required
+                                };
                             let msg = format!("{detail} · {suffix}");
                             self.gemini_test = ConnTestState::Failed(msg);
                         }
@@ -2744,8 +2745,7 @@ impl GeminiDockApp {
                 }
             });
             if let Some(api_key) = direct_api_key {
-                let direct =
-                    GeminiDirectApiBackend::new(api_key.clone(), primary_model.clone());
+                let direct = GeminiDirectApiBackend::new(api_key.clone(), primary_model.clone());
                 let res = direct
                     .send_message(req.clone(), tx.clone(), Arc::clone(&cancel))
                     .await;
@@ -2763,10 +2763,8 @@ impl GeminiDockApp {
                             .await;
                         let mut flash_req = req;
                         flash_req.model = Some("gemini-2.5-flash".to_string());
-                        let flash_direct = GeminiDirectApiBackend::new(
-                            api_key,
-                            "gemini-2.5-flash".to_string(),
-                        );
+                        let flash_direct =
+                            GeminiDirectApiBackend::new(api_key, "gemini-2.5-flash".to_string());
                         if let Err(e2) = flash_direct
                             .send_message(flash_req, tx.clone(), cancel)
                             .await
@@ -3178,12 +3176,8 @@ impl GeminiDockApp {
                                 ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
                                 let mon =
                                     ctx.input(|i| i.viewport().monitor_size.map(|m| (m.x, m.y)));
-                                let r = right_dock_rect_for_monitor(
-                                    SIDEBAR_DOCK_WIDTH,
-                                    true,
-                                    ppp,
-                                    mon,
-                                );
+                                let r =
+                                    right_dock_rect_for_monitor(SIDEBAR_DOCK_WIDTH, true, ppp, mon);
                                 let applied_px = self.native_hwnd.is_some_and(|hwnd| {
                                     set_window_outer_rect_px(
                                         hwnd,
@@ -4152,8 +4146,8 @@ impl GeminiDockApp {
         let cli_authed = self.gemini_cli_ok
             && (self.gemini_auth_status == GeminiAuthStatus::Configured
                 || matches!(self.gemini_test, ConnTestState::Ok(_)));
-        let active = self.backend_kind == BackendKind::GeminiCli
-            && !self.has_direct_gemini_api_key();
+        let active =
+            self.backend_kind == BackendKind::GeminiCli && !self.has_direct_gemini_api_key();
         let (dot_col, status_lbl, status_col) = if !self.gemini_cli_ok {
             (p.amber, s.cli_missing, p.text_muted)
         } else if cli_authed {
@@ -4258,13 +4252,7 @@ impl GeminiDockApp {
             });
             draw_conn_test_state_block(ui, &self.gemini_test, s, p);
             let mut copy_node_cmd = false;
-            draw_install_status_inline(
-                ui,
-                &self.gemini_install_state,
-                s,
-                p,
-                &mut copy_node_cmd,
-            );
+            draw_install_status_inline(ui, &self.gemini_install_state, s, p, &mut copy_node_cmd);
             if copy_node_cmd {
                 let cmd = node_install_command();
                 ctx.copy_text(cmd.to_string());
@@ -4274,12 +4262,7 @@ impl GeminiDockApp {
         });
     }
 
-    fn draw_other_backends_collapsible(
-        &mut self,
-        ui: &mut egui::Ui,
-        inner_w: f32,
-        p: Palette,
-    ) {
+    fn draw_other_backends_collapsible(&mut self, ui: &mut egui::Ui, inner_w: f32, p: Palette) {
         let s = tr(self.lang);
         let arrow = if self.other_backends_expanded {
             "▾"
@@ -4465,7 +4448,14 @@ impl GeminiDockApp {
             ui.add_space(6.0);
             centered_row(ui, CONTROL_HEIGHT, |ui| {
                 ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                paint_status_dot(ui, if self.agy_cli_ok { p.green } else { p.text_muted });
+                paint_status_dot(
+                    ui,
+                    if self.agy_cli_ok {
+                        p.green
+                    } else {
+                        p.text_muted
+                    },
+                );
                 ui.label(
                     RichText::new("Antigravity CLI (agy)")
                         .strong()
@@ -4774,11 +4764,7 @@ impl GeminiDockApp {
                     ui.add_space(20.0);
                     let hint_text = self.format_shortcut_hint_bar();
                     ui.vertical_centered(|ui| {
-                        ui.label(
-                            RichText::new(hint_text)
-                                .size(FONT_META)
-                                .color(p.text_muted),
-                        );
+                        ui.label(RichText::new(hint_text).size(FONT_META).color(p.text_muted));
                     });
                 }
 
@@ -5389,13 +5375,15 @@ impl GeminiDockApp {
                             let current_label = MODEL_PRESETS
                                 .iter()
                                 .find(|(_, id, _)| *id == self.model_id)
-                                .map(|(l, id, _)| {
-                                    if *id == "local" {
-                                        s.local_ai_label
-                                    } else {
-                                        *l
-                                    }
-                                })
+                                .map(
+                                    |(l, id, _)| {
+                                        if *id == "local" {
+                                            s.local_ai_label
+                                        } else {
+                                            *l
+                                        }
+                                    },
+                                )
                                 .unwrap_or("Gemini 2.5 Pro");
                             let dot_col = self.backend_dot_color(p);
                             if let Some(act) = model_picker_pill(
@@ -5921,13 +5909,8 @@ impl GeminiDockApp {
                                         .file_name()
                                         .and_then(|n| n.to_str())
                                         .unwrap_or(&entry.rel_path);
-                                    let row = search_result_row(
-                                        ui,
-                                        fname,
-                                        &entry.rel_path,
-                                        is_sel,
-                                        p,
-                                    );
+                                    let row =
+                                        search_result_row(ui, fname, &entry.rel_path, is_sel, p);
                                     if row.clicked() || (enter_open && is_sel) {
                                         selected_file = Some(entry.rel_path.clone());
                                     }
@@ -6301,8 +6284,7 @@ impl GeminiDockApp {
                             } else {
                                 let rules = self.agent_rules.clone();
                                 for rule in rules {
-                                    let mut enabled =
-                                        self.enabled_rule_paths.contains(&rule.path);
+                                    let mut enabled = self.enabled_rule_paths.contains(&rule.path);
                                     let scope_lbl = if rule.path.starts_with(&self.workspace_root) {
                                         s.source_workspace
                                     } else {
@@ -7789,10 +7771,8 @@ fn redact_secret_chips(chips: &mut [AttachmentChip]) {
                         if let Ok(txt) = std::str::from_utf8(&bytes) {
                             if !SecurityGuard::scan_secrets(txt).is_empty() {
                                 let masked = SecurityGuard::mask_secrets(txt);
-                                chip.inline_text = Some(format!(
-                                    "[Attached (masked): {}]\n{masked}",
-                                    chip.label
-                                ));
+                                chip.inline_text =
+                                    Some(format!("[Attached (masked): {}]\n{masked}", chip.label));
                                 chip.path = None;
                             }
                         }
@@ -7942,13 +7922,22 @@ fn parse_host_port_for_probe(base_url: &str) -> Result<(String, String, bool), S
 
 fn probe_local_openai(base_url: &str, api_key: Option<&str>, s: &Strings) -> (bool, String) {
     let Ok((host_header, addr, is_https)) = parse_host_port_for_probe(base_url) else {
-        return (false, format!("{}: {}", s.local_probe_invalid_host, base_url.trim()));
+        return (
+            false,
+            format!("{}: {}", s.local_probe_invalid_host, base_url.trim()),
+        );
     };
     let Ok(mut addrs) = std::net::ToSocketAddrs::to_socket_addrs(addr.as_str()) else {
-        return (false, format!("{}: {host_header}", s.local_probe_invalid_host));
+        return (
+            false,
+            format!("{}: {host_header}", s.local_probe_invalid_host),
+        );
     };
     let Some(sock) = addrs.next() else {
-        return (false, format!("{}: {host_header}", s.local_probe_no_resolve));
+        return (
+            false,
+            format!("{}: {host_header}", s.local_probe_no_resolve),
+        );
     };
     match std::net::TcpStream::connect_timeout(&sock, Duration::from_secs(2)) {
         Ok(mut stream) => {
@@ -8445,10 +8434,8 @@ fn settings_toggle_row(
             );
             if let Some(sub) = desc {
                 ui.add(
-                    egui::Label::new(
-                        RichText::new(sub).size(FONT_META).color(p.text_secondary),
-                    )
-                    .wrap(),
+                    egui::Label::new(RichText::new(sub).size(FONT_META).color(p.text_secondary))
+                        .wrap(),
                 );
             }
         });
@@ -9406,7 +9393,10 @@ fn quick_card(
     p: Palette,
 ) -> egui::Response {
     let id = ui.make_persistent_id(("quick_card", title));
-    let was_hovered = ui.ctx().memory(|m| m.data.get_temp::<bool>(id)).unwrap_or(false);
+    let was_hovered = ui
+        .ctx()
+        .memory(|m| m.data.get_temp::<bool>(id))
+        .unwrap_or(false);
     let fill = if was_hovered {
         p.bg_surface_elevated
     } else {
@@ -10231,9 +10221,15 @@ mod tests {
             is_temp_clipboard: false,
         }];
         redact_secret_chips(&mut chips);
-        assert!(chips[0].path.is_none(), "disk path must be cleared after masking");
+        assert!(
+            chips[0].path.is_none(),
+            "disk path must be cleared after masking"
+        );
         let inlined = chips[0].inline_text.as_deref().unwrap_or("");
-        assert!(!inlined.contains(fake_key), "raw secret must not survive masking");
+        assert!(
+            !inlined.contains(fake_key),
+            "raw secret must not survive masking"
+        );
         assert!(inlined.contains("[REDACTED:"), "redaction tag must appear");
     }
 

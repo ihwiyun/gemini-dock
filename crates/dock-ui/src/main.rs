@@ -156,9 +156,7 @@ fn run_cli_ask(args: &[String]) -> i32 {
                 .trim()
                 .trim_end_matches('/')
                 .eq_ignore_ascii_case(
-                    OpenAiCompatConfig::default()
-                        .base_url
-                        .trim_end_matches('/'),
+                    OpenAiCompatConfig::default().base_url.trim_end_matches('/'),
                 ));
     let local_cfg = OpenAiCompatConfig {
         base_url: settings.local_base_url,
@@ -423,9 +421,8 @@ fn main() -> eframe::Result<()> {
             .min(1200.0);
         clamp_initial_window_size(desired_w, desired_h, work_area)
     };
-    let init_maximized = launch_opts.screenshot_out.is_none()
-        && !is_sidebar_demo
-        && saved_settings.window_maximized;
+    let init_maximized =
+        launch_opts.screenshot_out.is_none() && !is_sidebar_demo && saved_settings.window_maximized;
 
     let init_lang = launch_opts
         .screenshot_lang

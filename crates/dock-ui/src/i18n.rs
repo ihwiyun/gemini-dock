@@ -1743,7 +1743,8 @@ static ZH_CN: Strings = Strings {
     connect_api_key_get_link: "前往 Google AI Studio 免费获取密钥 ↗",
     connect_api_key_save_test: "保存并测试连接",
     connect_google_title: "Google 账号登录（免费 Gemini CLI）",
-    connect_google_steps: "① 窗口打开后选择 'Login with Google'  →  ② 在浏览器完成登录  →  ③ 关闭窗口即自动连接",
+    connect_google_steps:
+        "① 窗口打开后选择 'Login with Google'  →  ② 在浏览器完成登录  →  ③ 关闭窗口即自动连接",
     connect_other_toggle: "其他连接（本地 AI · Antigravity CLI）",
     cli_installed_verify: "已安装（待确认登录）",
     cancel_btn: "取消",
@@ -1778,7 +1779,8 @@ static ZH_CN: Strings = Strings {
     attach_file_btn: "附加文件",
     copy_handoff_tooltip: "将请求、回复和 Diff 复制为结构化 Markdown，方便粘贴到其他 AI 或 PR",
     settings_hotkey_enable: "启用全局唤出快捷键",
-    settings_hotkey_wayland_note: "在 Wayland 下请在系统快捷键中绑定运行 `gemini-dock`（单实例会自动聚焦已有窗口）。",
+    settings_hotkey_wayland_note:
+        "在 Wayland 下请在系统快捷键中绑定运行 `gemini-dock`（单实例会自动聚焦已有窗口）。",
     settings_hotkey_failed: "快捷键注册失败（可能与系统或其他应用冲突）。",
     settings_allowed_folders_unix: "额外允许的文件夹",
     settings_allowed_folders_desc_unix: "允许访问工作区之外的其他目录。",

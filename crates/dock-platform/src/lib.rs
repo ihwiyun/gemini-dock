@@ -16,13 +16,13 @@ pub use sandbox::{
 };
 pub use window::{
     acquire_single_instance, apply_win11_window_chrome, apply_win11_window_chrome_ex,
-    install_and_apply_win_chrome, is_other_app_fullscreen, is_wayland_session, open_in_file_manager,
-    parse_hotkey_spec, pick_file_dialog_checked, pick_folder_dialog, pick_folder_dialog_checked,
-    primary_monitor_work_area_pt, right_dock_rect, right_dock_rect_for_monitor,
-    set_window_outer_rect_px, spawn_hotkey_listener, try_recv_hotkey_event, GlobalHotKeyEvent,
-    GlobalHotkeyHandle, HotKeyState, HotkeyListener, NativeWindowOps, SidebarRect,
-    SingleInstanceGuard, SingleInstanceOutcome, SystemMetrics, WinChromeStatus,
-    DEFAULT_SIDEBAR_WIDTH,
+    install_and_apply_win_chrome, is_other_app_fullscreen, is_wayland_session,
+    open_in_file_manager, parse_hotkey_spec, pick_file_dialog_checked, pick_folder_dialog,
+    pick_folder_dialog_checked, primary_monitor_work_area_pt, right_dock_rect,
+    right_dock_rect_for_monitor, set_window_outer_rect_px, spawn_hotkey_listener,
+    try_recv_hotkey_event, GlobalHotKeyEvent, GlobalHotkeyHandle, HotKeyState, HotkeyListener,
+    NativeWindowOps, SidebarRect, SingleInstanceGuard, SingleInstanceOutcome, SystemMetrics,
+    WinChromeStatus, DEFAULT_SIDEBAR_WIDTH,
 };
 
 #[derive(Debug, Error)]

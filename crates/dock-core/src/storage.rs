@@ -749,7 +749,15 @@ mod tests {
     #[test]
     fn list_workspace_entries_skips_dangerous_home_and_os_dirs() {
         let dir = tempdir().expect("tempdir");
-        for skip in ["AppData", "OneDrive", ".ssh", ".gnupg", ".cache", "Library", "node_modules"] {
+        for skip in [
+            "AppData",
+            "OneDrive",
+            ".ssh",
+            ".gnupg",
+            ".cache",
+            "Library",
+            "node_modules",
+        ] {
             let sub = dir.path().join(skip);
             std::fs::create_dir_all(&sub).expect("mkdir");
             std::fs::write(sub.join("secret.txt"), "x").expect("write");

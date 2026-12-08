@@ -318,7 +318,10 @@ fn build_windows_cmd_line(cmd: &str, clean_cwd: &Path) -> (String, bool) {
     let raw_cwd = clean_cwd.to_string_lossy();
     if raw_cwd.starts_with(r"\\") {
         let safe_unc = raw_cwd.replace('"', "");
-        (format!("chcp 65001>nul & pushd \"{safe_unc}\" && {cmd}"), true)
+        (
+            format!("chcp 65001>nul & pushd \"{safe_unc}\" && {cmd}"),
+            true,
+        )
     } else {
         (format!("chcp 65001>nul & {cmd}"), false)
     }
