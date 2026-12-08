@@ -103,18 +103,159 @@ pub fn create_starter_skill(dir: &Path, name: &str) -> std::io::Result<PathBuf> 
 
 /// Creates a starter `<dir>/AGENTS.md` rule template if missing and returns its path.
 pub fn create_starter_rule(dir: &Path) -> std::io::Result<PathBuf> {
+    create_named_rule(dir, "AGENTS.md")
+}
+
+fn sanitize_rule_filename(name: &str) -> String {
+    let raw = name.trim();
+    let leaf = Path::new(raw)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .trim();
+    let mut cleaned = String::new();
+    for ch in leaf.chars() {
+        if ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.') {
+            cleaned.push(ch);
+        } else if ch.is_whitespace() {
+            cleaned.push('-');
+        }
+    }
+    let cleaned = cleaned.trim_matches(['.', '-']).to_string();
+    if cleaned.is_empty() {
+        "AGENTS.md".to_string()
+    } else if cleaned.to_ascii_lowercase().ends_with(".md") {
+        cleaned
+    } else {
+        format!("{cleaned}.md")
+    }
+}
+
+/// Creates a named `<dir>/<filename>.md` rule template if missing and returns its path.
+pub fn create_named_rule(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
-    let rule_path = dir.join("AGENTS.md");
+    let filename = sanitize_rule_filename(name);
+    let rule_path = dir.join(&filename);
     if !rule_path.exists() {
-        let template = concat!(
-            "# Agent Rules\n\n",
-            "- Keep responses concise, accurate, and actionable.\n",
-            "- Follow the repository's existing conventions and tests.\n",
-            "- Explain key trade-offs before making large structural changes.\n",
+        let heading = rule_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Agent Rules");
+        let template = format!(
+            "# {heading}\n\n\
+             - Keep responses concise, accurate, and actionable.\n\
+             - Follow the repository's existing conventions and tests.\n\
+             - Explain key trade-offs before making large structural changes.\n"
         );
         std::fs::write(&rule_path, template)?;
     }
     Ok(rule_path)
+}
+
+fn canonical_path_inside_root(root: &Path, target: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
+    let canon_root = std::fs::canonicalize(root)?;
+    let canon_target = std::fs::canonicalize(target)?;
+    if !canon_target.starts_with(&canon_root) || canon_target == canon_root {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "refusing to access path outside dedicated ~/.gemini-dock directory",
+        ));
+    }
+    Ok((canon_root, canon_target))
+}
+
+/// Returns `true` strictly when `path` exists inside `~/.gemini-dock/skills/`.
+pub fn is_user_dock_skill_path(path: &Path) -> bool {
+    let Some(root) = user_dock_skills_dir() else {
+        return false;
+    };
+    canonical_path_inside_root(&root, path).is_ok()
+}
+
+/// Returns `true` strictly when `path` exists inside `~/.gemini-dock/rules/`.
+pub fn is_user_dock_rule_path(path: &Path) -> bool {
+    let Some(root) = user_dock_rules_dir() else {
+        return false;
+    };
+    canonical_path_inside_root(&root, path).is_ok()
+}
+
+fn delete_skill_within(skills_root: &Path, skill_path: &Path) -> std::io::Result<()> {
+    let (canon_root, canon_target) = canonical_path_inside_root(skills_root, skill_path)?;
+    let rel = canon_target.strip_prefix(&canon_root).map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "target is outside ~/.gemini-dock/skills",
+        )
+    })?;
+    let comp_count = rel.components().count();
+
+    if canon_target.is_file() {
+        let is_skill_md = canon_target
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case("SKILL.md"));
+        if comp_count == 2 && is_skill_md {
+            let parent = canon_target.parent().ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::PermissionDenied, "invalid skill parent")
+            })?;
+            if parent.starts_with(&canon_root) && parent != canon_root && !parent.is_symlink() {
+                return std::fs::remove_dir_all(parent);
+            }
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "refusing to delete parent outside ~/.gemini-dock/skills",
+            ));
+        }
+        std::fs::remove_file(&canon_target)
+    } else if canon_target.is_dir() && comp_count == 1 {
+        std::fs::remove_dir_all(&canon_target)
+    } else {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "refusing to delete unexpected skill path",
+        ))
+    }
+}
+
+fn delete_rule_within(rules_root: &Path, rule_path: &Path) -> std::io::Result<()> {
+    let (_canon_root, canon_target) = canonical_path_inside_root(rules_root, rule_path)?;
+    if !canon_target.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "refusing to delete non-file rule path",
+        ));
+    }
+    std::fs::remove_file(&canon_target)
+}
+
+/// Safely deletes a user skill strictly inside `~/.gemini-dock/skills/`.
+///
+/// Canonicalizes both root and target before deletion so workspace repository files
+/// or paths outside `~/.gemini-dock/skills/` are ALWAYS rejected.
+pub fn delete_user_dock_skill(skill_path: &Path) -> std::io::Result<()> {
+    let root = user_dock_skills_dir().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "user home directory unavailable",
+        )
+    })?;
+    delete_skill_within(&root, skill_path)
+}
+
+/// Safely deletes a user rule file strictly inside `~/.gemini-dock/rules/`.
+///
+/// Canonicalizes both root and target before deletion so workspace repository files
+/// or paths outside `~/.gemini-dock/rules/` are ALWAYS rejected.
+pub fn delete_user_dock_rule(rule_path: &Path) -> std::io::Result<()> {
+    let root = user_dock_rules_dir().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "user home directory unavailable",
+        )
+    })?;
+    delete_rule_within(&root, rule_path)
 }
 
 fn infer_mcp_origin(path: &Path) -> &'static str {
@@ -880,5 +1021,73 @@ mod tests {
         assert!(rules
             .iter()
             .any(|r| r.filename == "style.md" && r.content == "Always prefer clarity."));
+    }
+
+    #[test]
+    fn safe_delete_removes_dock_skills_and_rules_and_rejects_outside_paths() {
+        let fake_home = tempdir().expect("home");
+        let fake_ws = tempdir().expect("ws");
+
+        let dock_skills = fake_home.path().join(".gemini-dock").join("skills");
+        let dock_rules = fake_home.path().join(".gemini-dock").join("rules");
+
+        // 1. Folder-based skill (<skills>/<slug>/SKILL.md) removes <slug> directory cleanly.
+        let nested_skill =
+            create_starter_skill(&dock_skills, "code-review").expect("create nested skill");
+        let nested_dir = nested_skill.parent().expect("skill dir").to_path_buf();
+        assert!(nested_dir.is_dir());
+        delete_skill_within(&dock_skills, &nested_skill).expect("delete nested skill");
+        assert!(!nested_dir.exists());
+
+        // 2. Standalone markdown skill (<skills>/<file>.md) removes only that file.
+        let standalone_skill = dock_skills.join("quick-tip.md");
+        std::fs::write(&standalone_skill, "Always write tests.\n").expect("write standalone");
+        delete_skill_within(&dock_skills, &standalone_skill).expect("delete standalone skill");
+        assert!(!standalone_skill.exists());
+        assert!(dock_skills.is_dir());
+
+        // 3. Workspace skill outside dock_skills MUST be rejected and untouched.
+        let ws_skills = fake_ws.path().join(".gemini").join("skills");
+        let ws_skill = create_starter_skill(&ws_skills, "repo-skill").expect("ws skill");
+        let err = delete_skill_within(&dock_skills, &ws_skill)
+            .expect_err("outside skill must be rejected");
+        assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(ws_skill.is_file());
+
+        // Traversal attempt (dock_skills/../rules/...) MUST also be rejected.
+        let named_rule = create_named_rule(&dock_rules, "rust-style").expect("create named rule");
+        assert_eq!(
+            named_rule.file_name().and_then(|n| n.to_str()),
+            Some("rust-style.md")
+        );
+        let traversal = dock_skills.join("..").join("rules").join("rust-style.md");
+        let trav_err = delete_skill_within(&dock_skills, &traversal)
+            .expect_err("traversal outside skills root must be rejected");
+        assert_eq!(trav_err.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(named_rule.is_file());
+
+        // 4. Deleting dock_skills root itself MUST be rejected.
+        let root_err = delete_skill_within(&dock_skills, &dock_skills)
+            .expect_err("deleting root dir must be rejected");
+        assert_eq!(root_err.kind(), std::io::ErrorKind::PermissionDenied);
+
+        // 5. Deleting a rule inside dock_rules succeeds; deleting workspace AGENTS.md fails.
+        delete_rule_within(&dock_rules, &named_rule).expect("delete dock rule");
+        assert!(!named_rule.exists());
+
+        let ws_rule = fake_ws.path().join("AGENTS.md");
+        std::fs::write(&ws_rule, "Do not delete me.\n").expect("write ws rule");
+        let rule_err =
+            delete_rule_within(&dock_rules, &ws_rule).expect_err("outside rule must be rejected");
+        assert_eq!(rule_err.kind(), std::io::ErrorKind::PermissionDenied);
+        assert!(ws_rule.is_file());
+
+        // 6. Named rule strips traversal components safely into dock_rules.
+        let sanitized = create_named_rule(&dock_rules, "../../sneaky").expect("sanitized rule");
+        assert_eq!(sanitized.parent(), Some(dock_rules.as_path()));
+        assert_eq!(
+            sanitized.file_name().and_then(|n| n.to_str()),
+            Some("sneaky.md")
+        );
     }
 }

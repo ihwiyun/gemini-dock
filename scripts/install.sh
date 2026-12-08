@@ -300,5 +300,6 @@ fi
 
 printf '\nQuick start: run '\''%s'\'' and press Alt+Shift+Space anytime to show or hide it\n' "$LAUNCH_HINT"
 printf '  (on Linux Wayland, global hotkeys depend on compositor support; bind a desktop shortcut if needed).\n'
-printf 'Connect right away with an official GEMINI_API_KEY (no Node.js needed) or Local AI (Ollama/LM Studio),\n'
-printf '  or sign in with a free Google Account via @google/gemini-cli (requires Node.js).\n'
+printf 'Recommended #1: Get a free official GEMINI_API_KEY (zero terminal, zero Node.js) at https://aistudio.google.com/apikey\n'
+printf 'Alternatives: Local AI (Ollama/LM Studio/llama.cpp) or Antigravity CLI (agy, https://antigravity.google).\n'
+printf 'Note: Google ended individual Google OAuth for @google/gemini-cli (Vertex AI / enterprise CLI users remain supported).\n'

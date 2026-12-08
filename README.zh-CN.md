@@ -69,8 +69,8 @@
 ## 核心亮点
 
 - **双栏设置窗口、按文件夹分组会话与清爽浅/深色主题**：在清晰的**双栏设置窗口**中一站式管理语言、浅色/深色主题、全局快捷键（可自定义或开关）、允许访问的文件夹以及连接与登录；侧边栏支持**按文件夹分组的会话列表**，并内置高可读性语法高亮代码卡片与一键**复制**按钮。
-- **3 种灵活连接方式**：支持开箱即用的 **官方 Gemini API 密钥**（免终端、免 Node.js）、**免费 Google 账号（通过官方 Gemini CLI，需 Node.js）**（支持应用内静默安装）以及 100% 离线的 **本地 AI**（Ollama、LM Studio、llama.cpp — 无需 Node.js），同时自动识别 **Antigravity CLI（`agy`）** 并提供限流自动回退。
-- **标签式 技能 / 规则 / 工作流 面板与原生文件夹选择器**：在专属的 **技能 / 规则 / 工作流** 面板中一键**打开文件夹**直接放入自定义技能与规则，自动发现工作区 `AGENTS.md` / `GEMINI.md` / `CLAUDE.md`，并通过系统原生文件夹选择器管理工作区与跨盘符允许文件夹。
+- **灵活连接方式与一键配置提示**：开箱即用的 **官方 `GEMINI_API_KEY`（推荐 · [Google AI Studio](https://aistudio.google.com/apikey) 免费额度，免终端、免 Node.js）**、100% 离线的 **本地 AI**（Ollama、LM Studio、llama.cpp — 无需 Node.js）、**[Antigravity CLI（`agy`）](https://antigravity.google)**，以及 **官方 Gemini CLI**（支持 Vertex AI / 企业账号；Google 已终止个人版 Gemini Code Assist 的 Google OAuth 登录）；支持限流自动回退，未连接时新对话上方提供**一键连接横幅**直达设置。
+- **标签式 技能 / 规则 / 工作流 面板与原生文件夹选择器**：在专属的 **技能 / 规则 / 工作流** 面板中支持内联新建技能或规则（可随时**取消**）、安全**删除**个人专属条目、**取消全选**及一键**打开文件夹**，同时自动发现工作区 `AGENTS.md` / `GEMINI.md` / `CLAUDE.md`，并通过系统原生文件夹选择器管理工作区与跨盘符允许文件夹。
 - **7 种可叠加组合的斜杠工作流与快捷命令**：输入 `/` 可自由组合多个工作流标签 —— `/goal`（端到端目标推进）、`/swarm`（按任务规模动态拆分并行子任务）、`/boost`（深度思考模式）、`/plan`（分步方案规划）、`/grill-me`（交互式设计访谈）、`/review`（自动附带差异评审）、`/fix`（报错与差异定位修复）—— 以及实用命令 `/compact`、`/find`、`/undo`、`/model`、`/lang`、`/clear`。
 - **可选代理自动编辑（Auto-Edit）与密钥卫士**：默认处于安全的**只读 / 建议**模式；按需开启 **Auto-Edit** 即可让官方 Gemini CLI 直接编辑本地文件，并自动创建 Git 检查点、展示可视化 Diff 及**一键撤销（Undo）**。发送前密钥卫士会扫描正文与附加的文本文件，一键脱敏误贴的 API 密钥或令牌。
 - **智能 `@` 上下文、`Ctrl+V` 截图与标签式 `Ctrl+K` 本地检索**：输入 `@` 附加项目文件、技能、`@clipboard`、`@git_diff` 或 `@recent_errors`；`Ctrl+V` 直接粘贴截图、`Ctrl+Shift+E` 1 秒附加报错与代码差异；使用标签式 `Ctrl+K`（**`对话`** / **`文件名`** / **`文件内容`**）毫秒级检索本地记录与代码。
@@ -112,10 +112,11 @@
      ```
      *（请确保 `~/.local/bin` 已加入 `$PATH`，或直接运行 `~/.local/bin/gemini-dock`。预编译二进制覆盖 Windows x86_64 与 Linux x86_64（`glibc >= 2.35`）；macOS 或其他架构请参阅[从源码构建](#从源码构建)。）*
    - **或下载便携单文件**：从 [最新发布页](https://github.com/ihwiyun/gemini-dock/releases/latest)获取 **`gemini-dock-windows-x86_64.exe`** 或 **`gemini-dock-linux-x86_64`**（附带 `SHA256SUMS.txt` 校验文件）。
-2. **启动并连接（3 种方式任选）**：通过开始菜单/桌面快捷方式（或终端运行 `gemini-dock`）启动，打开 **设置 → 连接与登录**：
-   - **1. 官方 Gemini API 密钥（即刻可用 — 免终端、免 Node.js）**：前往 [Google AI Studio](https://aistudio.google.com/apikey) 获取免费 API 密钥并粘贴，点击**测试连接**即可直连 Google 官方 Gemini API。
-   - **2. 免费 Google 账号 — 官方 Gemini CLI（`@google/gemini-cli`）**：需要 **Node.js（`npm`）**。未安装时可在应用内静默安装官方 Gemini CLI，再通过官方 Google OAuth 登录（若已安装 `agy` 也会自动识别）。
-   - **3. 本地 AI（Ollama / LM Studio / llama.cpp — 100% 离线，无需 Node.js）**：填写本地服务地址（如 Ollama `http://127.0.0.1:11434/v1` 或 LM Studio `http://127.0.0.1:1234/v1`）并点击**测试连接**。
+2. **启动并连接**：通过开始菜单/桌面快捷方式（或终端运行 `gemini-dock`）启动，点击新对话上方的**一键连接横幅**（或打开 **设置 → 连接与登录**）：
+   - **#1 首选推荐 — 官方 `GEMINI_API_KEY`（免费额度 · 免终端 · 免 Node.js）**：前往 [Google AI Studio](https://aistudio.google.com/apikey) 获取免费 API 密钥，粘贴后点击**连接并保存**即可直连 Google 官方 Gemini API。
+   - **备选 — 本地 AI（Ollama / LM Studio / llama.cpp — 100% 离线 · 免 Node.js）**：填写本地服务地址（如 Ollama `http://127.0.0.1:11434/v1` 或 LM Studio `http://127.0.0.1:1234/v1`）并点击**测试连接**。
+   - **备选 — Antigravity CLI（`agy`）**：安装 [Antigravity](https://antigravity.google)（`agy`）后，`gemini-dock` 会自动识别并用于对话及限流回退。
+   - **官方 Gemini CLI（`@google/gemini-cli` — Vertex AI / 企业账号）**：支持 Vertex AI / 企业账号或搭配个人 `GEMINI_API_KEY` 使用（需要 Node.js / `npm`）。*提示：Google 已停止面向个人用户的 Gemini Code Assist Google OAuth 登录 —— 个人用户请直接使用上方的 **官方 `GEMINI_API_KEY`**、**Antigravity（`agy`）** 或 **本地 AI**。*
 3. **随时呼出**：在任意窗口按 **`Alt + Shift + Space`** 即可呼出或收起 `gemini-dock` *（可在设置中自定义快捷键或关闭）*。
    > *Linux Wayland 说明*：全局快捷键取决于合成器支持；若 Wayland 合成器限制全局热键，可在桌面环境快捷键中绑定启动或聚焦 `gemini-dock`。
 
@@ -182,7 +183,7 @@ Linux 用户请先安装 Wayland/X11 开发依赖（完整 `apt` 包列表见 [`
 
 - **非官方项目与商标声明**：**本项目为非官方开源项目，未与 Google LLC 存在任何关联、认可或赞助关系。Gemini 是 Google LLC 的商标。**（Unofficial open-source project; not affiliated with, endorsed by, or sponsored by Google LLC. Gemini is a trademark of Google LLC.）其余所有产品名称和商标均归各自所有者所有，仅用于说明互操作性。
 - **100% 本地运行、零遥测**：`gemini-dock` 不追踪使用数据、不向外部回传任何信息，所有对话记录与搜索索引均仅保存在用户本机。
-- **仅调用官方 API / CLI 与透明本地密钥**：`gemini-dock` **完全不包含**非官方 OAuth 令牌提取、私有 API 逆向工程或 IDE 注入逻辑。Google OAuth 登录完全在用户自行安装的官方 [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` CLI 内部完成；若用户填入了 `GEMINI_API_KEY`（或本地 AI 密钥），仅保存在当前用户专属的本地 `settings.conf`（Unix 权限 `0600`）中，仅用于直连 Google 官方 Gemini API 或通过环境变量传递给官方 CLI（或发送至你自行配置的本地端点）。
+- **仅调用官方 API / CLI 与透明本地密钥**：`gemini-dock` **完全不包含**非官方 OAuth 令牌提取、私有 API 逆向工程或 IDE 注入逻辑。CLI 认证完全在用户自行安装的官方 [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli)（Vertex AI / 企业版）或 [Antigravity](https://antigravity.google)（`agy`）CLI 内部完成；若用户填入了 `GEMINI_API_KEY`（或本地 AI 密钥），仅保存在当前用户专属的本地 `settings.conf`（Unix 权限 `0600`）中，仅用于直连 Google 官方 Gemini API 或通过环境变量传递给官方 CLI（或发送至你自行配置的本地端点）。
   > *提示：本项目依据 2026 年 12 月 7 日审查的 Google 服务条款设计。由于第三方政策可能随时变动，无法保证永久适用，请用户自行关注并遵守最新条款。*
 
 ---

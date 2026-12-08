@@ -8,14 +8,15 @@ use crate::theme::{
     SPACE_CARD_GAP, SPACE_CARD_PAD, SPACE_CONTROL_GAP,
 };
 use dock_backend::{
-    find_node_bin_dir, probe_gemini_api_key, probe_gemini_auth_status, AntigravityCliBackend,
-    BackendKind, ChatMessage, ChatRequest, GeminiAuthStatus, GeminiCliBackend,
-    GeminiDirectApiBackend, MessageRole, ModelBackend, OpenAiCompatConfig, QuotaFallbackChain,
-    StreamEvent, GEMINI_CLI_INSTALL_CMD,
+    find_node_bin_dir, probe_gemini_api_key, probe_gemini_auth_status, resolved_agy_path,
+    resolved_gemini_path, AntigravityCliBackend, BackendKind, ChatMessage, ChatRequest,
+    GeminiAuthStatus, GeminiCliBackend, GeminiDirectApiBackend, MessageRole, ModelBackend,
+    OpenAiCompatConfig, QuotaFallbackChain, StreamEvent, GEMINI_CLI_INSTALL_CMD,
 };
 use dock_core::storage::list_workspace_entries;
 use dock_core::{
-    create_starter_rule, create_starter_skill, discover_agent_rules, format_active_context,
+    create_named_rule, create_starter_skill, delete_user_dock_rule, delete_user_dock_skill,
+    discover_agent_rules, format_active_context, is_user_dock_rule_path, is_user_dock_skill_path,
     search_workspace_filenames_cancellable, search_workspace_files_cancellable,
     user_dock_rules_dir, user_dock_skills_dir, AgentRuleEntry, DiffPreview, FileHit, HistoryHit,
     McpRegistry, PendingApproval, SecretMatch, SecurityGuard, SessionRecord, SessionStore,
@@ -756,6 +757,14 @@ pub struct GeminiDockApp {
     pending_secret_prompt: Option<String>,
 
     skills_tab: SkillsTab,
+    creating_skill_inline: bool,
+    new_skill_name_input: String,
+    creating_skill_needs_focus: bool,
+    creating_rule_inline: bool,
+    new_rule_name_input: String,
+    creating_rule_needs_focus: bool,
+    pending_delete_skill_path: Option<PathBuf>,
+    pending_delete_rule_path: Option<PathBuf>,
     search_tab: SearchTab,
     search_query: String,
     search_needs_focus: bool,
@@ -833,9 +842,9 @@ impl GeminiDockApp {
             .unwrap_or_else(Lang::detect_system);
         let theme_mode = opts.screenshot_theme.unwrap_or(saved.theme_mode);
 
-        let gemini_cli_ok = GeminiCliBackend::default().resolve_binary().is_ok();
+        let gemini_cli_ok = resolved_gemini_path().is_some();
         let gemini_auth_status = probe_gemini_auth_status(saved.gemini_api_key.as_deref());
-        let agy_cli_ok = AntigravityCliBackend::default().resolve_binary().is_ok();
+        let agy_cli_ok = resolved_agy_path().is_some();
 
         let (backend_kind, model_id) = resolve_initial_backend_and_model(
             &saved,
@@ -1045,6 +1054,14 @@ impl GeminiDockApp {
             pending_secret_hits: Vec::new(),
             pending_secret_prompt: None,
             skills_tab: SkillsTab::Skills,
+            creating_skill_inline: false,
+            new_skill_name_input: String::new(),
+            creating_skill_needs_focus: false,
+            creating_rule_inline: false,
+            new_rule_name_input: String::new(),
+            creating_rule_needs_focus: false,
+            pending_delete_skill_path: None,
+            pending_delete_rule_path: None,
             search_tab: SearchTab::Conversations,
             search_query: String::new(),
             search_needs_focus: false,
@@ -1137,6 +1154,7 @@ impl GeminiDockApp {
 
     fn apply_screenshot_demo_state(&mut self, ctx: &egui::Context, state: &str) {
         self.gemini_cli_ok = true;
+        self.gemini_auth_status = GeminiAuthStatus::Configured;
         self.agy_cli_ok = true;
         self.backend_kind = BackendKind::GeminiCli;
         self.model_id = "gemini-2.5-pro".to_string();
@@ -1324,6 +1342,36 @@ impl GeminiDockApp {
             || (self.gemini_cli_ok
                 && (self.gemini_auth_status == GeminiAuthStatus::Configured
                     || matches!(self.gemini_test, ConnTestState::Ok(_))))
+    }
+
+    fn has_connected_backend(&self) -> bool {
+        let valid_api_key = self.has_direct_gemini_api_key()
+            && !matches!(self.api_key_test, ConnTestState::Failed(_));
+        let authed_gemini_cli = self.gemini_cli_ok
+            && (self.gemini_auth_status == GeminiAuthStatus::Configured
+                || matches!(self.gemini_test, ConnTestState::Ok(_)));
+        let active_agy = self.agy_cli_ok && self.backend_kind == BackendKind::AntigravityCli;
+        let active_local = self.backend_kind == BackendKind::LocalOpenAi
+            && !self.local_config.base_url.trim().is_empty()
+            && !matches!(self.local_test, ConnTestState::Failed(_));
+        valid_api_key || authed_gemini_cli || active_agy || active_local
+    }
+
+    fn refresh_cli_probes(&mut self) {
+        self.gemini_cli_ok = resolved_gemini_path().is_some();
+        self.gemini_auth_status = probe_gemini_auth_status(self.gemini_api_key.as_deref());
+        self.agy_cli_ok = resolved_agy_path().is_some();
+    }
+
+    fn clear_skills_modal_transient_state(&mut self) {
+        self.creating_skill_inline = false;
+        self.new_skill_name_input.clear();
+        self.creating_skill_needs_focus = false;
+        self.creating_rule_inline = false;
+        self.new_rule_name_input.clear();
+        self.creating_rule_needs_focus = false;
+        self.pending_delete_skill_path = None;
+        self.pending_delete_rule_path = None;
     }
 
     fn apply_win_chrome(&mut self) {
@@ -3804,233 +3852,189 @@ impl GeminiDockApp {
 
     fn draw_onboarding(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, p: Palette) {
         let s = tr(self.lang);
-        let avail_w = ui.available_width();
-        let content_w = avail_w.min(720.0);
-        let side_pad = ((avail_w - content_w) * 0.5).max(0.0);
 
         ScrollArea::vertical()
             .id_salt("onboarding_scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                let top_pad = ((ui.available_height() - 560.0) * 0.25).clamp(6.0, 16.0);
+                let top_pad = ((ui.available_height() - 560.0) * 0.25).clamp(8.0, 24.0);
                 ui.add_space(top_pad);
 
-                ui.horizontal(|ui| {
-                    ui.add_space(side_pad);
-                    ui.vertical(|ui| {
-                        ui.set_width(content_w);
-                        ui.spacing_mut().item_spacing.y = 10.0;
+                centered_column(ui, 640.0, |ui, content_w| {
+                    ui.spacing_mut().item_spacing.y = 12.0;
 
-                        // Header
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 12.0;
-                            icons::brand_mark_widget(ui, 34.0);
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 2.0;
-                                ui.label(
-                                    RichText::new(s.setup_title)
-                                        .size(21.0)
-                                        .strong()
-                                        .color(p.text_primary),
-                                );
-                                ui.label(
+                    // Centered Header
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(content_w, 0.0),
+                        Layout::top_down(Align::Center),
+                        |ui| {
+                            icons::brand_mark_widget(ui, 38.0);
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(s.setup_title)
+                                    .size(21.0)
+                                    .strong()
+                                    .color(p.text_primary),
+                            );
+                            ui.add_space(3.0);
+                            ui.add(
+                                egui::Label::new(
                                     RichText::new(s.setup_subtitle)
                                         .size(FONT_CONTROL)
                                         .color(p.text_secondary),
-                                );
-                            });
-                        });
-
-                        let section_frame = || {
-                            Frame::none()
-                                .fill(p.bg_surface)
-                                .rounding(Rounding::same(RADIUS_CARD))
-                                .inner_margin(Margin::symmetric(SPACE_CARD_PAD, 12.0))
-                        };
-
-                        // Section 1: Language & Theme
-                        section_frame().show(ui, |ui| {
-                            ui.set_width((content_w - SPACE_CARD_PAD * 2.0).max(200.0));
-                            ui.label(
-                                RichText::new(s.setup_step_appearance)
-                                    .size(FONT_CONTROL)
-                                    .strong()
-                                    .color(p.text_primary),
-                            );
-                            ui.add_space(6.0);
-
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing =
-                                    Vec2::new(SPACE_CONTROL_GAP, SPACE_CONTROL_GAP);
-                                let mut picked_lang = None;
-                                for l in Lang::ALL {
-                                    if tab_btn(ui, l.native_name(), self.lang == l, p).clicked() {
-                                        picked_lang = Some(l);
-                                    }
-                                }
-                                if let Some(l) = picked_lang {
-                                    self.set_lang(ctx, l);
-                                }
-                            });
-
-                            ui.add_space(8.0);
-                            ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = SPACE_CARD_GAP;
-                                let card_w = ((ui.available_width() - SPACE_CARD_GAP) * 0.5)
-                                    .clamp(120.0, 320.0);
-                                if theme_mode_card(
-                                    ui,
-                                    card_w,
-                                    48.0,
-                                    ThemeMode::Dark,
-                                    s.theme_dark,
-                                    self.theme_mode == ThemeMode::Dark,
-                                    p,
-                                )
-                                .clicked()
-                                {
-                                    self.set_theme(ctx, ThemeMode::Dark);
-                                }
-                                if theme_mode_card(
-                                    ui,
-                                    card_w,
-                                    48.0,
-                                    ThemeMode::Light,
-                                    s.theme_light,
-                                    self.theme_mode == ThemeMode::Light,
-                                    p,
-                                )
-                                .clicked()
-                                {
-                                    self.set_theme(ctx, ThemeMode::Light);
-                                }
-                            });
-                        });
-
-                        // Section 2: Connect AI Backend (API Key Primary + Google CLI + Collapsible Other)
-                        section_frame().show(ui, |ui| {
-                            let inner_w = (content_w - SPACE_CARD_PAD * 2.0).max(200.0);
-                            ui.set_width(inner_w);
-                            centered_row(ui, CONTROL_HEIGHT, |ui| {
-                                ui.label(
-                                    RichText::new(s.setup_step_backend)
-                                        .size(FONT_CONTROL)
-                                        .strong()
-                                        .color(p.text_primary),
-                                );
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if theme::ghost_button(ui, s.refresh_btn, &p).clicked() {
-                                        self.gemini_cli_ok =
-                                            GeminiCliBackend::default().resolve_binary().is_ok();
-                                        self.gemini_auth_status = probe_gemini_auth_status(
-                                            self.gemini_api_key.as_deref(),
-                                        );
-                                        self.agy_cli_ok = AntigravityCliBackend::default()
-                                            .resolve_binary()
-                                            .is_ok();
-                                    }
-                                });
-                            });
-                            ui.add_space(6.0);
-
-                            // Primary Option 1: Direct Official Gemini API Key (Zero Node / Terminal)
-                            self.draw_direct_api_key_card(ui, inner_w, p);
-                            ui.add_space(SPACE_CONTROL_GAP);
-
-                            // Primary Option 2: Google Account Sign-In (Free Gemini CLI)
-                            self.draw_google_cli_card(ui, ctx, inner_w, p);
-                            ui.add_space(SPACE_CONTROL_GAP);
-
-                            // Collapsible Other Backends (Local AI + Antigravity CLI)
-                            self.draw_other_backends_collapsible(ui, inner_w, p);
-                        });
-
-                        // Section 3: Workspace Folder + Primary Cobalt CTA
-                        section_frame().show(ui, |ui| {
-                            let inner_w = (content_w - SPACE_CARD_PAD * 2.0).max(200.0);
-                            ui.set_width(inner_w);
-                            ui.label(
-                                RichText::new(s.setup_step_workspace)
-                                    .size(FONT_CONTROL)
-                                    .strong()
-                                    .color(p.text_primary),
-                            );
-                            if self.workspace_is_unsafe_cwd {
-                                ui.add_space(3.0);
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(s.workspace_unsafe_hint)
-                                            .size(FONT_META)
-                                            .color(p.amber),
-                                    )
-                                    .wrap(),
-                                );
-                            }
-                            ui.add_space(6.0);
-                            ui.allocate_ui_with_layout(
-                                Vec2::new(inner_w, CONTROL_HEIGHT),
-                                Layout::right_to_left(Align::Center),
-                                |ui| {
-                                    ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                                    if theme::secondary_button(ui, s.workspace_apply_btn, &p)
-                                        .clicked()
-                                    {
-                                        let cand = expand_tilde(self.workspace_input.trim());
-                                        if cand.is_dir() {
-                                            self.reload_workspace(cand);
-                                            self.set_toast(s.toast_workspace_updated);
-                                        } else {
-                                            self.set_toast(s.toast_workspace_invalid);
-                                        }
-                                    }
-                                    if theme::secondary_button(ui, s.browse_folder_btn, &p)
-                                        .clicked()
-                                    {
-                                        self.trigger_folder_picker(FolderPickTarget::Workspace);
-                                    }
-                                    tonal_text_edit(
-                                        ui,
-                                        "setup_workspace_input",
-                                        &mut self.workspace_input,
-                                        "~/projects/...",
-                                        f32::INFINITY,
-                                        false,
-                                        p,
-                                    );
-                                },
-                            );
-                            ui.add_space(8.0);
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(s.login_tos_note)
-                                        .size(FONT_META)
-                                        .color(p.text_muted),
                                 )
                                 .wrap(),
                             );
-                            ui.add_space(8.0);
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if theme::primary_button(ui, s.setup_start_btn, &p).clicked() {
-                                    let raw = self.workspace_input.trim();
-                                    if !raw.is_empty() {
-                                        let cand = expand_tilde(raw);
-                                        if !cand.is_dir() {
-                                            self.set_toast(s.toast_workspace_invalid);
-                                            return;
-                                        }
-                                        if !same_path_entry(&cand, &self.workspace_root)
-                                            || self.workspace_is_unsafe_cwd
-                                        {
-                                            self.reload_workspace(cand);
-                                        }
-                                    }
-                                    self.show_onboarding = false;
-                                    self.persist_settings();
+                        },
+                    );
+
+                    let section_frame = || {
+                        Frame::none()
+                            .fill(p.bg_surface)
+                            .rounding(Rounding::same(RADIUS_CARD))
+                            .inner_margin(Margin::symmetric(SPACE_CARD_PAD, 14.0))
+                    };
+                    let inner_w = (content_w - SPACE_CARD_PAD * 2.0).max(200.0);
+
+                    // Section 1: Language & Theme
+                    section_frame().show(ui, |ui| {
+                        ui.set_width(inner_w);
+                        ui.label(
+                            RichText::new(s.setup_step_appearance)
+                                .size(FONT_CONTROL)
+                                .strong()
+                                .color(p.text_primary),
+                        );
+                        ui.add_space(6.0);
+
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing =
+                                Vec2::new(SPACE_CONTROL_GAP, SPACE_CONTROL_GAP);
+                            let mut picked_lang = None;
+                            for l in Lang::ALL {
+                                if tab_btn(ui, l.native_name(), self.lang == l, p).clicked() {
+                                    picked_lang = Some(l);
                                 }
-                            });
+                            }
+                            if let Some(l) = picked_lang {
+                                self.set_lang(ctx, l);
+                            }
                         });
+
                         ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_CARD_GAP;
+                            let card_w = ((inner_w - SPACE_CARD_GAP) * 0.5).clamp(120.0, 320.0);
+                            if theme_mode_card(
+                                ui,
+                                card_w,
+                                46.0,
+                                ThemeMode::Dark,
+                                s.theme_dark,
+                                self.theme_mode == ThemeMode::Dark,
+                                p,
+                            )
+                            .clicked()
+                            {
+                                self.set_theme(ctx, ThemeMode::Dark);
+                            }
+                            if theme_mode_card(
+                                ui,
+                                card_w,
+                                46.0,
+                                ThemeMode::Light,
+                                s.theme_light,
+                                self.theme_mode == ThemeMode::Light,
+                                p,
+                            )
+                            .clicked()
+                            {
+                                self.set_theme(ctx, ThemeMode::Light);
+                            }
+                        });
                     });
+
+                    // Section 2: Connect AI Backend (Hero API Key + Collapsible CLI / Local AI)
+                    section_frame().show(ui, |ui| {
+                        ui.set_width(inner_w);
+                        ui.label(
+                            RichText::new(s.setup_step_backend)
+                                .size(FONT_CONTROL)
+                                .strong()
+                                .color(p.text_primary),
+                        );
+                        ui.add_space(8.0);
+
+                        // Method 1 (Hero): Direct Official Gemini API Key (Zero Terminal / Node)
+                        self.draw_direct_api_key_card(ui, inner_w, p);
+                        ui.add_space(SPACE_CONTROL_GAP);
+
+                        // Secondary Collapsible: CLI & Local AI (Antigravity · Gemini CLI · Ollama)
+                        self.draw_other_backends_collapsible(ui, ctx, inner_w, p);
+                    });
+
+                    // Section 3: Workspace Folder + Primary CTA
+                    section_frame().show(ui, |ui| {
+                        ui.set_width(inner_w);
+                        ui.label(
+                            RichText::new(s.setup_step_workspace)
+                                .size(FONT_CONTROL)
+                                .strong()
+                                .color(p.text_primary),
+                        );
+                        if self.workspace_is_unsafe_cwd {
+                            ui.add_space(3.0);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(s.workspace_unsafe_hint)
+                                        .size(FONT_META)
+                                        .color(p.amber),
+                                )
+                                .wrap(),
+                            );
+                        }
+                        ui.add_space(6.0);
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(inner_w, CONTROL_HEIGHT),
+                            Layout::right_to_left(Align::Center),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                                if theme::secondary_button(ui, s.browse_folder_btn, &p).clicked() {
+                                    self.trigger_folder_picker(FolderPickTarget::Workspace);
+                                }
+                                tonal_text_edit(
+                                    ui,
+                                    "setup_workspace_input",
+                                    &mut self.workspace_input,
+                                    "~/projects/...",
+                                    f32::INFINITY,
+                                    false,
+                                    p,
+                                );
+                            },
+                        );
+                        ui.add_space(10.0);
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if theme::primary_button(ui, s.setup_start_btn, &p).clicked() {
+                                let raw = self.workspace_input.trim();
+                                if !raw.is_empty() {
+                                    let cand = expand_tilde(raw);
+                                    if !cand.is_dir() {
+                                        self.set_toast(s.toast_workspace_invalid);
+                                        return;
+                                    }
+                                    if !same_path_entry(&cand, &self.workspace_root)
+                                        || self.workspace_is_unsafe_cwd
+                                    {
+                                        self.reload_workspace(cand);
+                                    }
+                                }
+                                self.show_onboarding = false;
+                                self.persist_settings();
+                            }
+                        });
+                    });
+                    ui.add_space(12.0);
                 });
             });
     }
@@ -4062,7 +4066,9 @@ impl GeminiDockApp {
                     .wrap(),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if matches!(self.api_key_test, ConnTestState::Ok(_)) || has_key {
+                    if matches!(self.api_key_test, ConnTestState::Ok(_))
+                        || (has_key && !matches!(self.api_key_test, ConnTestState::Failed(_)))
+                    {
                         active_tag(ui, &format!("{} ✓", s.cli_connected), p);
                     }
                 });
@@ -4149,13 +4155,11 @@ impl GeminiDockApp {
         let active =
             self.backend_kind == BackendKind::GeminiCli && !self.has_direct_gemini_api_key();
         let (dot_col, status_lbl, status_col) = if !self.gemini_cli_ok {
-            (p.amber, s.cli_missing, p.text_muted)
+            (p.text_muted, s.cli_missing, p.text_muted)
         } else if cli_authed {
             (p.green, s.cli_connected, p.green)
-        } else if self.gemini_auth_status == GeminiAuthStatus::PossiblyKeyring {
-            (p.amber, s.cli_installed_verify, p.amber)
         } else {
-            (p.amber, s.cli_auth_required, p.amber)
+            (p.green, s.cli_installed_badge, p.green)
         };
 
         settings_backend_frame(&p, active).show(ui, |ui| {
@@ -4174,30 +4178,25 @@ impl GeminiDockApp {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if active {
                         active_tag(ui, s.login_active_badge, p);
-                    } else if theme::ghost_button(ui, s.login_use_backend_btn, &p).clicked() {
+                    } else if self.gemini_cli_ok
+                        && theme::ghost_button(ui, s.login_use_backend_btn, &p).clicked()
+                    {
                         self.set_backend(BackendKind::GeminiCli);
                     }
                 });
             });
-            ui.add_space(6.0);
+            ui.add_space(5.0);
 
-            // Clear 3-step inline explanation BEFORE clicking
-            let steps_fill = if self.gemini_signin_hint_shown {
-                p.accent_tint
-            } else if p.is_dark() {
-                p.bg_surface_elevated
-            } else {
-                p.bg_surface
-            };
+            // Concise honest notice on Google's individual OAuth deprecation
             Frame::none()
-                .fill(steps_fill)
+                .fill(p.amber_tint)
                 .rounding(Rounding::same(RADIUS_BTN))
                 .inner_margin(Margin::symmetric(10.0, 6.0))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.add(
                         egui::Label::new(
-                            RichText::new(s.connect_google_steps)
+                            RichText::new(s.gemini_cli_oauth_deprecation_note)
                                 .size(FONT_META)
                                 .color(p.text_secondary),
                         )
@@ -4206,6 +4205,7 @@ impl GeminiDockApp {
                 });
             ui.add_space(8.0);
 
+            // Completely hide npm install command & Install button when gemini CLI is already installed
             if !self.gemini_cli_ok {
                 Frame::none()
                     .fill(p.bg_code_body)
@@ -4238,6 +4238,9 @@ impl GeminiDockApp {
                         self.set_backend(BackendKind::GeminiCli);
                         self.launch_official_gemini_signin();
                     }
+                    if theme::ghost_button(ui, s.login_test_btn, &p).clicked() {
+                        self.trigger_backend_test(BackendKind::GeminiCli);
+                    }
                 } else if is_installing {
                     if theme::secondary_button(ui, s.cancel_btn, &p).clicked() {
                         self.gemini_install_cancel.store(true, Ordering::SeqCst);
@@ -4246,35 +4249,125 @@ impl GeminiDockApp {
                     self.set_backend(BackendKind::GeminiCli);
                     self.trigger_in_app_gemini_install();
                 }
-                if theme::secondary_button(ui, s.login_test_btn, &p).clicked() {
-                    self.trigger_backend_test(BackendKind::GeminiCli);
-                }
             });
             draw_conn_test_state_block(ui, &self.gemini_test, s, p);
-            let mut copy_node_cmd = false;
-            draw_install_status_inline(ui, &self.gemini_install_state, s, p, &mut copy_node_cmd);
-            if copy_node_cmd {
-                let cmd = node_install_command();
-                ctx.copy_text(cmd.to_string());
-                self.set_toast(s.toast_copied);
+            if !self.gemini_cli_ok
+                || !matches!(
+                    self.gemini_install_state,
+                    InstallState::Idle | InstallState::Installed
+                )
+            {
+                let mut copy_node_cmd = false;
+                draw_install_status_inline(
+                    ui,
+                    &self.gemini_install_state,
+                    s,
+                    p,
+                    &mut copy_node_cmd,
+                );
+                if copy_node_cmd {
+                    let cmd = node_install_command();
+                    ctx.copy_text(cmd.to_string());
+                    self.set_toast(s.toast_copied);
+                }
             }
             ui.add_space(6.0);
         });
     }
 
-    fn draw_other_backends_collapsible(&mut self, ui: &mut egui::Ui, inner_w: f32, p: Palette) {
+    fn draw_other_backends_collapsible(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        inner_w: f32,
+        p: Palette,
+    ) {
         let s = tr(self.lang);
         if collapsible_toggle_btn(ui, s.connect_other_toggle, self.other_backends_expanded, p)
             .clicked()
         {
             self.other_backends_expanded = !self.other_backends_expanded;
+            if self.other_backends_expanded {
+                self.refresh_cli_probes();
+            }
         }
         if !self.other_backends_expanded {
             return;
         }
-        ui.add_space(6.0);
+        ui.add_space(8.0);
 
-        // Local OpenAI-Compatible AI Card with 1-click presets
+        // 1. Antigravity CLI (agy) Card
+        let agy_active = self.backend_kind == BackendKind::AntigravityCli;
+        settings_backend_frame(&p, agy_active).show(ui, |ui| {
+            ui.set_width((inner_w - 32.0).max(160.0));
+            ui.add_space(6.0);
+            centered_row(ui, CONTROL_HEIGHT, |ui| {
+                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                paint_status_dot(
+                    ui,
+                    if self.agy_cli_ok {
+                        p.green
+                    } else {
+                        p.text_muted
+                    },
+                );
+                ui.label(
+                    RichText::new("Antigravity CLI (agy)")
+                        .strong()
+                        .size(FONT_CONTROL)
+                        .color(p.text_primary),
+                );
+                ui.label(
+                    RichText::new(if self.agy_cli_ok {
+                        s.cli_installed_badge
+                    } else {
+                        s.cli_missing
+                    })
+                    .size(FONT_META)
+                    .color(if self.agy_cli_ok {
+                        p.green
+                    } else {
+                        p.text_muted
+                    }),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if agy_active {
+                        active_tag(ui, s.login_active_badge, p);
+                    } else if self.agy_cli_ok
+                        && theme::ghost_button(ui, s.login_use_backend_btn, &p).clicked()
+                    {
+                        self.set_backend(BackendKind::AntigravityCli);
+                    }
+                });
+            });
+            ui.add_space(5.0);
+            if self.agy_cli_ok {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(SPACE_CONTROL_GAP, 6.0);
+                    if theme::ghost_button(ui, s.login_test_btn, &p).clicked() {
+                        self.trigger_backend_test(BackendKind::AntigravityCli);
+                    }
+                });
+            } else {
+                ui.hyperlink_to(
+                    RichText::new(s.agy_download_link)
+                        .size(FONT_META)
+                        .color(p.accent),
+                    "https://antigravity.google",
+                );
+            }
+            draw_conn_test_state_block(ui, &self.agy_test, s, p);
+            ui.add_space(6.0);
+        });
+
+        ui.add_space(SPACE_CONTROL_GAP);
+
+        // 2. Gemini CLI (Enterprise / Vertex AI) Card
+        self.draw_google_cli_card(ui, ctx, inner_w, p);
+
+        ui.add_space(SPACE_CONTROL_GAP);
+
+        // 3. Local OpenAI-Compatible AI Card with 1-click presets
         let local_active = self.backend_kind == BackendKind::LocalOpenAi;
         let local_dot = if matches!(self.local_test, ConnTestState::Ok(_)) {
             p.green
@@ -4408,7 +4501,7 @@ impl GeminiDockApp {
                 if theme::secondary_button(ui, s.save_btn, &p).clicked() {
                     sync_and_save_local = true;
                 }
-                if theme::secondary_button(ui, s.login_test_btn, &p).clicked() {
+                if theme::ghost_button(ui, s.login_test_btn, &p).clicked() {
                     sync_and_save_local = true;
                     run_local_test = true;
                 }
@@ -4434,61 +4527,6 @@ impl GeminiDockApp {
             draw_conn_test_state_block(ui, &self.local_test, s, p);
             ui.add_space(6.0);
         });
-
-        ui.add_space(SPACE_CONTROL_GAP);
-
-        // Antigravity CLI (agy) Card
-        let agy_active = self.backend_kind == BackendKind::AntigravityCli;
-        settings_backend_frame(&p, agy_active).show(ui, |ui| {
-            ui.set_width((inner_w - 32.0).max(160.0));
-            ui.add_space(6.0);
-            centered_row(ui, CONTROL_HEIGHT, |ui| {
-                ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                paint_status_dot(
-                    ui,
-                    if self.agy_cli_ok {
-                        p.green
-                    } else {
-                        p.text_muted
-                    },
-                );
-                ui.label(
-                    RichText::new("Antigravity CLI (agy)")
-                        .strong()
-                        .size(FONT_CONTROL)
-                        .color(p.text_primary),
-                );
-                ui.label(
-                    RichText::new(if self.agy_cli_ok {
-                        s.cli_connected
-                    } else {
-                        s.cli_missing
-                    })
-                    .size(FONT_META)
-                    .color(if self.agy_cli_ok {
-                        p.green
-                    } else {
-                        p.text_muted
-                    }),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if agy_active {
-                        active_tag(ui, s.login_active_badge, p);
-                    } else if theme::ghost_button(ui, s.login_use_backend_btn, &p).clicked() {
-                        self.set_backend(BackendKind::AntigravityCli);
-                    }
-                });
-            });
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(SPACE_CONTROL_GAP, 6.0);
-                if theme::secondary_button(ui, s.login_test_btn, &p).clicked() {
-                    self.trigger_backend_test(BackendKind::AntigravityCli);
-                }
-            });
-            draw_conn_test_state_block(ui, &self.agy_test, s, p);
-            ui.add_space(6.0);
-        });
     }
 
     // -----------------------------------------------------------------------
@@ -4503,266 +4541,200 @@ impl GeminiDockApp {
         is_compact: bool,
     ) {
         let s = tr(self.lang);
-        let avail_w = ui.available_width();
-        let content_w = avail_w.min(680.0);
-        let side_pad = ((avail_w - content_w) * 0.5).max(0.0);
-
-        let show_cli_banner = !self.is_gemini_ready()
-            && !self.agy_cli_ok
-            && self.backend_kind != BackendKind::LocalOpenAi;
 
         ScrollArea::vertical()
             .id_salt("welcome_scroll")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                let top_pad = if show_cli_banner {
-                    16.0
-                } else if is_compact {
+                let top_pad = if is_compact {
                     20.0
                 } else {
-                    (ui.available_height() * 0.12).clamp(20.0, 72.0)
+                    ((ui.available_height() - 360.0) * 0.28).clamp(24.0, 88.0)
                 };
                 ui.add_space(top_pad);
 
-                ui.vertical_centered(|ui| {
-                    icons::brand_mark_widget(ui, 40.0);
-                    ui.add_space(12.0);
-                    ui.label(
-                        RichText::new(s.welcome_title)
-                            .size(if is_compact { 20.0 } else { FONT_WELCOME })
-                            .strong()
-                            .color(p.text_primary),
-                    );
-                    ui.add_space(6.0);
-                    ui.add(
-                        egui::Label::new(
-                            RichText::new(s.welcome_sub)
-                                .size(FONT_CONTROL)
-                                .color(p.text_secondary),
-                        )
-                        .wrap(),
-                    );
-                });
-
-                ui.add_space(20.0);
-
-                // Conditional Borderless Tonal CLI Banner
-                if show_cli_banner {
-                    ui.horizontal(|ui| {
-                        ui.add_space(side_pad);
-                        theme::card_frame(&p, false).show(ui, |ui| {
-                            ui.vertical(|ui| {
-                                ui.set_width((content_w - SPACE_CARD_PAD * 2.0).max(200.0));
-                                centered_row(ui, 22.0, |ui| {
-                                    ui.spacing_mut().item_spacing.x = 6.0;
-                                    paint_inline_icon(ui, Icon::Key, 15.0, p.accent);
-                                    ui.label(
-                                        RichText::new(s.onboarding_title)
-                                            .size(FONT_CONTROL)
-                                            .strong()
-                                            .color(p.text_primary),
-                                    );
-                                });
-                                ui.add_space(6.0);
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(s.onboarding_desc)
-                                            .size(FONT_META)
-                                            .color(p.text_secondary),
-                                    )
-                                    .wrap(),
-                                );
-                                ui.add_space(SPACE_CONTROL_GAP);
-
-                                Frame::none()
-                                    .fill(p.bg_code_body)
-                                    .rounding(Rounding::same(RADIUS_BTN))
-                                    .inner_margin(Margin::symmetric(10.0, 5.0))
-                                    .show(ui, |ui| {
-                                        centered_row(ui, CONTROL_HEIGHT, |ui| {
-                                            ui.label(
-                                                RichText::new(GEMINI_CLI_INSTALL_CMD)
-                                                    .monospace()
-                                                    .size(FONT_CODE)
-                                                    .color(p.text_primary),
-                                            );
-                                            ui.with_layout(
-                                                Layout::right_to_left(Align::Center),
-                                                |ui| {
-                                                    if theme::ghost_button(ui, s.copy_btn, &p)
-                                                        .clicked()
-                                                    {
-                                                        ctx.copy_text(
-                                                            GEMINI_CLI_INSTALL_CMD.to_string(),
-                                                        );
-                                                        self.set_toast(s.toast_install_cmd_copied);
-                                                    }
-                                                },
-                                            );
-                                        });
-                                    });
-
-                                ui.add_space(SPACE_CARD_GAP);
-                                centered_row(ui, CONTROL_HEIGHT, |ui| {
-                                    ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                                    if theme::primary_button(ui, s.login_install_btn, &p).clicked()
-                                    {
-                                        self.trigger_in_app_gemini_install();
-                                    }
-                                    if theme::secondary_button(ui, s.refresh_btn, &p).clicked() {
-                                        self.gemini_cli_ok =
-                                            GeminiCliBackend::default().resolve_binary().is_ok();
-                                        self.agy_cli_ok = AntigravityCliBackend::default()
-                                            .resolve_binary()
-                                            .is_ok();
-                                    }
-                                    if theme::ghost_button(ui, s.onboarding_use_local, &p).clicked()
-                                    {
-                                        self.set_backend(BackendKind::LocalOpenAi);
-                                        self.overlay = OverlayKind::Settings(SettingsTab::Account);
-                                    }
-                                });
-                                let mut copy_node_cmd = false;
-                                draw_install_status_inline(
-                                    ui,
-                                    &self.gemini_install_state,
-                                    s,
-                                    p,
-                                    &mut copy_node_cmd,
-                                );
-                                if copy_node_cmd {
-                                    ctx.copy_text(node_install_command().to_string());
-                                    self.set_toast(s.toast_copied);
-                                }
-                            });
-                        });
-                    });
-                    ui.add_space(SPACE_CARD_PAD);
-                }
-
-                // Centered Combinable Multi-Mode Workflow Chips (/goal /swarm /boost ...)
                 let mut toggled_wf: Option<WorkflowKind> = None;
-
-                ui.vertical_centered(|ui| {
-                    ui.label(
-                        RichText::new(s.workflow_section_label)
-                            .size(FONT_META)
-                            .strong()
-                            .color(p.text_muted),
-                    );
-                });
-                ui.add_space(6.0);
-
-                let mut chip_sizes: Vec<(WorkflowKind, f32)> =
-                    Vec::with_capacity(WorkflowKind::ALL.len());
-                for wf in WorkflowKind::ALL {
-                    let g = ui.painter().layout_no_wrap(
-                        wf.cmd().to_string(),
-                        FontId::monospace(FONT_META),
-                        p.text_primary,
-                    );
-                    chip_sizes.push((wf, g.size().x + 20.0));
-                }
-
-                let mut wf_rows: Vec<Vec<(WorkflowKind, f32)>> = Vec::new();
-                let mut cur_row: Vec<(WorkflowKind, f32)> = Vec::new();
-                let mut cur_w = 0.0_f32;
-                for (wf, cw) in chip_sizes {
-                    let add_w = if cur_row.is_empty() {
-                        cw
-                    } else {
-                        SPACE_CONTROL_GAP + cw
-                    };
-                    if !cur_row.is_empty() && cur_w + add_w > content_w {
-                        wf_rows.push(std::mem::take(&mut cur_row));
-                        cur_w = 0.0;
-                    }
-                    cur_w += if cur_row.is_empty() {
-                        cw
-                    } else {
-                        SPACE_CONTROL_GAP + cw
-                    };
-                    cur_row.push((wf, cw));
-                }
-                if !cur_row.is_empty() {
-                    wf_rows.push(cur_row);
-                }
-
-                for (r_idx, row) in wf_rows.into_iter().enumerate() {
-                    if r_idx > 0 {
-                        ui.add_space(6.0);
-                    }
-                    let row_w: f32 = row.iter().map(|(_, w)| *w).sum::<f32>()
-                        + SPACE_CONTROL_GAP * (row.len().saturating_sub(1) as f32);
-                    let row_pad = ((avail_w - row_w) * 0.5).max(0.0);
-                    ui.horizontal(|ui| {
-                        ui.add_space(row_pad);
-                        ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
-                        for (wf, _) in row {
-                            let active = self.active_workflows.contains(&wf);
-                            if workflow_chip(ui, wf.cmd(), wf.desc(s), active, p).clicked() {
-                                toggled_wf = Some(wf);
-                            }
-                        }
-                    });
-                }
-
-                ui.add_space(SPACE_CARD_PAD);
-
-                // 3 Borderless Tonal Quick-Start Cards
-                let cards = [
-                    (
-                        Icon::Spark,
-                        s.card_review_title,
-                        s.card_review_desc,
-                        s.card_review_prompt,
-                    ),
-                    (
-                        Icon::Bolt,
-                        s.card_bug_title,
-                        s.card_bug_desc,
-                        s.card_bug_prompt,
-                    ),
-                    (
-                        Icon::Folder,
-                        s.card_folder_title,
-                        s.card_folder_desc,
-                        s.card_folder_prompt,
-                    ),
-                ];
-
                 let mut clicked_prompt: Option<String> = None;
-                let stack_cards = is_compact || content_w < 560.0;
-                if stack_cards {
-                    for (icon, title, desc, prompt) in cards {
+
+                centered_column(ui, 660.0, |ui, content_w| {
+                    // 1. Centered Hero: Icon + Heading + Subtitle
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(content_w, 0.0),
+                        Layout::top_down(Align::Center),
+                        |ui| {
+                            icons::brand_mark_widget(ui, 40.0);
+                            ui.add_space(12.0);
+                            ui.label(
+                                RichText::new(s.welcome_title)
+                                    .size(if is_compact { 20.0 } else { FONT_WELCOME })
+                                    .strong()
+                                    .color(p.text_primary),
+                            );
+                            ui.add_space(6.0);
+                            let sub_w = content_w.min(520.0);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(sub_w, 0.0),
+                                Layout::top_down(Align::Center),
+                                |ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(s.welcome_sub)
+                                                .size(FONT_CONTROL)
+                                                .color(p.text_secondary),
+                                        )
+                                        .wrap(),
+                                    );
+                                },
+                            );
+                        },
+                    );
+
+                    ui.add_space(22.0);
+
+                    // 2. Centered Combinable Multi-Mode Workflow Chips
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(content_w, 0.0),
+                        Layout::top_down(Align::Center),
+                        |ui| {
+                            ui.label(
+                                RichText::new(s.workflow_section_label)
+                                    .size(FONT_META)
+                                    .strong()
+                                    .color(p.text_muted),
+                            );
+                        },
+                    );
+                    ui.add_space(8.0);
+
+                    let mut chip_sizes: Vec<(WorkflowKind, f32)> =
+                        Vec::with_capacity(WorkflowKind::ALL.len());
+                    for wf in WorkflowKind::ALL {
+                        let g = ui.painter().layout_no_wrap(
+                            wf.cmd().to_string(),
+                            FontId::monospace(FONT_META),
+                            p.text_primary,
+                        );
+                        chip_sizes.push((wf, g.size().x + 20.0));
+                    }
+
+                    let mut wf_rows: Vec<Vec<(WorkflowKind, f32)>> = Vec::new();
+                    let mut cur_row: Vec<(WorkflowKind, f32)> = Vec::new();
+                    let mut cur_w = 0.0_f32;
+                    for (wf, cw) in chip_sizes {
+                        let add_w = if cur_row.is_empty() {
+                            cw
+                        } else {
+                            SPACE_CONTROL_GAP + cw
+                        };
+                        if !cur_row.is_empty() && cur_w + add_w > content_w {
+                            wf_rows.push(std::mem::take(&mut cur_row));
+                            cur_w = 0.0;
+                        }
+                        cur_w += if cur_row.is_empty() {
+                            cw
+                        } else {
+                            SPACE_CONTROL_GAP + cw
+                        };
+                        cur_row.push((wf, cw));
+                    }
+                    if !cur_row.is_empty() {
+                        wf_rows.push(cur_row);
+                    }
+
+                    for (r_idx, row) in wf_rows.into_iter().enumerate() {
+                        if r_idx > 0 {
+                            ui.add_space(6.0);
+                        }
+                        let row_w: f32 = row.iter().map(|(_, w)| *w).sum::<f32>()
+                            + SPACE_CONTROL_GAP * (row.len().saturating_sub(1) as f32);
+                        let row_pad = ((content_w - row_w) * 0.5).max(0.0);
                         ui.horizontal(|ui| {
-                            ui.add_space(side_pad);
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            if row_pad > 0.0 {
+                                ui.add_space(row_pad);
+                            }
+                            for (c_idx, (wf, _)) in row.into_iter().enumerate() {
+                                if c_idx > 0 {
+                                    ui.add_space(SPACE_CONTROL_GAP);
+                                }
+                                let active = self.active_workflows.contains(&wf);
+                                if workflow_chip(ui, wf.cmd(), wf.desc(s), active, p).clicked() {
+                                    toggled_wf = Some(wf);
+                                }
+                            }
+                        });
+                    }
+
+                    ui.add_space(20.0);
+
+                    // 3. Three Borderless Tonal Quick-Start Cards (exact content_w symmetry)
+                    let cards = [
+                        (
+                            Icon::Spark,
+                            s.card_review_title,
+                            s.card_review_desc,
+                            s.card_review_prompt,
+                        ),
+                        (
+                            Icon::Bolt,
+                            s.card_bug_title,
+                            s.card_bug_desc,
+                            s.card_bug_prompt,
+                        ),
+                        (
+                            Icon::Folder,
+                            s.card_folder_title,
+                            s.card_folder_desc,
+                            s.card_folder_prompt,
+                        ),
+                    ];
+
+                    let stack_cards = is_compact || content_w < 540.0;
+                    if stack_cards {
+                        for (idx, (icon, title, desc, prompt)) in cards.into_iter().enumerate() {
+                            if idx > 0 {
+                                ui.add_space(SPACE_CONTROL_GAP);
+                            }
                             if quick_card(ui, content_w, 68.0, icon, title, desc, p).clicked() {
                                 clicked_prompt = Some(prompt.to_string());
                             }
-                        });
-                        ui.add_space(SPACE_CONTROL_GAP);
-                    }
-                } else {
-                    ui.horizontal_top(|ui| {
-                        ui.add_space(side_pad);
-                        ui.spacing_mut().item_spacing.x = SPACE_CARD_GAP;
-                        let card_w = ((content_w - SPACE_CARD_GAP * 2.0) / 3.0).max(160.0);
-                        for (icon, title, desc, prompt) in cards {
-                            if quick_card(ui, card_w, 108.0, icon, title, desc, p).clicked() {
-                                clicked_prompt = Some(prompt.to_string());
-                            }
                         }
-                    });
-                }
+                    } else {
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            let card_w = ((content_w - SPACE_CARD_GAP * 2.0) / 3.0).max(160.0);
+                            for (i, (icon, title, desc, prompt)) in cards.into_iter().enumerate() {
+                                if i > 0 {
+                                    ui.add_space(SPACE_CARD_GAP);
+                                }
+                                if quick_card(ui, card_w, 108.0, icon, title, desc, p).clicked() {
+                                    clicked_prompt = Some(prompt.to_string());
+                                }
+                            }
+                        });
+                    }
 
-                if !is_compact {
-                    ui.add_space(20.0);
-                    let hint_text = self.format_shortcut_hint_bar();
-                    ui.vertical_centered(|ui| {
-                        ui.label(RichText::new(hint_text).size(FONT_META).color(p.text_muted));
-                    });
-                }
+                    // 4. Centered Shortcut Hint Bar
+                    if !is_compact {
+                        ui.add_space(20.0);
+                        let hint_text = self.format_shortcut_hint_bar();
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(content_w, 0.0),
+                            Layout::top_down(Align::Center),
+                            |ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(hint_text)
+                                            .size(FONT_META)
+                                            .color(p.text_muted),
+                                    )
+                                    .wrap(),
+                                );
+                            },
+                        );
+                    }
+                    ui.add_space(12.0);
+                });
 
                 if let Some(wf) = toggled_wf {
                     self.toggle_workflow(wf);
@@ -5181,13 +5153,50 @@ impl GeminiDockApp {
         // Visibly verifiable active workflows, pinned skills & enabled rules above composer
         self.draw_active_context_bar(ui, side_pad, content_w, p);
 
+        // Sleek 1-line unconnected banner when no backend is configured yet
+        if !self.has_connected_backend() {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                if side_pad > 0.0 {
+                    ui.add_space(side_pad);
+                }
+                Frame::none()
+                    .fill(p.amber_tint)
+                    .rounding(Rounding::same(RADIUS_CARD))
+                    .inner_margin(Margin::symmetric(12.0, 6.0))
+                    .show(ui, |ui| {
+                        ui.set_width((content_w - 24.0).max(180.0));
+                        centered_row(ui, 28.0, |ui| {
+                            ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                            paint_status_dot(ui, p.amber);
+                            ui.label(
+                                RichText::new(s.unconnected_banner_msg)
+                                    .size(FONT_META)
+                                    .strong()
+                                    .color(p.text_primary),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if theme::primary_button(ui, s.unconnected_banner_cta, &p).clicked()
+                                {
+                                    self.overlay = OverlayKind::Settings(SettingsTab::Account);
+                                }
+                            });
+                        });
+                    });
+            });
+            ui.add_space(6.0);
+        }
+
         // Inline Secret Guard Banner (borderless tonal alert)
         if !self.pending_secret_hits.is_empty() {
             let mut kinds: Vec<&str> = self.pending_secret_hits.iter().map(|h| h.kind).collect();
             kinds.sort_unstable();
             kinds.dedup();
             ui.horizontal(|ui| {
-                ui.add_space(side_pad);
+                ui.spacing_mut().item_spacing.x = 0.0;
+                if side_pad > 0.0 {
+                    ui.add_space(side_pad);
+                }
                 Frame::none()
                     .fill(p.amber_tint)
                     .rounding(Rounding::same(RADIUS_CARD))
@@ -5263,7 +5272,10 @@ impl GeminiDockApp {
         };
 
         ui.horizontal(|ui| {
-            ui.add_space(side_pad);
+            ui.spacing_mut().item_spacing.x = 0.0;
+            if side_pad > 0.0 {
+                ui.add_space(side_pad);
+            }
             let inner_w = (content_w - 28.0).max(180.0);
             let frame_resp = Frame::none()
                 .fill(p.bg_surface)
@@ -5571,7 +5583,10 @@ impl GeminiDockApp {
         let mut open_skills_modal = false;
 
         ui.horizontal(|ui| {
-            ui.add_space(side_pad + 2.0);
+            ui.spacing_mut().item_spacing.x = 0.0;
+            if side_pad + 2.0 > 0.0 {
+                ui.add_space(side_pad + 2.0);
+            }
             ui.allocate_ui(Vec2::new((content_w - 4.0).max(160.0), 0.0), |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(6.0, 5.0);
@@ -5640,6 +5655,7 @@ impl GeminiDockApp {
                 ui.painter()
                     .rect_filled(rect, Rounding::ZERO, p.backdrop_scrim);
                 if resp.clicked() {
+                    self.clear_skills_modal_transient_state();
                     self.overlay = OverlayKind::None;
                 }
             });
@@ -5989,20 +6005,28 @@ impl GeminiDockApp {
         }
     }
 
-    fn create_and_open_starter_skill(&mut self) {
+    fn create_and_open_starter_skill(&mut self, raw_name: &str) {
         let s = tr(self.lang);
         let Some(dir) = user_dock_skills_dir() else {
             return;
         };
         let _ = std::fs::create_dir_all(&dir);
-        let mut name = "my-skill".to_string();
-        let mut idx = 2u32;
-        while dir.join(&name).exists() && idx < 100 {
-            name = format!("my-skill-{idx}");
-            idx += 1;
-        }
+        let trimmed = raw_name.trim();
+        let name = if trimmed.is_empty() {
+            let mut auto = "my-skill".to_string();
+            let mut idx = 2u32;
+            while dir.join(&auto).exists() && idx < 100 {
+                auto = format!("my-skill-{idx}");
+                idx += 1;
+            }
+            auto
+        } else {
+            trimmed.to_string()
+        };
         match create_starter_skill(&dir, &name) {
             Ok(created) => {
+                self.creating_skill_inline = false;
+                self.new_skill_name_input.clear();
                 self.refresh_rules_and_skills();
                 self.set_toast(s.toast_skill_created);
                 self.open_path_in_file_manager(&created);
@@ -6013,14 +6037,21 @@ impl GeminiDockApp {
         }
     }
 
-    fn create_and_open_starter_rule(&mut self) {
+    fn create_and_open_starter_rule(&mut self, raw_name: &str) {
         let s = tr(self.lang);
         let Some(dir) = user_dock_rules_dir() else {
             return;
         };
         let _ = std::fs::create_dir_all(&dir);
-        match create_starter_rule(&dir) {
+        let target_name = if raw_name.trim().is_empty() {
+            "AGENTS.md"
+        } else {
+            raw_name.trim()
+        };
+        match create_named_rule(&dir, target_name) {
             Ok(created) => {
+                self.creating_rule_inline = false;
+                self.new_rule_name_input.clear();
                 self.refresh_rules_and_skills();
                 self.set_toast(s.toast_rule_created);
                 self.open_path_in_file_manager(&created);
@@ -6052,6 +6083,7 @@ impl GeminiDockApp {
                 if icons::ghost_icon_button(ui, Icon::Close, 28.0, false, false, s.close_btn)
                     .clicked()
                 {
+                    self.clear_skills_modal_transient_state();
                     self.overlay = OverlayKind::None;
                 }
             });
@@ -6070,15 +6102,19 @@ impl GeminiDockApp {
             SkillsTab::Workflows => 2,
         };
         if let Some(next_tab) = theme::segmented_control(ui, &p, &tab_opts, cur_tab) {
-            self.skills_tab = match next_tab {
+            let next = match next_tab {
                 1 => SkillsTab::Rules,
                 2 => SkillsTab::Workflows,
                 _ => SkillsTab::Skills,
             };
+            if next != self.skills_tab {
+                self.skills_tab = next;
+                self.clear_skills_modal_transient_state();
+            }
         }
         ui.add_space(SPACE_CONTROL_GAP);
 
-        // Tab-specific prominent action bar
+        // Tab-specific prominent action bar + inline create form with Create / Cancel
         match self.skills_tab {
             SkillsTab::Skills => {
                 ui.horizontal_wrapped(|ui| {
@@ -6087,12 +6123,64 @@ impl GeminiDockApp {
                         self.open_dedicated_skills_folder();
                     }
                     if theme::secondary_button(ui, s.skills_create_btn, &p).clicked() {
-                        self.create_and_open_starter_skill();
+                        self.creating_skill_inline = true;
+                        self.new_skill_name_input.clear();
+                        self.creating_skill_needs_focus = true;
+                        self.pending_delete_skill_path = None;
                     }
                     if theme::ghost_button(ui, s.rescan_btn, &p).clicked() {
                         self.refresh_rules_and_skills();
                     }
                 });
+                if self.creating_skill_inline {
+                    ui.add_space(6.0);
+                    let mut submit_skill = false;
+                    let mut cancel_skill = false;
+                    Frame::none()
+                        .fill(p.bg_surface_elevated)
+                        .rounding(Rounding::same(RADIUS_CARD))
+                        .inner_margin(Margin::symmetric(10.0, 8.0))
+                        .show(ui, |ui| {
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(ui.available_width(), CONTROL_HEIGHT),
+                                Layout::right_to_left(Align::Center),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                                    if theme::ghost_button(ui, s.cancel_btn, &p).clicked() {
+                                        cancel_skill = true;
+                                    }
+                                    if theme::primary_button(ui, s.create_confirm_btn, &p).clicked()
+                                    {
+                                        submit_skill = true;
+                                    }
+                                    let resp = tonal_text_edit(
+                                        ui,
+                                        "inline_new_skill_name_input",
+                                        &mut self.new_skill_name_input,
+                                        s.skill_name_placeholder,
+                                        f32::INFINITY,
+                                        false,
+                                        p,
+                                    );
+                                    if self.creating_skill_needs_focus {
+                                        resp.request_focus();
+                                        self.creating_skill_needs_focus = false;
+                                    }
+                                    if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+                                    {
+                                        submit_skill = true;
+                                    }
+                                },
+                            );
+                        });
+                    if cancel_skill {
+                        self.creating_skill_inline = false;
+                        self.new_skill_name_input.clear();
+                    } else if submit_skill {
+                        let name = self.new_skill_name_input.clone();
+                        self.create_and_open_starter_skill(&name);
+                    }
+                }
                 ui.add_space(4.0);
                 ui.add(
                     egui::Label::new(
@@ -6110,12 +6198,64 @@ impl GeminiDockApp {
                         self.open_dedicated_rules_folder();
                     }
                     if theme::secondary_button(ui, s.rules_create_btn, &p).clicked() {
-                        self.create_and_open_starter_rule();
+                        self.creating_rule_inline = true;
+                        self.new_rule_name_input.clear();
+                        self.creating_rule_needs_focus = true;
+                        self.pending_delete_rule_path = None;
                     }
                     if theme::ghost_button(ui, s.rescan_btn, &p).clicked() {
                         self.refresh_rules_and_skills();
                     }
                 });
+                if self.creating_rule_inline {
+                    ui.add_space(6.0);
+                    let mut submit_rule = false;
+                    let mut cancel_rule = false;
+                    Frame::none()
+                        .fill(p.bg_surface_elevated)
+                        .rounding(Rounding::same(RADIUS_CARD))
+                        .inner_margin(Margin::symmetric(10.0, 8.0))
+                        .show(ui, |ui| {
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(ui.available_width(), CONTROL_HEIGHT),
+                                Layout::right_to_left(Align::Center),
+                                |ui| {
+                                    ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                                    if theme::ghost_button(ui, s.cancel_btn, &p).clicked() {
+                                        cancel_rule = true;
+                                    }
+                                    if theme::primary_button(ui, s.create_confirm_btn, &p).clicked()
+                                    {
+                                        submit_rule = true;
+                                    }
+                                    let resp = tonal_text_edit(
+                                        ui,
+                                        "inline_new_rule_name_input",
+                                        &mut self.new_rule_name_input,
+                                        s.rule_name_placeholder,
+                                        f32::INFINITY,
+                                        false,
+                                        p,
+                                    );
+                                    if self.creating_rule_needs_focus {
+                                        resp.request_focus();
+                                        self.creating_rule_needs_focus = false;
+                                    }
+                                    if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+                                    {
+                                        submit_rule = true;
+                                    }
+                                },
+                            );
+                        });
+                    if cancel_rule {
+                        self.creating_rule_inline = false;
+                        self.new_rule_name_input.clear();
+                    } else if submit_rule {
+                        let name = self.new_rule_name_input.clone();
+                        self.create_and_open_starter_rule(&name);
+                    }
+                }
                 ui.add_space(4.0);
                 ui.add(
                     egui::Label::new(
@@ -6130,7 +6270,14 @@ impl GeminiDockApp {
         }
         ui.add_space(SPACE_CARD_GAP);
 
-        let scroll_h = (max_h - 196.0).max(120.0);
+        let extra_form_h = if (self.skills_tab == SkillsTab::Skills && self.creating_skill_inline)
+            || (self.skills_tab == SkillsTab::Rules && self.creating_rule_inline)
+        {
+            56.0
+        } else {
+            0.0
+        };
+        let scroll_h = (max_h - 196.0 - extra_form_h).max(120.0);
         ScrollArea::vertical()
             .id_salt(("skills_modal_scroll", self.skills_tab as u8))
             .max_height(scroll_h)
@@ -6144,9 +6291,15 @@ impl GeminiDockApp {
                         SkillsTab::Skills => {
                             let pinned_count = self.pinned_skill_count();
                             if pinned_count > 0 {
-                                let count_lbl =
-                                    format!("{pinned_count}{}", s.skills_selected_suffix);
-                                active_tag(ui, &count_lbl, p);
+                                centered_row(ui, 26.0, |ui| {
+                                    ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                                    let count_lbl =
+                                        format!("{pinned_count}{}", s.skills_selected_suffix);
+                                    active_tag(ui, &count_lbl, p);
+                                    if theme::ghost_button(ui, s.deselect_all_btn, &p).clicked() {
+                                        self.pinned_skills.clear();
+                                    }
+                                });
                                 ui.add_space(6.0);
                             }
                             if self.skills.skills().is_empty() {
@@ -6159,29 +6312,40 @@ impl GeminiDockApp {
                                     .wrap(),
                                 );
                             } else {
-                                let entries: Vec<(String, String, String, String, PathBuf)> = self
-                                    .skills
-                                    .skills()
-                                    .iter()
-                                    .map(|sk| {
-                                        let is_ws =
-                                            sk.source_path.starts_with(&self.workspace_root);
-                                        let scope_lbl = if is_ws {
-                                            s.source_workspace.to_string()
-                                        } else {
-                                            s.source_global.to_string()
-                                        };
-                                        (
-                                            skill_pin_key(sk),
-                                            sk.name.clone(),
-                                            sk.description.clone(),
-                                            scope_lbl,
-                                            sk.source_path.clone(),
-                                        )
-                                    })
-                                    .collect();
-                                for (key, name, desc, scope_lbl, source_path) in entries {
+                                let entries: Vec<(String, String, String, String, PathBuf, bool)> =
+                                    self.skills
+                                        .skills()
+                                        .iter()
+                                        .map(|sk| {
+                                            let is_ws =
+                                                sk.source_path.starts_with(&self.workspace_root);
+                                            let scope_lbl = if is_ws {
+                                                s.source_workspace.to_string()
+                                            } else {
+                                                s.source_global.to_string()
+                                            };
+                                            let deletable =
+                                                is_user_dock_skill_path(&sk.source_path);
+                                            (
+                                                skill_pin_key(sk),
+                                                sk.name.clone(),
+                                                sk.description.clone(),
+                                                scope_lbl,
+                                                sk.source_path.clone(),
+                                                deletable,
+                                            )
+                                        })
+                                        .collect();
+                                let mut del_skill_event: Option<(
+                                    InlineDeleteAction,
+                                    String,
+                                    PathBuf,
+                                )> = None;
+                                for (key, name, desc, scope_lbl, source_path, deletable) in entries
+                                {
                                     let mut pinned = self.pinned_skills.iter().any(|k| k == &key);
+                                    let confirming = self.pending_delete_skill_path.as_ref()
+                                        == Some(&source_path);
                                     ui.push_id(&key, |ui| {
                                         Frame::none()
                                             .fill(p.bg_surface_elevated)
@@ -6208,12 +6372,14 @@ impl GeminiDockApp {
                                                     {
                                                         self.input.push_str(&format!("/{name} "));
                                                         self.composer_needs_focus = true;
+                                                        self.clear_skills_modal_transient_state();
                                                         self.overlay = OverlayKind::None;
                                                     }
                                                     origin_tag(ui, &scope_lbl, p);
                                                     ui.with_layout(
                                                         Layout::right_to_left(Align::Center),
                                                         |ui| {
+                                                            ui.spacing_mut().item_spacing.x = 6.0;
                                                             if icons::ghost_icon_button(
                                                                 ui,
                                                                 Icon::Folder,
@@ -6227,6 +6393,19 @@ impl GeminiDockApp {
                                                                 self.open_path_in_file_manager(
                                                                     &source_path,
                                                                 );
+                                                            }
+                                                            if deletable {
+                                                                let act =
+                                                                    draw_inline_delete_controls(
+                                                                        ui, confirming, s, p,
+                                                                    );
+                                                                if act != InlineDeleteAction::None {
+                                                                    del_skill_event = Some((
+                                                                        act,
+                                                                        key.clone(),
+                                                                        source_path.clone(),
+                                                                    ));
+                                                                }
                                                             }
                                                         },
                                                     );
@@ -6245,6 +6424,30 @@ impl GeminiDockApp {
                                             });
                                     });
                                     ui.add_space(6.0);
+                                }
+                                if let Some((act, del_key, del_path)) = del_skill_event {
+                                    match act {
+                                        InlineDeleteAction::Request => {
+                                            self.pending_delete_skill_path = Some(del_path);
+                                        }
+                                        InlineDeleteAction::Cancel => {
+                                            self.pending_delete_skill_path = None;
+                                        }
+                                        InlineDeleteAction::Confirm => {
+                                            self.pending_delete_skill_path = None;
+                                            match delete_user_dock_skill(&del_path) {
+                                                Ok(()) => {
+                                                    self.pinned_skills.retain(|k| k != &del_key);
+                                                    self.refresh_rules_and_skills();
+                                                    self.set_toast(s.toast_skill_deleted);
+                                                }
+                                                Err(e) => {
+                                                    self.set_toast(e.to_string());
+                                                }
+                                            }
+                                        }
+                                        InlineDeleteAction::None => {}
+                                    }
                                 }
                             }
 
@@ -6268,6 +6471,23 @@ impl GeminiDockApp {
                             }
                         }
                         SkillsTab::Rules => {
+                            let enabled_count = self
+                                .agent_rules
+                                .iter()
+                                .filter(|r| self.enabled_rule_paths.contains(&r.path))
+                                .count();
+                            if enabled_count > 0 {
+                                centered_row(ui, 26.0, |ui| {
+                                    ui.spacing_mut().item_spacing.x = SPACE_CONTROL_GAP;
+                                    let count_lbl =
+                                        format!("{enabled_count}{}", s.skills_selected_suffix);
+                                    active_tag(ui, &count_lbl, p);
+                                    if theme::ghost_button(ui, s.deselect_all_btn, &p).clicked() {
+                                        self.enabled_rule_paths.clear();
+                                    }
+                                });
+                                ui.add_space(6.0);
+                            }
                             if self.agent_rules.is_empty() {
                                 ui.add(
                                     egui::Label::new(
@@ -6279,6 +6499,8 @@ impl GeminiDockApp {
                                 );
                             } else {
                                 let rules = self.agent_rules.clone();
+                                let mut del_rule_event: Option<(InlineDeleteAction, PathBuf)> =
+                                    None;
                                 for rule in rules {
                                     let mut enabled = self.enabled_rule_paths.contains(&rule.path);
                                     let scope_lbl = if rule.path.starts_with(&self.workspace_root) {
@@ -6286,6 +6508,9 @@ impl GeminiDockApp {
                                     } else {
                                         s.source_global
                                     };
+                                    let deletable = is_user_dock_rule_path(&rule.path);
+                                    let confirming =
+                                        self.pending_delete_rule_path.as_ref() == Some(&rule.path);
                                     ui.push_id(&rule.path, |ui| {
                                         Frame::none()
                                             .fill(p.bg_surface_elevated)
@@ -6317,6 +6542,7 @@ impl GeminiDockApp {
                                                     ui.with_layout(
                                                         Layout::right_to_left(Align::Center),
                                                         |ui| {
+                                                            ui.spacing_mut().item_spacing.x = 6.0;
                                                             if icons::ghost_icon_button(
                                                                 ui,
                                                                 Icon::Folder,
@@ -6330,6 +6556,18 @@ impl GeminiDockApp {
                                                                 self.open_path_in_file_manager(
                                                                     &rule.path,
                                                                 );
+                                                            }
+                                                            if deletable {
+                                                                let act =
+                                                                    draw_inline_delete_controls(
+                                                                        ui, confirming, s, p,
+                                                                    );
+                                                                if act != InlineDeleteAction::None {
+                                                                    del_rule_event = Some((
+                                                                        act,
+                                                                        rule.path.clone(),
+                                                                    ));
+                                                                }
                                                             }
                                                         },
                                                     );
@@ -6356,6 +6594,30 @@ impl GeminiDockApp {
                                             });
                                     });
                                     ui.add_space(6.0);
+                                }
+                                if let Some((act, del_path)) = del_rule_event {
+                                    match act {
+                                        InlineDeleteAction::Request => {
+                                            self.pending_delete_rule_path = Some(del_path);
+                                        }
+                                        InlineDeleteAction::Cancel => {
+                                            self.pending_delete_rule_path = None;
+                                        }
+                                        InlineDeleteAction::Confirm => {
+                                            self.pending_delete_rule_path = None;
+                                            match delete_user_dock_rule(&del_path) {
+                                                Ok(()) => {
+                                                    self.enabled_rule_paths.remove(&del_path);
+                                                    self.refresh_rules_and_skills();
+                                                    self.set_toast(s.toast_rule_deleted);
+                                                }
+                                                Err(e) => {
+                                                    self.set_toast(e.to_string());
+                                                }
+                                            }
+                                        }
+                                        InlineDeleteAction::None => {}
+                                    }
                                 }
                             }
                         }
@@ -7126,16 +7388,12 @@ impl GeminiDockApp {
         let avail_w = ui.available_width();
         let inner_w = (avail_w - 32.0).max(160.0);
 
-        // Primary Option 1: Direct Official Gemini API Key (Recommended · No Terminal / Node.js)
+        // Method 1 (Hero): Direct Official Gemini API Key (Recommended · Free · No Terminal/Node)
         self.draw_direct_api_key_card(ui, avail_w, p);
         ui.add_space(SPACE_CARD_GAP);
 
-        // Primary Option 2: Google Account Sign-In (Free Gemini CLI)
-        self.draw_google_cli_card(ui, ctx, avail_w, p);
-        ui.add_space(SPACE_CARD_GAP);
-
-        // Collapsible Other Backends (Local AI · Antigravity CLI)
-        self.draw_other_backends_collapsible(ui, avail_w, p);
+        // Secondary Collapsible: CLI & Local AI (Antigravity · Gemini CLI · Ollama)
+        self.draw_other_backends_collapsible(ui, ctx, avail_w, p);
         ui.add_space(SPACE_CARD_GAP);
 
         // Quota Auto-Fallback Group (with crisp Unicode arrows →)
@@ -7492,7 +7750,15 @@ impl eframe::App for GeminiDockApp {
         let is_compact = screen_w < COMPACT_BREAKPOINT;
 
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            if self.overlay != OverlayKind::None {
+            if self.overlay == OverlayKind::SkillsMcp
+                && (self.creating_skill_inline
+                    || self.creating_rule_inline
+                    || self.pending_delete_skill_path.is_some()
+                    || self.pending_delete_rule_path.is_some())
+            {
+                self.clear_skills_modal_transient_state();
+            } else if self.overlay != OverlayKind::None {
+                self.clear_skills_modal_transient_state();
                 self.overlay = OverlayKind::None;
             } else if !self.pending_secret_hits.is_empty() {
                 self.pending_secret_hits.clear();
@@ -9583,6 +9849,102 @@ fn tab_btn(ui: &mut egui::Ui, label: &str, active: bool, p: Palette) -> egui::Re
     resp
 }
 
+/// Mathematically horizontally centers a `max_w`-capped column inside `ui.available_width()`
+/// without introducing extra `item_spacing.x` drift after the left spacer.
+fn centered_column(ui: &mut egui::Ui, max_w: f32, add_contents: impl FnOnce(&mut egui::Ui, f32)) {
+    let avail_w = ui.available_width();
+    let content_w = avail_w.min(max_w).max(200.0);
+    let side_pad = ((avail_w - content_w) * 0.5).max(0.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        if side_pad > 0.0 {
+            ui.add_space(side_pad);
+        }
+        ui.allocate_ui_with_layout(
+            Vec2::new(content_w, 0.0),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.set_width(content_w);
+                add_contents(ui, content_w);
+            },
+        );
+    });
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InlineDeleteAction {
+    None,
+    Request,
+    Confirm,
+    Cancel,
+}
+
+fn draw_inline_delete_controls(
+    ui: &mut egui::Ui,
+    confirming: bool,
+    s: &Strings,
+    p: Palette,
+) -> InlineDeleteAction {
+    if confirming {
+        if compact_inline_btn(ui, s.cancel_btn, false, p).clicked() {
+            return InlineDeleteAction::Cancel;
+        }
+        if compact_inline_btn(ui, s.confirm_delete_btn, true, p).clicked() {
+            return InlineDeleteAction::Confirm;
+        }
+    } else if compact_inline_btn(ui, s.delete_btn, false, p).clicked() {
+        return InlineDeleteAction::Request;
+    }
+    InlineDeleteAction::None
+}
+
+/// Compact 24px inline action button for Skills/Rules row actions (Delete / Confirm / Cancel).
+fn compact_inline_btn(ui: &mut egui::Ui, label: &str, danger: bool, p: Palette) -> egui::Response {
+    let fg = if danger { p.red } else { p.text_muted };
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), FontId::proportional(FONT_META), fg);
+    let w = galley.size().x + 14.0;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 24.0), Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    let bg = if danger {
+        if resp.hovered() {
+            Color32::from_rgba_unmultiplied(p.red.r(), p.red.g(), p.red.b(), 36)
+        } else {
+            Color32::from_rgba_unmultiplied(p.red.r(), p.red.g(), p.red.b(), 20)
+        }
+    } else if resp.hovered() {
+        p.bg_surface_active
+    } else {
+        Color32::TRANSPARENT
+    };
+    if bg != Color32::TRANSPARENT {
+        ui.painter()
+            .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
+    }
+    let draw_fg = if danger {
+        p.red
+    } else if resp.hovered() {
+        p.text_primary
+    } else {
+        p.text_muted
+    };
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), FontId::proportional(FONT_META), draw_fg);
+    ui.painter().galley(
+        Pos2::new(
+            rect.center().x - g.size().x * 0.5,
+            rect.center().y - g.size().y * 0.5,
+        ),
+        g,
+        draw_fg,
+    );
+    resp
+}
+
 fn origin_tag(ui: &mut egui::Ui, origin: &str, p: Palette) {
     Frame::none()
         .fill(p.bg_surface)
@@ -10015,6 +10377,14 @@ mod tests {
             pending_secret_hits: Vec::new(),
             pending_secret_prompt: None,
             skills_tab: SkillsTab::Skills,
+            creating_skill_inline: false,
+            new_skill_name_input: String::new(),
+            creating_skill_needs_focus: false,
+            creating_rule_inline: false,
+            new_rule_name_input: String::new(),
+            creating_rule_needs_focus: false,
+            pending_delete_skill_path: None,
+            pending_delete_rule_path: None,
             search_tab: SearchTab::Conversations,
             search_query: String::new(),
             search_needs_focus: false,
@@ -10313,5 +10683,40 @@ mod tests {
         }
         let tmp = TempTestDir::new("safe-ws");
         assert!(!is_unsafe_workspace_dir(&tmp.0));
+    }
+
+    #[test]
+    fn unconnected_backend_detection_handles_installed_unauthed_cli_and_api_key() {
+        let tmp = TempTestDir::new("conn-state");
+        let ctx = egui::Context::default();
+        let mut app = make_test_app(ctx, tmp.0.clone(), None);
+
+        // Installed gemini CLI WITHOUT auth and WITHOUT API key -> NOT connected!
+        app.gemini_cli_ok = true;
+        app.gemini_auth_status = GeminiAuthStatus::Missing;
+        app.gemini_api_key = None;
+        app.agy_cli_ok = false;
+        app.backend_kind = BackendKind::GeminiCli;
+        assert!(!app.has_connected_backend());
+
+        // Adding a direct API key immediately marks backend connected.
+        app.gemini_api_key = Some("AIzaTestKey123456".to_string());
+        assert!(app.has_connected_backend());
+
+        // Explicit failed API key probe marks it unconnected again.
+        app.api_key_test = ConnTestState::Failed("401".to_string());
+        assert!(!app.has_connected_backend());
+
+        // Switching to Antigravity when installed marks connected.
+        app.gemini_api_key = None;
+        app.api_key_test = ConnTestState::Idle;
+        app.agy_cli_ok = true;
+        app.backend_kind = BackendKind::AntigravityCli;
+        assert!(app.has_connected_backend());
+
+        // Switching to Local AI with non-empty URL marks connected.
+        app.backend_kind = BackendKind::LocalOpenAi;
+        app.local_config.base_url = "http://127.0.0.1:11434".to_string();
+        assert!(app.has_connected_backend());
     }
 }

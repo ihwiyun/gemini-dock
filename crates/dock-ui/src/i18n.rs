@@ -380,6 +380,21 @@ pub struct Strings {
     pub toast_picker_unavailable: &'static str,
     pub shortcut_hint_toggle_word: &'static str,
     pub shortcut_hint_rest: &'static str,
+
+    // Auth UX overhaul, unconnected composer banner & Skills/Rules inline create/delete
+    pub cli_installed_badge: &'static str,
+    pub gemini_cli_oauth_deprecation_note: &'static str,
+    pub agy_download_link: &'static str,
+    pub unconnected_banner_msg: &'static str,
+    pub unconnected_banner_cta: &'static str,
+    pub deselect_all_btn: &'static str,
+    pub create_confirm_btn: &'static str,
+    pub delete_btn: &'static str,
+    pub confirm_delete_btn: &'static str,
+    pub skill_name_placeholder: &'static str,
+    pub rule_name_placeholder: &'static str,
+    pub toast_skill_deleted: &'static str,
+    pub toast_rule_deleted: &'static str,
 }
 
 pub fn tr(lang: Lang) -> &'static Strings {
@@ -706,13 +721,16 @@ static EN: Strings = Strings {
     demo_search_session_title: "Pre-send Secret Guard for API keys",
     demo_search_snippet: "Implemented [mask_secrets] to redact leaked keys before sending",
 
-    connect_api_key_title: "Connect with API Key (Recommended · No Terminal / Node.js)",
+    connect_api_key_title: "Connect with Gemini API Key (Recommended · Free · No Terminal/Node)",
     connect_api_key_desc: "Connects straight to Google's official Gemini REST API. No terminal or Node.js required.",
-    connect_api_key_get_link: "Get a free key at Google AI Studio ↗",
-    connect_api_key_save_test: "Save & Test Connection",
-    connect_google_title: "Google Account Sign-In (Free Gemini CLI)",
-    connect_google_steps: "① Pick 'Login with Google' in the window  →  ② Complete browser sign-in  →  ③ Close window to auto-connect",
-    connect_other_toggle: "Other Backends (Local AI · Antigravity CLI)",
+    connect_api_key_get_link: "Get a free API key at Google AI Studio ↗",
+    connect_api_key_save_test: "Connect & Save",
+    connect_google_title: "Gemini CLI (Enterprise / Vertex AI)",
+    connect_google_steps: concat!(
+        "① Pick auth mode in the window  →  ② Complete browser sign-in  ",
+        "→  ③ Close window to auto-connect"
+    ),
+    connect_other_toggle: "CLI & Local AI (Antigravity · Gemini CLI · Ollama)",
     cli_installed_verify: "Installed (verify login)",
     cancel_btn: "Cancel",
     node_install_hint_api: "Tip: You can connect right now with a free Gemini API Key above — no Node.js needed.",
@@ -729,12 +747,12 @@ static EN: Strings = Strings {
     skills_open_dir_btn: "Open Skills Folder",
     skills_create_btn: "New Skill",
     rules_open_dir_btn: "Open Rules Folder",
-    rules_create_btn: "Create AGENTS.md",
+    rules_create_btn: "New Rule",
     workflow_insert_btn: "Insert into prompt",
     source_global: "Global",
     source_workspace: "Workspace",
     toast_skill_created: "Starter SKILL.md created",
-    toast_rule_created: "Starter AGENTS.md created",
+    toast_rule_created: "Rule file created",
 
     search_tab_filenames: "File Names",
     search_tab_contents: "File Contents",
@@ -757,6 +775,24 @@ static EN: Strings = Strings {
     toast_picker_unavailable: "File picker dialog is unavailable; enter the path directly.",
     shortcut_hint_toggle_word: "Toggle",
     shortcut_hint_rest: "Ctrl+K Search  ·  @ Context  ·  Ctrl+V Image  ·  Ctrl+Shift+E Error Snap",
+
+    cli_installed_badge: "Installed",
+    gemini_cli_oauth_deprecation_note: concat!(
+        "Google ended individual Google OAuth login for Gemini CLI. ",
+        "Personal users should use the Gemini API Key above, Antigravity (agy), ",
+        "or Local AI (Vertex AI / enterprise accounts can still sign in via CLI)."
+    ),
+    agy_download_link: "Get Antigravity (antigravity.google) ↗",
+    unconnected_banner_msg: "AI connection required",
+    unconnected_banner_cta: "Connect with API Key",
+    deselect_all_btn: "Deselect all",
+    create_confirm_btn: "Create",
+    delete_btn: "Delete",
+    confirm_delete_btn: "Confirm",
+    skill_name_placeholder: "Skill name (e.g. code-review)",
+    rule_name_placeholder: "Rule name (e.g. AGENTS.md)",
+    toast_skill_deleted: "Skill deleted",
+    toast_rule_deleted: "Rule deleted",
 };
 
 static KO: Strings = Strings {
@@ -1063,13 +1099,16 @@ static KO: Strings = Strings {
     demo_search_session_title: "전송 전 API 키 비밀 감지 가드",
     demo_search_snippet: "전송 전 유출 키를 마스킹하는 [mask_secrets] 구현 완료",
 
-    connect_api_key_title: "API 키로 바로 연결 (추천 · 터미널/Node 불필요)",
+    connect_api_key_title: "Gemini API 키로 바로 연결 (추천 · 무료 발급 · 터미널/Node 불필요)",
     connect_api_key_desc: "공식 Google Gemini REST API로 직접 연결합니다. Node.js나 터미널 없이 바로 시작할 수 있습니다.",
-    connect_api_key_get_link: "Google AI Studio에서 무료 키 발급 ↗",
-    connect_api_key_save_test: "저장 및 연결 테스트",
-    connect_google_title: "Google 계정 로그인 (무료 Gemini CLI)",
-    connect_google_steps: "① 창이 열리면 'Login with Google' 선택  →  ② 브라우저 로그인 완료  →  ③ 창을 닫으면 자동 연결",
-    connect_other_toggle: "기타 연결 (로컬 AI · Antigravity CLI)",
+    connect_api_key_get_link: "Google AI Studio에서 무료 API 키 발급 ↗",
+    connect_api_key_save_test: "연결 및 저장",
+    connect_google_title: "Gemini CLI (기업 · Vertex AI)",
+    connect_google_steps: concat!(
+        "① 창이 열리면 인증 방식을 선택  →  ② 브라우저 로그인 완료  ",
+        "→  ③ 창을 닫으면 자동 연결"
+    ),
+    connect_other_toggle: "CLI · 로컬 AI 연결 (Antigravity · Gemini CLI · Ollama)",
     cli_installed_verify: "설치됨 (확인 필요)",
     cancel_btn: "취소",
     node_install_hint_api: "팁: Node.js 없이도 위에서 무료 Gemini API 키로 지금 바로 연결할 수 있습니다.",
@@ -1086,12 +1125,12 @@ static KO: Strings = Strings {
     skills_open_dir_btn: "스킬 폴더 열기",
     skills_create_btn: "새 스킬 만들기",
     rules_open_dir_btn: "규칙 폴더 열기",
-    rules_create_btn: "AGENTS.md 만들기",
+    rules_create_btn: "새 규칙 만들기",
     workflow_insert_btn: "프롬프트에 넣기",
     source_global: "전역",
     source_workspace: "워크스페이스",
     toast_skill_created: "새 SKILL.md 템플릿을 만들었습니다",
-    toast_rule_created: "새 AGENTS.md 템플릿을 만들었습니다",
+    toast_rule_created: "새 규칙 파일을 만들었습니다",
 
     search_tab_filenames: "파일명",
     search_tab_contents: "파일 내용",
@@ -1114,6 +1153,24 @@ static KO: Strings = Strings {
     toast_picker_unavailable: "파일 선택 창을 열 수 없습니다. 경로를 직접 입력해 주세요.",
     shortcut_hint_toggle_word: "토글",
     shortcut_hint_rest: "Ctrl+K 검색  ·  @ 컨텍스트  ·  Ctrl+V 이미지  ·  Ctrl+Shift+E 에러 스냅",
+
+    cli_installed_badge: "설치됨",
+    gemini_cli_oauth_deprecation_note: concat!(
+        "Google 개인 계정의 Gemini CLI OAuth 로그인은 종료되었습니다. ",
+        "개인 사용자는 위 Gemini API 키 또는 Antigravity (agy) / 로컬 AI를 사용하세요 ",
+        "(Vertex AI·기업 계정은 CLI 로그인 가능)."
+    ),
+    agy_download_link: "Antigravity 안내 (antigravity.google) ↗",
+    unconnected_banner_msg: "AI 연결이 필요합니다",
+    unconnected_banner_cta: "API 키로 바로 연결",
+    deselect_all_btn: "모두 해제",
+    create_confirm_btn: "만들기",
+    delete_btn: "삭제",
+    confirm_delete_btn: "확인",
+    skill_name_placeholder: "스킬 이름 입력 (예: code-review)",
+    rule_name_placeholder: "규칙 이름 (예: AGENTS.md)",
+    toast_skill_deleted: "스킬이 삭제되었습니다",
+    toast_rule_deleted: "규칙이 삭제되었습니다",
 };
 
 static JA: Strings = Strings {
@@ -1410,13 +1467,16 @@ static JA: Strings = Strings {
     demo_search_session_title: "送信前APIキー秘密検出ガード",
     demo_search_snippet: "送信前にキーを自動マスクする [mask_secrets] を実装",
 
-    connect_api_key_title: "APIキーで即接続（推奨・端末/Node不要）",
+    connect_api_key_title: "Gemini APIキーで即接続（推奨・無料取得・端末/Node不要）",
     connect_api_key_desc: "Google 公式 Gemini REST API に直接接続します。Node.js や端末操作は不要です。",
-    connect_api_key_get_link: "Google AI Studio で無料キーを取得 ↗",
-    connect_api_key_save_test: "保存して接続テスト",
-    connect_google_title: "Google アカウントログイン（無料 Gemini CLI）",
-    connect_google_steps: "① ウィンドウで 'Login with Google' を選択  →  ② ブラウザで認証完了  →  ③ 閉じると自動接続",
-    connect_other_toggle: "その他の接続（ローカル AI・Antigravity CLI）",
+    connect_api_key_get_link: "Google AI Studio で無料 API キーを取得 ↗",
+    connect_api_key_save_test: "接続して保存",
+    connect_google_title: "Gemini CLI（法人・Vertex AI）",
+    connect_google_steps: concat!(
+        "① ウィンドウで認証方法を選択  →  ② ブラウザで認証完了  ",
+        "→  ③ 閉じると自動接続"
+    ),
+    connect_other_toggle: "CLI・ローカル AI 接続 (Antigravity・Gemini CLI・Ollama)",
     cli_installed_verify: "導入済み（認証確認）",
     cancel_btn: "キャンセル",
     node_install_hint_api: "ヒント：Node.js なしでも上の無料 Gemini API キーですぐ接続できます。",
@@ -1433,12 +1493,12 @@ static JA: Strings = Strings {
     skills_open_dir_btn: "スキルフォルダを開く",
     skills_create_btn: "新規スキル作成",
     rules_open_dir_btn: "ルールフォルダを開く",
-    rules_create_btn: "AGENTS.md を作成",
+    rules_create_btn: "新規ルール作成",
     workflow_insert_btn: "プロンプトに挿入",
     source_global: "グローバル",
     source_workspace: "ワークスペース",
     toast_skill_created: "SKILL.md テンプレートを作成しました",
-    toast_rule_created: "AGENTS.md テンプレートを作成しました",
+    toast_rule_created: "ルールファイルを作成しました",
 
     search_tab_filenames: "ファイル名",
     search_tab_contents: "ファイル内容",
@@ -1461,6 +1521,24 @@ static JA: Strings = Strings {
     toast_picker_unavailable: "ファイル選択ダイアログを開けません。パスを直接入力してください。",
     shortcut_hint_toggle_word: "切替",
     shortcut_hint_rest: "Ctrl+K 検索  ·  @ 参照  ·  Ctrl+V 画像  ·  Ctrl+Shift+E エラスナップ",
+
+    cli_installed_badge: "インストール済み",
+    gemini_cli_oauth_deprecation_note: concat!(
+        "Google 個人アカウントの Gemini CLI OAuth ログインは終了しました。",
+        "個人利用は上の Gemini API キーまたは Antigravity (agy) / ローカル AI をご利用ください",
+        "（Vertex AI・法人アカウントは CLI ログイン可）。"
+    ),
+    agy_download_link: "Antigravity を入手 (antigravity.google) ↗",
+    unconnected_banner_msg: "AI への接続が必要です",
+    unconnected_banner_cta: "APIキーですぐ接続",
+    deselect_all_btn: "すべて解除",
+    create_confirm_btn: "作成",
+    delete_btn: "削除",
+    confirm_delete_btn: "確定",
+    skill_name_placeholder: "スキル名を入力（例: code-review）",
+    rule_name_placeholder: "ルール名を入力（例: AGENTS.md）",
+    toast_skill_deleted: "スキルを削除しました",
+    toast_rule_deleted: "ルールを削除しました",
 };
 
 static ZH_CN: Strings = Strings {
@@ -1738,14 +1816,16 @@ static ZH_CN: Strings = Strings {
     demo_search_session_title: "发送前 API 密钥敏感检测防护",
     demo_search_snippet: "已实现 [mask_secrets] 在发送前脱敏敏感密钥",
 
-    connect_api_key_title: "使用 API 密钥直接连接（推荐 · 无需终端/Node.js）",
+    connect_api_key_title: "使用 Gemini API 密钥直接连接（推荐 · 免费获取 · 无需终端/Node）",
     connect_api_key_desc: "直连 Google 官方 Gemini REST API，无需安装 Node.js 或打开终端。",
-    connect_api_key_get_link: "前往 Google AI Studio 免费获取密钥 ↗",
-    connect_api_key_save_test: "保存并测试连接",
-    connect_google_title: "Google 账号登录（免费 Gemini CLI）",
-    connect_google_steps:
-        "① 窗口打开后选择 'Login with Google'  →  ② 在浏览器完成登录  →  ③ 关闭窗口即自动连接",
-    connect_other_toggle: "其他连接（本地 AI · Antigravity CLI）",
+    connect_api_key_get_link: "前往 Google AI Studio 免费获取 API 密钥 ↗",
+    connect_api_key_save_test: "连接并保存",
+    connect_google_title: "Gemini CLI（企业 / Vertex AI）",
+    connect_google_steps: concat!(
+        "① 窗口打开后选择认证方式  →  ② 在浏览器完成登录  ",
+        "→  ③ 关闭窗口即自动连接"
+    ),
+    connect_other_toggle: "CLI 与本地 AI 连接 (Antigravity · Gemini CLI · Ollama)",
     cli_installed_verify: "已安装（待确认登录）",
     cancel_btn: "取消",
     node_install_hint_api: "提示：无需 Node.js，上方使用免费 Gemini API 密钥即可立即连接。",
@@ -1762,12 +1842,12 @@ static ZH_CN: Strings = Strings {
     skills_open_dir_btn: "打开技能文件夹",
     skills_create_btn: "新建技能",
     rules_open_dir_btn: "打开规则文件夹",
-    rules_create_btn: "创建 AGENTS.md",
+    rules_create_btn: "新建规则",
     workflow_insert_btn: "插入到输入框",
     source_global: "全局",
     source_workspace: "工作区",
     toast_skill_created: "已创建初始 SKILL.md 模板",
-    toast_rule_created: "已创建初始 AGENTS.md 模板",
+    toast_rule_created: "已创建规则文件",
 
     search_tab_filenames: "文件名",
     search_tab_contents: "文件内容",
@@ -1791,6 +1871,24 @@ static ZH_CN: Strings = Strings {
     toast_picker_unavailable: "无法打开系统文件选择框，请直接输入路径。",
     shortcut_hint_toggle_word: "唤出",
     shortcut_hint_rest: "Ctrl+K 搜索  ·  @ 上下文  ·  Ctrl+V 截图  ·  Ctrl+Shift+E 错误快照",
+
+    cli_installed_badge: "已安装",
+    gemini_cli_oauth_deprecation_note: concat!(
+        "Google 已终止个人账号的 Gemini CLI OAuth 登录。",
+        "个人用户请使用上方 Gemini API 密钥、Antigravity (agy) 或本地 AI",
+        "（Vertex AI / 企业账号仍可使用 CLI 登录）。"
+    ),
+    agy_download_link: "获取 Antigravity (antigravity.google) ↗",
+    unconnected_banner_msg: "需要连接 AI 后端",
+    unconnected_banner_cta: "使用 API 密钥连接",
+    deselect_all_btn: "取消全选",
+    create_confirm_btn: "创建",
+    delete_btn: "删除",
+    confirm_delete_btn: "确认",
+    skill_name_placeholder: "输入技能名称（例：code-review）",
+    rule_name_placeholder: "输入规则名称（例：AGENTS.md）",
+    toast_skill_deleted: "已删除技能",
+    toast_rule_deleted: "已删除规则",
 };
 
 static ES: Strings = Strings {
@@ -2099,13 +2197,19 @@ static ES: Strings = Strings {
     demo_search_session_title: "Guardia de claves API antes de enviar",
     demo_search_snippet: "Implementado [mask_secrets] para ocultar claves antes de enviar",
 
-    connect_api_key_title: "Conectar con clave API (Recomendado · Sin terminal/Node)",
+    connect_api_key_title: concat!(
+        "Conectar con clave Gemini API ",
+        "(Recomendado · Gratis · Sin terminal/Node)"
+    ),
     connect_api_key_desc: "Conecta directo a la API REST oficial de Google Gemini. Sin CLI ni Node.js.",
-    connect_api_key_get_link: "Obtener clave gratis en Google AI Studio ↗",
-    connect_api_key_save_test: "Guardar y probar conexión",
-    connect_google_title: "Iniciar sesión con Google (Gemini CLI gratis)",
-    connect_google_steps: "① Elige 'Login with Google' en la ventana  →  ② Inicia sesión en el navegador  →  ③ Cierra para conectar",
-    connect_other_toggle: "Otros backends (IA local · Antigravity CLI)",
+    connect_api_key_get_link: "Obtener clave API gratis en Google AI Studio ↗",
+    connect_api_key_save_test: "Conectar y guardar",
+    connect_google_title: "Gemini CLI (Empresas / Vertex AI)",
+    connect_google_steps: concat!(
+        "① Elige el modo de acceso en la ventana  →  ② Inicia sesión en el navegador  ",
+        "→  ③ Cierra para conectar"
+    ),
+    connect_other_toggle: "CLI e IA local (Antigravity · Gemini CLI · Ollama)",
     cli_installed_verify: "Instalado (verificar sesión)",
     cancel_btn: "Cancelar",
     node_install_hint_api: "Consejo: Puedes conectar ya con una clave gratuita de Gemini API arriba, sin Node.js.",
@@ -2122,12 +2226,12 @@ static ES: Strings = Strings {
     skills_open_dir_btn: "Abrir carpeta de skills",
     skills_create_btn: "Nuevo skill",
     rules_open_dir_btn: "Abrir carpeta de reglas",
-    rules_create_btn: "Crear AGENTS.md",
+    rules_create_btn: "Nueva regla",
     workflow_insert_btn: "Insertar en prompt",
     source_global: "Global",
     source_workspace: "Proyecto",
     toast_skill_created: "Plantilla SKILL.md creada",
-    toast_rule_created: "Plantilla AGENTS.md creada",
+    toast_rule_created: "Archivo de regla creado",
 
     search_tab_filenames: "Nombres de archivo",
     search_tab_contents: "Contenido",
@@ -2150,6 +2254,24 @@ static ES: Strings = Strings {
     toast_picker_unavailable: "El selector nativo no está disponible; escribe la ruta directamente.",
     shortcut_hint_toggle_word: "Mostrar",
     shortcut_hint_rest: "Ctrl+K Buscar  ·  @ Contexto  ·  Ctrl+V Imagen  ·  Ctrl+Shift+E Error",
+
+    cli_installed_badge: "Instalado",
+    gemini_cli_oauth_deprecation_note: concat!(
+        "Google finalizó el inicio de sesión OAuth personal en Gemini CLI. ",
+        "Para uso personal usa la clave Gemini API arriba, Antigravity (agy) o IA local ",
+        "(cuentas Vertex AI / empresariales pueden iniciar sesión en CLI)."
+    ),
+    agy_download_link: "Obtener Antigravity (antigravity.google) ↗",
+    unconnected_banner_msg: "Se requiere conexión de IA",
+    unconnected_banner_cta: "Conectar con clave API",
+    deselect_all_btn: "Deseleccionar todo",
+    create_confirm_btn: "Crear",
+    delete_btn: "Eliminar",
+    confirm_delete_btn: "Confirmar",
+    skill_name_placeholder: "Nombre del skill (ej. code-review)",
+    rule_name_placeholder: "Nombre de regla (ej. AGENTS.md)",
+    toast_skill_deleted: "Skill eliminado",
+    toast_rule_deleted: "Regla eliminada",
 };
 
 #[cfg(test)]
@@ -2173,6 +2295,26 @@ mod tests {
             assert!(!s.setup_start_btn.contains("->"));
             assert!(!s.settings_fallback.contains("->"));
             assert!(s.settings_fallback.contains('→'));
+            for text in [
+                s.cli_installed_badge,
+                s.gemini_cli_oauth_deprecation_note,
+                s.agy_download_link,
+                s.unconnected_banner_msg,
+                s.unconnected_banner_cta,
+                s.deselect_all_btn,
+                s.create_confirm_btn,
+                s.delete_btn,
+                s.confirm_delete_btn,
+                s.skill_name_placeholder,
+                s.rule_name_placeholder,
+                s.toast_skill_deleted,
+                s.toast_rule_deleted,
+                s.connect_other_toggle,
+                s.connect_api_key_title,
+            ] {
+                assert!(!text.is_empty());
+                assert!(!text.contains(['▸', '▾', '▶', '▼']));
+            }
         }
     }
 

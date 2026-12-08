@@ -630,8 +630,17 @@ fn is_auth_cli_error(exit_code: Option<i32>, detail: &str) -> bool {
         || lower.contains("unauthenticated")
 }
 
+fn is_individual_oauth_deprecated_error(detail: &str) -> bool {
+    let lower = detail.to_ascii_lowercase();
+    lower.contains("no longer supported for gemini code assist")
+        || lower.contains("migrate to the antigravity")
+}
+
 fn is_non_retryable_cli_error(exit_code: Option<i32>, detail: &str) -> bool {
-    if matches!(exit_code, Some(41) | Some(55)) || is_auth_cli_error(exit_code, detail) {
+    if matches!(exit_code, Some(41) | Some(55))
+        || is_auth_cli_error(exit_code, detail)
+        || is_individual_oauth_deprecated_error(detail)
+    {
         return true;
     }
     let lower = detail.to_ascii_lowercase();
@@ -650,7 +659,13 @@ fn format_cli_failure(exit_code: Option<i32>, status_text: &str, detail: &str) -
     } else {
         format!("gemini CLI exited with status {status_text}: {detail}")
     };
-    if is_auth_cli_error(exit_code, detail) {
+    if is_individual_oauth_deprecated_error(detail) {
+        format!(
+            "{base} (Google ended individual Google login for Gemini CLI. \
+             Paste a free official GEMINI_API_KEY from Google AI Studio in Settings — no terminal needed — \
+             or switch to Antigravity (agy) / Local AI.)"
+        )
+    } else if is_auth_cli_error(exit_code, detail) {
         format!("{base} (Sign in via Official CLI Login or set GEMINI_API_KEY in Settings)")
     } else {
         base
@@ -1467,5 +1482,21 @@ mod tests {
         let msg = format_cli_failure(Some(41), "exit code: 41", "Please set an Auth method");
         assert!(msg.contains("Official CLI Login"));
         assert!(msg.contains("GEMINI_API_KEY"));
+    }
+
+    #[test]
+    fn individual_oauth_deprecation_skips_retries_and_provides_actionable_hint() {
+        let gca_err = "Failed to sign in. Message: This client is no longer supported for Gemini Code Assist for individuals. To continue using Gemini, please migrate to the Antigravity suite of products: https://antigravity.google";
+        assert!(is_non_retryable_cli_error(Some(1), gca_err));
+        assert!(is_non_retryable_cli_error(
+            Some(41),
+            "Please migrate to the Antigravity suite"
+        ));
+
+        let formatted = format_cli_failure(Some(1), "exit code: 1", gca_err);
+        assert!(formatted.contains("GEMINI_API_KEY"));
+        assert!(formatted.contains("Google AI Studio"));
+        assert!(formatted.contains("Antigravity"));
+        assert!(formatted.contains("Local AI"));
     }
 }

@@ -120,11 +120,12 @@ jobs:
             ```
             *(Make sure `~/.local/bin` is in your `$PATH`, or run `~/.local/bin/gemini-dock` directly. Linux runtime libraries: `libxkbcommon`, `libwayland-client` / `libX11` / `libxcb`, `libEGL` / `libGL`, and optional `zenity`/`kdialog` for native folder picker. For macOS or other architectures, build from source with `cargo build --release --bin gemini-dock`.)*
 
-            ### 3 Ways to Connect
+            ### Quick Connect
 
-            1. **Direct Official `GEMINI_API_KEY` (Recommended — zero Node.js, zero terminal)**: Paste a free API key from Google AI Studio in **Settings → Account & Backends** and connect directly to Google's official Gemini API.
-            2. **Free Google Account via Official Gemini CLI (`@google/gemini-cli`)**: Sign in with your Google Account via official OAuth (requires Node.js / `npm`).
-            3. **Local AI (Ollama / LM Studio / llama.cpp)**: 100% offline, zero Node.js required.
+            1. **Official `GEMINI_API_KEY` (#1 Recommended — Free Tier, Zero Terminal, Zero Node.js)**: Get a free API key at [Google AI Studio](https://aistudio.google.com/apikey), paste it in **Settings → Account & Backends** (or click the 1-click banner above a new chat), and connect directly to Google's official Gemini API.
+            2. **Local AI (Ollama / LM Studio / llama.cpp)**: 100% offline, zero Node.js required.
+            3. **Antigravity CLI (`agy`)**: Auto-detected when [Antigravity](https://antigravity.google) (`agy`) is installed.
+            4. **Official Gemini CLI (`@google/gemini-cli` — Vertex AI / Enterprise)**: Supported for Vertex AI / enterprise accounts or with `GEMINI_API_KEY` (requires Node.js / `npm`). *Note: Google ended individual Google OAuth ("Sign in with Google") for Gemini Code Assist — individual users should use `GEMINI_API_KEY`, Antigravity `agy`, or Local AI.*
 
             ### Verify Checksums
 
