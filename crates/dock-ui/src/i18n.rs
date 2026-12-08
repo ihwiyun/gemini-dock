@@ -2239,7 +2239,8 @@ static ZH_CN: Strings = Strings {
     web_external_tooltip: "在外部浏览器应用窗口中打开 gemini.google.com（并排对齐）",
     web_embedded_badge: "内置 WebView2",
     web_embedded_hero_title: "Gemini 网页（应用内置 · 无需 API 密钥 · 保持登录）",
-    web_embedded_hero_desc: "直接在本窗口内登录 gemini.google.com，一键将技能、规则、工作流与本地文件直接填入输入框。",
+    web_embedded_hero_desc:
+        "直接在本窗口内登录 gemini.google.com，一键将技能、规则、工作流与本地文件直接填入输入框。",
     web_embedded_start_btn: "立即开始 Gemini 网页 →",
     web_embedded_settings_title: "Gemini 网页（应用内置）",
     web_profile_dir_label: "持久登录配置目录",
@@ -2248,7 +2249,8 @@ static ZH_CN: Strings = Strings {
     input_placeholder_web_embedded: "输入任务、@文件或 /工作流 — 一键直接注入到 Gemini 输入框…",
     web_send_embedded_tooltip: "将技能、规则与 @文件组合并直接填入 Gemini 输入框",
     toast_web_prompt_injected: "已直接填入 Gemini 输入框 — 按 Enter 发送",
-    toast_web_prompt_injected_with_images: "已填入 Gemini 输入框 — 按 Enter 发送（图片请直接拖入窗口）",
+    toast_web_prompt_injected_with_images:
+        "已填入 Gemini 输入框 — 按 Enter 发送（图片请直接拖入窗口）",
     toast_web_embedded_fallback: "无法初始化内置 WebView2，已切换至外部浏览器应用模式",
     web_embedded_stage_title: "gemini.google.com 将直接在此窗口内运行",
     web_embedded_stage_desc: concat!(

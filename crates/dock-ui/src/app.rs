@@ -5218,8 +5218,8 @@ impl GeminiDockApp {
                     if avail_w >= 760.0 {
                         for wf in [WorkflowKind::Plan, WorkflowKind::Review, WorkflowKind::Fix] {
                             let active = self.active_workflows.contains(&wf);
-                            let resp = embedded_wf_chip(ui, wf.cmd(), active, p)
-                                .on_hover_text(wf.desc(s));
+                            let resp =
+                                embedded_wf_chip(ui, wf.cmd(), active, p).on_hover_text(wf.desc(s));
                             if resp.clicked() {
                                 toggled_wf = Some(wf);
                             }
@@ -5341,7 +5341,8 @@ impl GeminiDockApp {
             se: RADIUS_CARD,
         };
         ui.painter().rect_filled(rect, vp_rounding, p.bg_code_body);
-        ui.painter().rect_stroke(rect, vp_rounding, Stroke::new(1.0_f32, p.border_subtle));
+        ui.painter()
+            .rect_stroke(rect, vp_rounding, Stroke::new(1.0_f32, p.border_subtle));
 
         let blocked = self.is_webview_blocked(ctx);
         let ppp = ctx.pixels_per_point().max(1.0);
@@ -9108,7 +9109,9 @@ fn rect_to_physical_px(rect: Rect, pixels_per_point: f32) -> (i32, i32, u32, u32
 fn embedded_wf_chip(ui: &mut egui::Ui, label: &str, active: bool, p: Palette) -> egui::Response {
     let font = FontId::proportional(FONT_META);
     let fg = if active { p.accent } else { p.text_muted };
-    let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), fg);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font.clone(), fg);
     let w = galley.size().x + 14.0_f32;
     let h = 22.0_f32;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, h), Sense::click());
@@ -9129,8 +9132,11 @@ fn embedded_wf_chip(ui: &mut egui::Ui, label: &str, active: bool, p: Palette) ->
     } else {
         p.text_muted
     };
-    ui.painter().rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
-    let g = ui.painter().layout_no_wrap(label.to_string(), font, fg_draw);
+    ui.painter()
+        .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), font, fg_draw);
     ui.painter().galley(
         Pos2::new(
             rect.center().x - g.size().x * 0.5_f32,
@@ -11006,7 +11012,8 @@ fn removable_context_chip(
     } else {
         p.bg_surface
     };
-    ui.painter().rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
+    ui.painter()
+        .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
     if accented {
         ui.painter().rect_stroke(
             rect,
@@ -11211,7 +11218,8 @@ fn workflow_chip(
     } else {
         p.bg_surface
     };
-    ui.painter().rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
+    ui.painter()
+        .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
     if active {
         ui.painter().rect_stroke(
             rect,
@@ -11436,7 +11444,8 @@ fn send_btn(ui: &mut egui::Ui, enabled: bool, tooltip: &str, p: Palette) -> egui
         p.accent
     };
     let fg = if enabled { p.on_accent } else { p.text_muted };
-    ui.painter().rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
+    ui.painter()
+        .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
     let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(14.0));
     icons::paint_icon(ui.painter(), icon_rect, Icon::Send, fg);
     resp.on_hover_text(tooltip)

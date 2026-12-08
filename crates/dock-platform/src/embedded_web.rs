@@ -450,7 +450,9 @@ mod tests {
             );
         }
 
-        assert!(is_http_or_https_url("https://github.com/ihwiyun/gemini-dock"));
+        assert!(is_http_or_https_url(
+            "https://github.com/ihwiyun/gemini-dock"
+        ));
         assert!(is_http_or_https_url("http://localhost:8080"));
         assert!(!is_http_or_https_url("javascript:void(0)"));
         assert!(!is_http_or_https_url("about:blank"));
