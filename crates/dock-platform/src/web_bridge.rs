@@ -1216,9 +1216,8 @@ mod win {
             };
             let target_tid = GetWindowThreadProcessId(hwnd, core::ptr::null_mut());
 
-            let attached_fg = fg_tid != 0
-                && fg_tid != cur_tid
-                && AttachThreadInput(cur_tid, fg_tid, 1) != 0;
+            let attached_fg =
+                fg_tid != 0 && fg_tid != cur_tid && AttachThreadInput(cur_tid, fg_tid, 1) != 0;
             let attached_target = target_tid != 0
                 && target_tid != cur_tid
                 && target_tid != fg_tid

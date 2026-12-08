@@ -2095,7 +2095,8 @@ static ZH_CN: Strings = Strings {
     web_record_reply_tooltip: "从剪贴板导入 Gemini 的回复到本地会话和全文检索历史",
     web_bar_hint: "Gemini 网页桥接",
     toast_web_prompt_copied: "已复制 · 在 Gemini 网页窗口按 Ctrl+V 粘贴",
-    toast_web_prompt_copied_with_images: "已复制 · 在 Gemini 网页按 Ctrl+V 粘贴（图片请直接拖入窗口）",
+    toast_web_prompt_copied_with_images:
+        "已复制 · 在 Gemini 网页按 Ctrl+V 粘贴（图片请直接拖入窗口）",
     toast_web_reply_saved: "已将 Gemini 回复保存到本地历史",
     toast_web_reply_empty: "剪贴板为空 — 请先复制 Gemini 的回复",
     toast_web_reply_same_as_prompt: "请先点击 Gemini 回复下方的“复制”按钮",

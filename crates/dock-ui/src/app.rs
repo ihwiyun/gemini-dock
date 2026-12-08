@@ -1973,7 +1973,10 @@ impl GeminiDockApp {
                 BgResult::BrowserDetected { name } => {
                     self.detected_browser_name = name;
                 }
-                BgResult::WebLaunchDone { result, auto_copied } => match result {
+                BgResult::WebLaunchDone {
+                    result,
+                    auto_copied,
+                } => match result {
                     Ok(res) => {
                         if let Some(handle) = res.handle {
                             self.cached_web_window = Some(handle);
@@ -2697,7 +2700,10 @@ impl GeminiDockApp {
         let egui_ctx = self.egui_ctx.clone();
         self.rt.spawn_blocking(move || {
             let result = launch_or_focus_gemini_web(dock_hwnd, SIDEBAR_DOCK_WIDTH, cached, None);
-            let _ = tx.send(BgResult::WebLaunchDone { result, auto_copied });
+            let _ = tx.send(BgResult::WebLaunchDone {
+                result,
+                auto_copied,
+            });
             egui_ctx.request_repaint();
         });
     }
@@ -2714,7 +2720,10 @@ impl GeminiDockApp {
                 if !focus_web_window(handle) {
                     let result =
                         launch_or_focus_gemini_web(dock_hwnd, SIDEBAR_DOCK_WIDTH, None, None);
-                    let _ = tx.send(BgResult::WebLaunchDone { result, auto_copied });
+                    let _ = tx.send(BgResult::WebLaunchDone {
+                        result,
+                        auto_copied,
+                    });
                     egui_ctx.request_repaint();
                 }
             });
@@ -11921,7 +11930,10 @@ mod tests {
         app.last_web_bundle = Some("[REQUEST]\nExplain ownership".to_string());
 
         // Reject empty clipboard
-        assert_eq!(app.record_gemini_web_reply_text("   "), RecordReplyOutcome::Empty);
+        assert_eq!(
+            app.record_gemini_web_reply_text("   "),
+            RecordReplyOutcome::Empty
+        );
 
         // Reject accidentally pasting back the sent prompt bundle
         assert_eq!(
@@ -11936,7 +11948,10 @@ mod tests {
             RecordReplyOutcome::Saved
         );
         assert_eq!(app.swarm.active_worker().messages.len(), 1);
-        assert_eq!(app.swarm.active_worker().messages[0].role, MessageRole::Assistant);
+        assert_eq!(
+            app.swarm.active_worker().messages[0].role,
+            MessageRole::Assistant
+        );
         assert_eq!(
             app.swarm.active_worker().messages[0].content,
             "Ownership guarantees memory safety."
