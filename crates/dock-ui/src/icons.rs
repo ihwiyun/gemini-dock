@@ -48,6 +48,8 @@ pub enum Icon {
     Moon,
     Key,
     User,
+    PanelLeft,
+    FileText,
 }
 
 /// Paints the original `gemini-dock` geometric sidebar-dock brand mark into `rect`.
@@ -59,14 +61,14 @@ pub fn draw_brand_mark(painter: &Painter, rect: Rect) {
     let sq = Rect::from_center_size(rect.center(), Vec2::splat(side));
     let rounding = Rounding::same((side * 0.24).max(3.0));
 
-    // Matte obsidian squircle base & subtle graphite hairline border
-    let base_bg = Color32::from_rgb(0x11, 0x14, 0x1B);
-    let base_border = Color32::from_rgb(0x28, 0x30, 0x44);
+    // Matte obsidian squircle base & subtle graphite hairline edge
+    let base_bg = Color32::from_rgb(0x0F, 0x11, 0x15);
+    let base_border = Color32::from_rgb(0x26, 0x2B, 0x36);
     painter.rect(
         sq,
         rounding,
         base_bg,
-        Stroke::new((side * 0.045).clamp(0.9, 1.8), base_border),
+        Stroke::new((side * 0.045_f32).clamp(0.9_f32, 1.8_f32), base_border),
     );
 
     // Inner subtle workspace prompt lines on the left half
@@ -74,8 +76,8 @@ pub fn draw_brand_mark(painter: &Painter, rect: Rect) {
     let inner = sq.shrink(pad);
     let bar_h = (side * 0.075).max(1.2);
     let bar_r = Rounding::same(bar_h * 0.5);
-    let line_col = Color32::from_rgb(0x52, 0x5E, 0x74);
-    let line_dim = Color32::from_rgb(0x36, 0x40, 0x54);
+    let line_col = Color32::from_rgb(0x6B, 0x72, 0x80);
+    let line_dim = Color32::from_rgb(0x34, 0x3C, 0x4B);
 
     let left_x = inner.left() + inner.width() * 0.02;
     let line1 = Rect::from_min_size(
@@ -101,8 +103,8 @@ pub fn draw_brand_mark(painter: &Painter, rect: Rect) {
         Pos2::new(inner.right(), inner.bottom()),
     );
     let dock_r = Rounding::same((side * 0.11).max(2.0));
-    let cobalt = Color32::from_rgb(0x5B, 0x8D, 0xEF);
-    let cobalt_hi = Color32::from_rgb(0x81, 0xA9, 0xF8);
+    let cobalt = Color32::from_rgb(0x4C, 0x82, 0xF7);
+    let cobalt_hi = Color32::from_rgb(0x7E, 0xA8, 0xFC);
     painter.rect_filled(dock_rect, dock_r, cobalt);
 
     // Subtle upper highlight bar inside the cobalt dock column
@@ -125,11 +127,11 @@ pub fn brand_mark_widget(ui: &mut Ui, size: f32) -> Response {
     response
 }
 
-/// Renders a borderless ghost icon button with Antigravity hover/active styling.
+/// Renders a borderless ghost icon button with clean tonal hover/active styling.
 ///
-/// - Rest: transparent background, zero border, muted secondary icon.
-/// - Active: soft accent tint + crisp 3px cobalt left bar + accent icon.
-/// - Hover: subtle elevated surface (`#C42B1C` solid red when `danger_hover` is true).
+/// - Rest: transparent background, zero border (`Stroke::NONE`), secondary icon.
+/// - Active: soft accent tint + accent icon, zero border.
+/// - Hover: subtle elevated tonal surface (`#C42B1C` when `danger_hover` is true).
 pub fn ghost_icon_button(
     ui: &mut Ui,
     icon: Icon,
@@ -167,17 +169,7 @@ pub fn ghost_icon_button(
         };
 
         if bg != Color32::TRANSPARENT {
-            painter.rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
-        }
-
-        // Crisp 3px cobalt active indicator bar along the left edge
-        if active && !danger_hover {
-            let bar_h = (rect.height() * 0.52).clamp(10.0, 20.0);
-            let bar = Rect::from_min_size(
-                Pos2::new(rect.left(), rect.center().y - bar_h * 0.5),
-                Vec2::new(3.0, bar_h),
-            );
-            painter.rect_filled(bar, Rounding::same(2.0), p.accent);
+            painter.rect(rect, Rounding::same(RADIUS_BTN), bg, Stroke::NONE);
         }
 
         let icon_side = (size * 0.54).clamp(11.0, 20.0);
@@ -586,6 +578,31 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 pt(0.82, 0.84),
             ];
             painter.add(Shape::line(shoulders, stroke));
+        }
+
+        Icon::PanelLeft => {
+            // Clean collapsible left sidebar toggle (outer frame + vertical rail split)
+            let r = Rounding::same((side * 0.12).max(1.5));
+            painter.rect_stroke(sub_rect(0.14, 0.18, 0.86, 0.82), r, stroke);
+            painter.line_segment([pt(0.38, 0.18), pt(0.38, 0.82)], stroke);
+        }
+
+        Icon::FileText => {
+            // Crisp document with folded dog-ear corner + 2 text lines (AGENTS.md / Rules)
+            let doc = vec![
+                pt(0.22, 0.14),
+                pt(0.58, 0.14),
+                pt(0.78, 0.34),
+                pt(0.78, 0.86),
+                pt(0.22, 0.86),
+            ];
+            painter.add(Shape::closed_line(doc, stroke));
+            painter.add(Shape::line(
+                vec![pt(0.58, 0.14), pt(0.58, 0.34), pt(0.78, 0.34)],
+                thin,
+            ));
+            painter.line_segment([pt(0.34, 0.52), pt(0.66, 0.52)], thin);
+            painter.line_segment([pt(0.34, 0.68), pt(0.58, 0.68)], thin);
         }
     }
 }

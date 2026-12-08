@@ -69,10 +69,10 @@ Most desktop AI apps ship an entire bundled browser just to show a chat sidebar,
 ## Highlights
 
 - **Calm Dark & Light Themes**: Toggle between crisp Light and matte Dark themes in one click, with readable syntax-tinted code blocks and instant **Copy** buttons.
-- **Guided Official Sign-In & 3 Backends**: Connect Google's official **Gemini CLI (`gemini`)** with a guided 1-click terminal sign-in flow, use **Antigravity CLI (`agy`)**, or point to any **local OpenAI-compatible AI** (Ollama, LM Studio, llama.cpp) with live connection testing and automatic rate-limit fallback.
-- **Smart `@` & `/` Context**: Type `@` to attach project files, skills, `@clipboard`, or `@git_diff`; type `/` for quick commands and discovered skills. Paste screenshots directly with `Ctrl+V` or press `Ctrl+Shift+E` for a 1-second error + diff snap.
-- **Pre-Send Secret Guard & 1-Click Undo**: Automatically catches accidentally pasted API keys or tokens before sending and masks them in one click. File edits show a visual diff preview with **1-click Undo**.
-- **Instant Local Search (`Ctrl+K`)**: Search past conversations and workspace files together in milliseconds — stored 100% locally on your machine.
+- **Built-In Slash Workflows**: Type `/` to launch session-driven workflows — `/swarm` (dynamically splits complex tasks into right-sized parallel subtasks rather than rigid fixed slots), `/boost` (deep-thinking mode), `/plan` (step-by-step planning), `/grill-me` (interactive design interview), `/review` (instant diff review), and `/fix` (error + diff diagnosis).
+- **1-Click Install & Sign-In + 3 Backends**: Connect Google's official **Gemini CLI (`gemini`)** with automatic CLI detection (no manual PATH hunting) and 1-click **Install & Sign in**, use **Antigravity CLI (`agy`)**, or point to any **local OpenAI-compatible AI** (Ollama, LM Studio, llama.cpp) with live connection testing and automatic rate-limit fallback.
+- **Opt-In Agent Auto-Edit + Secret Guard**: Runs in safe **Read / Suggest** mode by default, or toggle **Auto-Edit** to let official Gemini CLI edit local files directly — backed by an automatic Git checkpoint, visual Diff preview, and **1-click Undo**. Pre-send Secret Guard catches and masks accidentally pasted API keys or tokens in one click.
+- **Smart `@` Context, `Ctrl+V` Screenshots & `Ctrl+K` Local Search**: Type `@` to attach project files, skills, `@clipboard`, or `@git_diff`; paste screenshots with `Ctrl+V`; press `Ctrl+Shift+E` for a 1-second error + diff snap; search past chats and project files locally in milliseconds with `Ctrl+K`.
 - **Focus & Fullscreen Friendly + 5 Languages**: Background tasks never steal window focus, "Always on top" steps aside automatically for fullscreen games or videos, and the interface adapts to **English, 한국어, 日本語, 简体中文, and Español**.
 
 ---
@@ -107,7 +107,7 @@ Already using **Antigravity** or **Claude Code**? `gemini-dock` fits right into 
      ```
    - **Or Portable Download**: Grab **`gemini-dock-windows-x86_64.exe`** or **`gemini-dock-linux-x86_64`** (with `SHA256SUMS.txt`) from the [Latest Release](https://github.com/ihwiyun/gemini-dock/releases/latest).
 2. **Launch & Connect (Guided Setup)**: Open `gemini-dock` and click the top backend indicator or open **Settings → Account & Backends**:
-   - **Google Gemini (Recommended)**: Follow the 1-click guided setup to install and sign in through Google's official CLI (`npm install -g @google/gemini-cli && gemini`) — your credentials stay strictly inside Google's official CLI.
+   - **Google Gemini (Recommended)**: Click **Install & Sign in** (or **Sign in via Official Gemini CLI** if already installed) — `gemini-dock` detects common CLI locations automatically with no manual PATH hunting, and your credentials stay strictly inside Google's official CLI.
    - **Antigravity CLI (`agy`)**: Auto-detected if already installed, with a 1-click **Test Connection** check.
    - **Local AI**: Enter your local server URL (e.g. `http://127.0.0.1:11434/v1` for Ollama or `http://127.0.0.1:1234/v1` for LM Studio) and click **Test Connection**.
 3. **Summon Anywhere**: Press **`Alt + Space`** anytime to show or hide `gemini-dock` beside your active window.
@@ -132,7 +132,7 @@ On Linux, install GTK/Wayland/X11 development packages first (see [`.github/work
 | :--- | :--- |
 | **`Alt + Space`** | Show or hide `gemini-dock` from anywhere *(customizable in Settings)* |
 | **`@`** | Attach workspace files, skills, `@clipboard`, or `@git_diff` |
-| **`/`** | Quick commands (`/find`, `/undo`, `/model`, `/compact`, `/lang`, `/clear`) & discovered skills |
+| **`/`** | Built-in workflows (`/swarm`, `/boost`, `/plan`, `/grill-me`, `/review`, `/fix`), commands (`/find`, `/undo`, `/model`, `/lang`, `/clear`) & discovered skills |
 | **`Ctrl + K`** | Search past local chats and project files instantly |
 | **`Ctrl + V`** | Paste a screenshot directly from your clipboard |
 | **`Ctrl + Shift + E`** | 1-second Error Snap (attaches clipboard error + current `git diff`) |

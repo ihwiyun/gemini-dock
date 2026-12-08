@@ -69,10 +69,10 @@ La mayoría de las aplicaciones de escritorio de IA empaquetan un navegador web 
 ## Características Destacadas
 
 - **Temas Claro y Oscuro**: Alterna entre un tema claro nítido y un tema oscuro sereno en un clic, con bloques de código resaltados y botón **Copiar** instantáneo.
-- **Inicio de Sesión Oficial Guiado y 3 Motores**: Conecta la CLI oficial de **Google Gemini (`gemini`)** con configuración guiada en un clic, usa **Antigravity CLI (`agy`)** o apunta a tu **IA local compatible con OpenAI** (Ollama, LM Studio, llama.cpp) con prueba de conexión en vivo y respaldo automático ante límites de cuota.
-- **Entrada Inteligente con `@` y `/`**: Escribe `@` para adjuntar archivos del proyecto, habilidades, `@clipboard` o `@git_diff`; escribe `/` para comandos rápidos y habilidades detectadas. Pega capturas con `Ctrl+V` o usa `Ctrl+Shift+E` para capturar un error y su `git diff` al instante.
-- **Escudo de Secretos y Deshacer en 1 Clic**: Detecta claves API o tokens pegados por accidente antes de enviarlos y los enmascara en un clic. Los cambios en archivos muestran una vista Diff con **Deshacer en 1 clic**.
-- **Búsqueda Local Instantánea (`Ctrl+K`)**: Busca conversaciones pasadas y archivos del proyecto en milisegundos, todo guardado localmente en tu equipo.
+- **Flujos Integrados con `/`**: Escribe `/` para lanzar flujos guiados por sesión — `/swarm` (divide tareas complejas dinámicamente en subtareas paralelas a medida, sin ranuras fijas), `/boost` (modo de razonamiento profundo), `/plan` (plan paso a paso), `/grill-me` (entrevista interactiva de diseño), `/review` (revisión automática de cambios) y `/fix` (diagnóstico rápido de errores + diff).
+- **Instalación e Inicio de Sesión en 1 Clic + 3 Motores**: Detecta automáticamente la CLI oficial de **Google Gemini (`gemini`)** sin buscar manualmente en tu PATH y ofrece **Instalar e iniciar sesión** en 1 clic; también soporta **Antigravity CLI (`agy`)** y cualquier **IA local compatible con OpenAI** (Ollama, LM Studio, llama.cpp) con prueba de conexión y respaldo automático.
+- **Modo Opcional Auto-Edit + Escudo de Secretos**: Funciona en modo seguro **Lectura / Sugerencia** por defecto, o activa **Auto-Edit** para permitir que la CLI oficial de Gemini edite archivos locales directamente con punto de control Git automático, vista Diff y **Deshacer en 1 clic**. El Escudo de Secretos detecta y enmascara claves API antes de enviar.
+- **Contexto `@`, Capturas `Ctrl+V` y Búsqueda Local `Ctrl+K`**: Usa `@` para adjuntar archivos, habilidades, `@clipboard` o `@git_diff`; pega capturas con `Ctrl+V` o usa `Ctrl+Shift+E` para adjuntar error + `git diff` en 1 segundo; busca chats y código local al instante con `Ctrl+K`.
 - **Amigable con tu Enfoque y Pantalla Completa + 5 Idiomas**: Las tareas en segundo plano nunca roban el foco, "Siempre visible" se aparta automáticamente durante juegos o vídeos a pantalla completa y soporta **Español, English, 한국어, 日本語 y 简体中文**.
 
 ---
@@ -107,7 +107,7 @@ La mayoría de las aplicaciones de escritorio de IA empaquetan un navegador web 
      ```
    - **O Descarga Portátil**: Obtén **`gemini-dock-windows-x86_64.exe`** o **`gemini-dock-linux-x86_64`** (con `SHA256SUMS.txt`) desde el [Último Lanzamiento](https://github.com/ihwiyun/gemini-dock/releases/latest).
 2. **Inicia y Conecta (Configuración Guiada)**: Abre `gemini-dock` y haz clic en el indicador superior de motor o en **Ajustes → Cuenta y Motores**:
-   - **Google Gemini (Recomendado)**: Sigue la guía en un clic para instalar e iniciar sesión mediante la CLI oficial de Google (`npm install -g @google/gemini-cli && gemini`) — tus credenciales permanecen únicamente dentro de la CLI oficial.
+   - **Google Gemini (Recomendado)**: Haz clic en **Instalar e iniciar sesión** (o **Iniciar sesión con Gemini CLI oficial** si ya está instalada) — detecta rutas habituales automáticamente sin buscar en tu PATH y tus credenciales permanecen únicamente dentro de la CLI oficial.
    - **Antigravity CLI (`agy`)**: Se detecta automáticamente si está instalada, con botón de **Probar conexión**.
    - **IA Local**: Introduce la URL de tu servidor local (p. ej. `http://127.0.0.1:11434/v1` para Ollama o `http://127.0.0.1:1234/v1` para LM Studio) y pulsa **Probar conexión**.
 3. **Invoca en Cualquier Momento**: Pulsa **`Alt + Space`** cuando quieras para mostrar u ocultar `gemini-dock` junto a tu ventana activa.
@@ -132,7 +132,7 @@ En Linux, instala primero los paquetes de desarrollo de GTK/Wayland/X11 (consult
 | :--- | :--- |
 | **`Alt + Space`** | Mostrar u ocultar `gemini-dock` desde cualquier lugar *(personalizable en Ajustes)* |
 | **`@`** | Adjuntar archivos del proyecto, habilidades, `@clipboard` o `@git_diff` |
-| **`/`** | Comandos rápidos (`/find`, `/undo`, `/model`, `/compact`, `/lang`, `/clear`) y habilidades |
+| **`/`** | Flujos integrados (`/swarm`, `/boost`, `/plan`, `/grill-me`, `/review`, `/fix`), comandos (`/find`, `/undo`, `/model`, `/lang`, `/clear`) y habilidades |
 | **`Ctrl + K`** | Buscar al instante en conversaciones pasadas y archivos locales |
 | **`Ctrl + V`** | Pegar una captura de pantalla directamente desde el portapapeles |
 | **`Ctrl + Shift + E`** | Captura de error en 1 segundo (adjunta el error del portapapeles + `git diff` actual) |

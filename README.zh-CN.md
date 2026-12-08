@@ -69,10 +69,10 @@
 ## 核心亮点
 
 - **清爽浅色与深色主题**：一键切换高对比度浅色与柔和深色主题，内置清晰语法高亮代码卡片和一键**复制**按钮。
-- **引导式官方登录与 3 后端自动回退**：提供 Google 官方 **Gemini CLI（`gemini`）** 一键引导登录，支持 **Antigravity CLI（`agy`）** 与任意**本地 OpenAI 兼容 AI**（Ollama、LM Studio、llama.cpp），支持实时连接测试和限流自动回退。
-- **智能 `@` 与 `/` 上下文**：输入 `@` 附加项目文件、技能、`@clipboard` 或 `@git_diff`；输入 `/` 快速执行命令与技能。支持 `Ctrl+V` 直接粘贴截图，或按 `Ctrl+Shift+E` 1 秒附加报错与代码差异。
-- **发送前密钥卫士与一键撤销**：发送前自动识别误贴的 API 密钥或令牌并一键脱敏；文件改动附带可视化 Diff 预览与**一键撤销（Undo）**。
-- **毫秒级本地检索（`Ctrl+K`）**：同时搜索历史对话与本地项目文件，所有记录 100% 存储在你的电脑本地。
+- **内置斜杠工作流**：输入 `/` 即可启动会话驱动工作流 —— `/swarm`（按任务规模动态拆分并行子任务，告别僵硬固定槽位）、`/boost`（深度思考模式）、`/plan`（分步方案规划）、`/grill-me`（交互式设计访谈）、`/review`（自动附带差异评审）以及 `/fix`（报错与差异定位修复）。
+- **一键安装与官方登录 + 3 后端自动回退**：无需手动折腾 PATH，自动识别 Google 官方 **Gemini CLI（`gemini`）** 并支持一键**安装并登录**；同时支持 **Antigravity CLI（`agy`）** 与任意**本地 OpenAI 兼容 AI**（Ollama、LM Studio、llama.cpp）实时连接测试和限流自动回退。
+- **可选代理自动编辑（Auto-Edit）与密钥卫士**：默认处于安全的**只读 / 建议**模式；按需开启 **Auto-Edit** 即可让官方 Gemini CLI 直接编辑本地文件，并自动创建 Git 检查点、展示可视化 Diff 及**一键撤销（Undo）**。发送前密钥卫士可一键脱敏误贴的 API 密钥或令牌。
+- **智能 `@` 上下文、`Ctrl+V` 截图与 `Ctrl+K` 本地检索**：输入 `@` 附加项目文件、技能、`@clipboard` 或 `@git_diff`；`Ctrl+V` 直接粘贴截图、`Ctrl+Shift+E` 1 秒附加报错与代码差异；`Ctrl+K` 毫秒级检索本地聊天记录与代码。
 - **不抢焦点、兼容全屏 + 5 国语言**：后台命令不抢占窗口焦点，运行全屏游戏或视频时“窗口置顶”自动退让；内置 **简体中文、English、한국어、日本語、Español**。
 
 ---
@@ -107,7 +107,7 @@
      ```
    - **或下载便携单文件**：从 [最新发布页](https://github.com/ihwiyun/gemini-dock/releases/latest)获取 **`gemini-dock-windows-x86_64.exe`** 或 **`gemini-dock-linux-x86_64`**（附带 `SHA256SUMS.txt` 校验文件）。
 2. **启动并连接（引导式配置）**：打开 `gemini-dock`，点击顶部后端状态或进入 **设置 → 账号与后端**：
-   - **Google Gemini（推荐）**：跟随一键引导安装并通过 Google 官方 CLI 登录（`npm install -g @google/gemini-cli && gemini`）——你的凭据仅保留在 Google 官方 CLI 内部。
+   - **Google Gemini（推荐）**：点击**安装并登录**（若已安装则点击**通过官方 Gemini CLI 登录**）——自动探测常见 CLI 安装路径，无需手动排查 PATH，凭据仅保留在 Google 官方 CLI 内部。
    - **Antigravity CLI（`agy`）**：若已安装将自动识别，点击**测试连接**即可验证。
    - **本地 AI**：填写本地服务地址（如 Ollama `http://127.0.0.1:11434/v1` 或 LM Studio `http://127.0.0.1:1234/v1`）并点击**测试连接**。
 3. **随时呼出**：在任意窗口按 **`Alt + Space`** 即可呼出或收起 `gemini-dock`。
@@ -132,7 +132,7 @@ Linux 用户请先安装 GTK/Wayland/X11 开发依赖（完整 `apt` 包列表�
 | :--- | :--- |
 | **`Alt + Space`** | 全局呼出或隐藏 `gemini-dock` *（可在设置中自定义）* |
 | **`@`** | 附加工作区文件、技能、`@clipboard` 或 `@git_diff` |
-| **`/`** | 快捷命令（`/find`、`/undo`、`/model`、`/compact`、`/lang`、`/clear`）与已发现技能 |
+| **`/`** | 内置工作流（`/swarm`、`/boost`、`/plan`、`/grill-me`、`/review`、`/fix`）、快捷命令（`/find`、`/undo`、`/model`、`/lang`、`/clear`）与已发现技能 |
 | **`Ctrl + K`** | 即时搜索历史聊天记录与本地项目文件 |
 | **`Ctrl + V`** | 直接粘贴剪贴板截图 |
 | **`Ctrl + Shift + E`** | 1 秒报错快拍（自动附加剪贴板报错与当前 `git diff`） |

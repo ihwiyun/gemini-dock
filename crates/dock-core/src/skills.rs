@@ -322,6 +322,139 @@ impl McpRegistry {
     }
 }
 
+/// Maximum byte length read from any single project/global rule file (`16 KiB`).
+pub const MAX_AGENT_RULE_BYTES: usize = 16 * 1024;
+
+const TRUNCATED_SUFFIX: &str = "\n...[truncated]";
+
+/// Discovered workspace or global instruction file (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentRuleEntry {
+    pub filename: String,
+    pub path: PathBuf,
+    pub source: String,
+    pub content: String,
+}
+
+fn read_utf8_capped(path: &Path, max_bytes: usize) -> Option<String> {
+    use std::io::Read;
+
+    let file = std::fs::File::open(path).ok()?;
+    let mut buf = Vec::new();
+    let limit = (max_bytes as u64).saturating_add(4);
+    file.take(limit).read_to_end(&mut buf).ok()?;
+
+    let truncated = buf.len() > max_bytes;
+    let raw = match std::str::from_utf8(&buf) {
+        Ok(s) => s,
+        Err(err) => {
+            let valid = err.valid_up_to();
+            if valid + 4 < buf.len() {
+                return None;
+            }
+            std::str::from_utf8(&buf[..valid]).ok()?
+        }
+    };
+
+    let normalized = raw.replace("\r\n", "\n");
+    let trimmed = normalized.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    if !truncated && trimmed.len() <= max_bytes {
+        return Some(trimmed.to_string());
+    }
+
+    let cap = max_bytes.saturating_sub(TRUNCATED_SUFFIX.len());
+    let mut end = cap.min(trimmed.len());
+    while end > 0 && !trimmed.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut out = trimmed[..end].trim_end().to_string();
+    out.push_str(TRUNCATED_SUFFIX);
+    Some(out)
+}
+
+/// Discovers project and global agent instruction files read-only.
+///
+/// Scans workspace `AGENTS.md`, `AGENT.md`, `GEMINI.md`, `CLAUDE.md`, `.gemini/GEMINI.md`,
+/// `.claude/CLAUDE.md`, plus global `~/.gemini/GEMINI.md`, `~/.claude/CLAUDE.md`, and
+/// `~/.agents/AGENTS.md`. Each file is capped safely at 16 KiB on a UTF-8 boundary.
+pub fn discover_agent_rules(workspace_root: &Path, home_dir: Option<&Path>) -> Vec<AgentRuleEntry> {
+    let ws_gemini = workspace_root.join(".gemini").join("GEMINI.md");
+    let ws_claude = workspace_root.join(".claude").join("CLAUDE.md");
+    let mut candidates: Vec<(&'static str, PathBuf, &'static str)> = vec![
+        ("AGENTS.md", workspace_root.join("AGENTS.md"), "Project"),
+        ("AGENT.md", workspace_root.join("AGENT.md"), "Project"),
+        ("GEMINI.md", workspace_root.join("GEMINI.md"), "Project"),
+        ("CLAUDE.md", workspace_root.join("CLAUDE.md"), "Project"),
+        (".gemini/GEMINI.md", ws_gemini, "Project"),
+        (".claude/CLAUDE.md", ws_claude, "Project"),
+    ];
+
+    if let Some(home) = home_dir {
+        let g_gemini = home.join(".gemini").join("GEMINI.md");
+        let g_claude = home.join(".claude").join("CLAUDE.md");
+        let g_agents = home.join(".agents").join("AGENTS.md");
+        candidates.push(("GEMINI.md", g_gemini, "Gemini"));
+        candidates.push(("CLAUDE.md", g_claude, "Claude"));
+        candidates.push(("AGENTS.md", g_agents, "Agents"));
+    }
+
+    let mut seen = std::collections::HashSet::new();
+    let mut rules = Vec::new();
+    for (filename, path, source) in candidates {
+        if !path.is_file() {
+            continue;
+        }
+        let dedup_key = path.canonicalize().unwrap_or_else(|_| path.clone());
+        if !seen.insert(dedup_key) {
+            continue;
+        }
+        if let Some(content) = read_utf8_capped(&path, MAX_AGENT_RULE_BYTES) {
+            rules.push(AgentRuleEntry {
+                filename: filename.to_string(),
+                path,
+                source: source.to_string(),
+                content,
+            });
+        }
+    }
+    rules
+}
+
+/// Formats enabled project/global rule files and active skills into a single system context block.
+/// Returns an empty `String` if neither rules nor skills contain active instructions.
+pub fn format_active_context(rules: &[AgentRuleEntry], active_skills: &[&SkillEntry]) -> String {
+    let mut sections: Vec<String> = Vec::new();
+    for rule in rules {
+        let body = rule.content.trim();
+        if body.is_empty() {
+            continue;
+        }
+        let entry = format!("## Rule: {} ({})\n{}", rule.filename, rule.source, body);
+        sections.push(entry);
+    }
+    for skill in active_skills {
+        let body = if skill.body.trim().is_empty() {
+            skill.description.trim()
+        } else {
+            skill.body.trim()
+        };
+        if body.is_empty() {
+            continue;
+        }
+        let origin = skill.source_origin();
+        let entry = format!("## Skill: {} ({})\n{}", skill.name, origin, body);
+        sections.push(entry);
+    }
+    if sections.is_empty() {
+        return String::new();
+    }
+    format!("[PROJECT RULES & SKILLS]\n\n{}", sections.join("\n\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -482,5 +615,75 @@ mod tests {
         assert_eq!(find_mcp("agy-docs").as_deref(), Some("Antigravity"));
         assert_eq!(find_mcp("claude-fs").as_deref(), Some("Claude"));
         assert_eq!(find_mcp("ws-db").as_deref(), Some("Project"));
+    }
+
+    #[test]
+    fn discovers_workspace_and_global_agent_rules_with_utf8_cap() {
+        let fake_home = tempdir().expect("home");
+        let fake_ws = tempdir().expect("ws");
+        let ws = fake_ws.path();
+        let home = fake_home.path();
+
+        std::fs::write(ws.join("AGENTS.md"), "Use Rust 2021.\n").expect("write");
+        std::fs::write(ws.join("GEMINI.md"), "Follow Gemini.\n").expect("write");
+        std::fs::write(ws.join("CLAUDE.md"), "Keep diffs small.\n").expect("write");
+        // Empty file must be skipped.
+        std::fs::write(ws.join("AGENT.md"), "   \n\t ").expect("write");
+
+        let ws_gemini = ws.join(".gemini");
+        std::fs::create_dir_all(&ws_gemini).expect("mkdir ws .gemini");
+        let huge_korean = "규칙".repeat(5_000); // 30,000 bytes > 16 KiB
+        std::fs::write(ws_gemini.join("GEMINI.md"), &huge_korean).expect("write");
+
+        let home_claude = home.join(".claude");
+        std::fs::create_dir_all(&home_claude).expect("mkdir home .claude");
+        std::fs::write(home_claude.join("CLAUDE.md"), "Global Claude.\n").expect("write");
+
+        let home_agents = home.join(".agents");
+        std::fs::create_dir_all(&home_agents).expect("mkdir home .agents");
+        std::fs::write(home_agents.join("AGENTS.md"), "Global Agents.\n").expect("write");
+
+        let rules = discover_agent_rules(ws, Some(home));
+        assert_eq!(rules.len(), 6);
+        let has_rule =
+            |name: &str, src: &str| rules.iter().any(|r| r.filename == name && r.source == src);
+        assert!(has_rule("AGENTS.md", "Project"));
+        assert!(has_rule("GEMINI.md", "Project"));
+        assert!(has_rule("CLAUDE.md", "Project"));
+        assert!(has_rule("CLAUDE.md", "Claude"));
+        assert!(has_rule("AGENTS.md", "Agents"));
+
+        let capped = rules
+            .iter()
+            .find(|r| r.filename == ".gemini/GEMINI.md")
+            .expect("capped rule present");
+        assert!(capped.content.len() <= MAX_AGENT_RULE_BYTES);
+        assert!(capped.content.ends_with("...[truncated]"));
+    }
+
+    #[test]
+    fn format_active_context_includes_rules_and_skills_or_empty() {
+        assert!(format_active_context(&[], &[]).is_empty());
+
+        let rule = AgentRuleEntry {
+            filename: "AGENTS.md".to_string(),
+            path: PathBuf::from("AGENTS.md"),
+            source: "Project".to_string(),
+            content: "Always run cargo test.".to_string(),
+        };
+        let skill = SkillEntry {
+            name: "rust-review".to_string(),
+            description: "Strict Rust review".to_string(),
+            body: "Check ownership and clippy warnings.".to_string(),
+            source_path: PathBuf::from(".gemini/skills/rust-review/SKILL.md"),
+            source: "Project".to_string(),
+        };
+
+        let formatted = format_active_context(&[rule], &[&skill]);
+        assert!(formatted.starts_with("[PROJECT RULES & SKILLS]"));
+        assert!(formatted.contains("AGENTS.md (Project)"));
+        assert!(formatted.contains("Always run cargo test."));
+        assert!(formatted.contains("rust-review (Project)"));
+        assert!(formatted.contains("Check ownership and clippy warnings."));
     }
 }

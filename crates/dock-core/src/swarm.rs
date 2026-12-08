@@ -174,6 +174,215 @@ impl FileLockTable {
     }
 }
 
+/// Alias for `SwarmManager` used by session-driven dynamic swarm orchestration.
+pub type SwarmOrchestrator = SwarmManager;
+
+struct SubtaskFacet {
+    role: &'static str,
+    focus: &'static str,
+    keywords_en: &'static str,
+    keywords_i18n: &'static str,
+}
+
+impl SubtaskFacet {
+    fn matches(&self, lower: &str) -> bool {
+        self.keywords_en
+            .split_whitespace()
+            .chain(self.keywords_i18n.split_whitespace())
+            .any(|kw| contains_keyword(lower, kw))
+    }
+}
+
+const SUBTASK_FACETS: &[SubtaskFacet] = &[
+    SubtaskFacet {
+        role: "Architect",
+        focus: "Outline the architecture, interfaces, and key design trade-offs.",
+        keywords_en: "architect design plan schema structure interface",
+        keywords_i18n: "설계 아키텍처 구조 設計 架构 diseño",
+    },
+    SubtaskFacet {
+        role: "UI / UX",
+        focus: "Design and implement the UI layout, styling, and user interactions.",
+        keywords_en: "ui ux frontend layout theme sidebar modal screen css",
+        keywords_i18n: "화면 디자인 레이아웃 테마 사이드바 界面 フロント",
+    },
+    SubtaskFacet {
+        role: "Backend",
+        focus: "Implement backend services, CLI/API integration, data flow, and performance.",
+        keywords_en: "backend server api database sql cli async perf performance cache",
+        keywords_i18n: "백엔드 서버 성능 데이터베이스 后端 バックエンド",
+    },
+    SubtaskFacet {
+        role: "Implementer",
+        focus: "Implement the core code changes cleanly and fix the root cause.",
+        keywords_en: "implement build create add fix bug crash refactor feature",
+        keywords_i18n:
+            "구현 수정 버그 리팩터 리팩토링 기능 実装 修正 实现 修复 implementar corregir",
+    },
+    SubtaskFacet {
+        role: "Security & Review",
+        focus: "Audit security boundaries, regressions, edge cases, and code quality.",
+        keywords_en: "security audit review vuln secret auth permission",
+        keywords_i18n: "보안 리뷰 검토 감사 セキュリティ レビュー 安全 审查 seguridad revisar",
+    },
+    SubtaskFacet {
+        role: "Verifier",
+        focus: "Write targeted unit/integration tests and verify edge cases and CI checks.",
+        keywords_en: "test tests testing qa verify clippy lint bench ci",
+        keywords_i18n: "테스트 검증 린트 テスト 検証 测试 pruebas",
+    },
+    SubtaskFacet {
+        role: "Docs & i18n",
+        focus: "Update documentation, READMEs, changelogs, and localized strings.",
+        keywords_en: "doc docs readme changelog i18n translate locale",
+        keywords_i18n: "문서 번역 다국어 ドキュメント 文档 documentación",
+    },
+];
+
+fn contains_keyword(lower: &str, keyword: &str) -> bool {
+    if !keyword.is_ascii() {
+        return lower.contains(keyword);
+    }
+    let bytes = lower.as_bytes();
+    let klen = keyword.len();
+    let mut start = 0;
+    while let Some(rel) = lower[start..].find(keyword) {
+        let pos = start + rel;
+        let end = pos + klen;
+        let left_ok = pos == 0 || !bytes[pos - 1].is_ascii_alphanumeric();
+        let right_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if left_ok && right_ok {
+            return true;
+        }
+        start = pos + 1;
+    }
+    false
+}
+
+fn strip_list_marker(line: &str) -> Option<&str> {
+    let trimmed = line.trim();
+    for prefix in ["- ", "* ", "• "] {
+        if let Some(rest) = trimmed.strip_prefix(prefix) {
+            let item = rest.trim();
+            if !item.is_empty() {
+                return Some(item);
+            }
+        }
+    }
+    let digits_len = trimmed.bytes().take_while(u8::is_ascii_digit).count();
+    if (1..=2).contains(&digits_len) {
+        let rest = &trimmed[digits_len..];
+        let after = rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") "));
+        if let Some(item) = after.map(str::trim).filter(|s| !s.is_empty()) {
+            return Some(item);
+        }
+    }
+    None
+}
+
+fn infer_role_for_text(text: &str, fallback: &str) -> String {
+    let lower = text.to_lowercase();
+    for facet in SUBTASK_FACETS {
+        if facet.matches(&lower) {
+            return facet.role.to_string();
+        }
+    }
+    fallback.to_string()
+}
+
+fn has_multi_part_conjunction(lower: &str) -> bool {
+    let ascii_markers = [" and ", " plus ", " also ", " then ", ";"];
+    if ascii_markers.iter().any(|m| lower.contains(m)) {
+        return true;
+    }
+    let non_ascii_markers = ["그리고", "하고", " 및 ", "、", "そして", "并且", " y "];
+    non_ascii_markers.iter().any(|m| lower.contains(m))
+}
+
+fn format_subtask_prompt(role: &str, objective: &str, request: &str) -> String {
+    format!("Role: {role}\nObjective: {objective}\n\nUser request:\n{request}")
+}
+
+/// Analyzes `prompt` and dynamically produces `1..=MAX_WORKERS` focused `(role, subtask_prompt)`
+/// pairs sized to the actual request instead of always spawning 4 fixed slots.
+pub fn plan_dynamic_subtasks(prompt: &str) -> Vec<(String, String)> {
+    let trimmed = prompt.trim();
+    if trimmed.is_empty() {
+        let prompt = "Inspect the workspace and summarize the highest-priority next steps.";
+        return vec![("Focus".to_string(), prompt.to_string())];
+    }
+
+    let list_items: Vec<&str> = trimmed.lines().filter_map(strip_list_marker).collect();
+    if list_items.len() >= 2 {
+        let mut used_roles: HashMap<String, usize> = HashMap::new();
+        let mut planned = Vec::new();
+        for (idx, item) in list_items.into_iter().take(MAX_WORKERS).enumerate() {
+            let fallback = format!("Task {}", idx + 1);
+            let base_role = infer_role_for_text(item, &fallback);
+            let count = used_roles.entry(base_role.clone()).or_insert(0);
+            *count += 1;
+            let n = *count;
+            let role = if n > 1 {
+                format!("{base_role} {n}")
+            } else {
+                base_role
+            };
+            let objective = format!("Complete item: {item}");
+            let task_prompt = format_subtask_prompt(&role, &objective, trimmed);
+            planned.push((role, task_prompt));
+        }
+        return planned;
+    }
+
+    let lower = trimmed.to_lowercase();
+    let mut matched_facets: Vec<&SubtaskFacet> = Vec::new();
+    for facet in SUBTASK_FACETS {
+        if facet.matches(&lower) {
+            matched_facets.push(facet);
+        }
+    }
+
+    let char_count = trimmed.chars().count();
+    let multi_part = has_multi_part_conjunction(&lower);
+
+    if matched_facets.len() >= 2 {
+        return matched_facets
+            .into_iter()
+            .take(MAX_WORKERS)
+            .map(|facet| {
+                let task_prompt = format_subtask_prompt(facet.role, facet.focus, trimmed);
+                (facet.role.to_string(), task_prompt)
+            })
+            .collect();
+    }
+
+    if let Some(primary) = matched_facets.first() {
+        let primary_prompt = format_subtask_prompt(primary.role, primary.focus, trimmed);
+        let mut tasks = vec![(primary.role.to_string(), primary_prompt)];
+        if (char_count > 80 || multi_part) && primary.role != "Verifier" {
+            let verify_obj = "Verify edge cases, regressions, and unit tests.";
+            let verify_prompt = format_subtask_prompt("Verifier", verify_obj, trimmed);
+            tasks.push(("Verifier".to_string(), verify_prompt));
+        }
+        return tasks;
+    }
+
+    if char_count > 100 || multi_part {
+        let analyst_obj = "Inspect context, root causes, and key constraints.";
+        let impl_obj = "Execute the requested changes cleanly and concisely.";
+        let analyst_prompt = format_subtask_prompt("Analyst", analyst_obj, trimmed);
+        let impl_prompt = format_subtask_prompt("Implementer", impl_obj, trimmed);
+        return vec![
+            ("Analyst".to_string(), analyst_prompt),
+            ("Implementer".to_string(), impl_prompt),
+        ];
+    }
+
+    let obj = "Complete the request directly and concisely.";
+    let spec_prompt = format_subtask_prompt("Specialist", obj, trimmed);
+    vec![("Specialist".to_string(), spec_prompt)]
+}
+
 /// Manages up to `MAX_WORKERS` (4) parallel sidebar worker sessions + shared file lock table.
 pub struct SwarmManager {
     pub workers: Vec<WorkerSession>,
@@ -222,6 +431,41 @@ impl SwarmManager {
         self.active_worker_mut().request_stop();
     }
 
+    /// Plans `1..=MAX_WORKERS` dynamic subtasks tailored to `prompt`.
+    pub fn plan_dynamic_subtasks(prompt: &str) -> Vec<(String, String)> {
+        plan_dynamic_subtasks(prompt)
+    }
+
+    /// Cancels existing workers and resets the pool to `1..=MAX_WORKERS` dynamic sub-workers.
+    pub fn reset_dynamic(&mut self, tasks: &[(String, String)]) {
+        for worker in &mut self.workers {
+            worker.request_stop();
+        }
+        self.workers.clear();
+
+        if tasks.is_empty() {
+            let worker = WorkerSession::new(0, "Worker 1", self.context_limit);
+            self.workers.push(worker);
+            self.active_index = 0;
+            return;
+        }
+
+        for (id, (role, subtask)) in tasks.iter().take(MAX_WORKERS).enumerate() {
+            let title = if role.trim().is_empty() {
+                format!("Worker {}", id + 1)
+            } else {
+                role.trim().to_string()
+            };
+            let mut session = WorkerSession::new(id, title, self.context_limit);
+            let note = subtask.trim();
+            if !note.is_empty() {
+                session.tool_logs.push(format!("[plan] {note}"));
+            }
+            self.workers.push(session);
+        }
+        self.active_index = 0;
+    }
+
     /// Helper for creating an async event channel scoped to a worker.
     pub fn event_channel() -> WorkerEventChannel {
         mpsc::channel(256)
@@ -245,5 +489,45 @@ mod tests {
         let lock_a = swarm.file_locks.lock_for(Path::new("Cargo.toml"));
         let lock_b = swarm.file_locks.lock_for(Path::new("Cargo.toml"));
         assert!(Arc::ptr_eq(&lock_a, &lock_b));
+    }
+
+    #[test]
+    fn plan_dynamic_subtasks_sizes_from_one_to_four_by_request() {
+        let simple = plan_dynamic_subtasks("Fix typo in main.rs");
+        assert_eq!(simple.len(), 1);
+
+        let two = plan_dynamic_subtasks("Fix login crash and add unit tests");
+        assert_eq!(two.len(), 2);
+
+        let korean = plan_dynamic_subtasks("사이드바 UI 개선하고 테스트 코드 작성해줘");
+        assert_eq!(korean.len(), 2);
+
+        let list_req = "- refactor parser\n- add unit tests\n- update README";
+        let list = plan_dynamic_subtasks(list_req);
+        assert_eq!(list.len(), 3);
+
+        let broad_req = "Design schema, build backend API, polish UI, audit security, add tests";
+        let broad = SwarmOrchestrator::plan_dynamic_subtasks(broad_req);
+        assert_eq!(broad.len(), MAX_WORKERS);
+    }
+
+    #[test]
+    fn reset_dynamic_rebuilds_workers_and_cancels_previous() {
+        let mut swarm = SwarmOrchestrator::new(128_000);
+        let old_cancel = Arc::clone(&swarm.workers[0].cancel_flag);
+
+        let tasks = plan_dynamic_subtasks("Fix login crash and add unit tests");
+        swarm.reset_dynamic(&tasks);
+
+        assert!(old_cancel.load(Ordering::SeqCst));
+        assert_eq!(swarm.workers.len(), 2);
+        assert_eq!(swarm.active_index, 0);
+        assert_eq!(swarm.workers[0].title, tasks[0].0);
+        assert_eq!(swarm.workers[1].title, tasks[1].0);
+        assert_eq!(swarm.workers[0].status, WorkerStatus::Idle);
+
+        swarm.reset_dynamic(&[]);
+        assert_eq!(swarm.workers.len(), 1);
+        assert_eq!(swarm.workers[0].title, "Worker 1");
     }
 }

@@ -1,15 +1,17 @@
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
     Align, Color32, CursorIcon, FontFamily, FontId, Frame, Id, Label, Layout, Margin, Pos2, Rect,
-    Rounding, ScrollArea, Sense, Stroke, TextWrapMode, Ui, Vec2,
+    Rounding, ScrollArea, Sense, Shape, Stroke, TextWrapMode, Ui, Vec2,
 };
 use std::hash::Hash;
 use std::time::Duration;
 
 const COPY_FEEDBACK_SECS: f64 = 1.5;
-const CODE_HEADER_HEIGHT: f32 = 28.0;
-const BODY_FONT_SIZE: f32 = 13.5;
-const CODE_FONT_SIZE: f32 = 12.0;
+const CODE_HEADER_HEIGHT: f32 = 30.0;
+const BODY_FONT_SIZE: f32 = 14.5;
+const CODE_FONT_SIZE: f32 = 13.0;
+const CODE_CARD_RADIUS: f32 = 8.0;
+const INLINE_CODE_RADIUS: f32 = 4.0;
 
 /// Localized button labels used inside rendered Markdown code cards.
 #[derive(Debug, Clone, Copy)]
@@ -54,55 +56,55 @@ pub struct MarkdownPalette {
 }
 
 impl MarkdownPalette {
-    /// Calm, matte Antigravity obsidian dark palette.
+    /// Monochrome-first matte obsidian dark palette (matches `theme.rs`).
     pub const fn dark() -> Self {
         Self {
-            bg_code_header: Color32::from_rgb(23, 27, 34), // #171B22
-            bg_code_body: Color32::from_rgb(16, 18, 24),   // #101218
-            bg_inline_code: Color32::from_rgb(26, 30, 38), // #1A1E26
-            bg_hover: Color32::from_rgb(34, 39, 51),       // #222733
-            border_subtle: Color32::from_rgb(29, 33, 42),  // #1D212A
-            border_hover: Color32::from_rgb(44, 50, 64),   // #2C3240
+            bg_code_header: Color32::from_rgb(24, 28, 36), // #181C24
+            bg_code_body: Color32::from_rgb(18, 21, 27),   // #12151B
+            bg_inline_code: Color32::from_rgb(30, 35, 44), // #1E232C
+            bg_hover: Color32::from_rgb(37, 43, 54),       // #252B36
+            border_subtle: Color32::from_rgb(30, 34, 43),  // #1E222B
+            border_hover: Color32::from_rgb(38, 43, 54),   // #262B36
             text_primary: Color32::from_rgb(236, 239, 244), // #ECEFF4
             text_bold: Color32::from_rgb(248, 250, 252),   // #F8FAFC
-            text_secondary: Color32::from_rgb(155, 163, 176), // #9BA3B0
-            text_muted: Color32::from_rgb(100, 109, 124),  // #646D7C
-            accent: Color32::from_rgb(91, 141, 239),       // #5B8DEF
-            accent_soft: Color32::from_rgb(129, 169, 248), // #81A9F8
+            text_secondary: Color32::from_rgb(156, 163, 175), // #9CA3AF
+            text_muted: Color32::from_rgb(107, 114, 128),  // #6B7280
+            accent: Color32::from_rgb(76, 130, 247),       // #4C82F7
+            accent_soft: Color32::from_rgb(126, 168, 252), // #7EA8FC
             green: Color32::from_rgb(52, 211, 153),        // #34D399
-            green_tint: Color32::from_rgb(17, 40, 34),     // #112822
+            green_tint: Color32::from_rgb(19, 35, 30),     // #13231E
             syntax_keyword: Color32::from_rgb(192, 132, 252), // #C084FC
             syntax_string: Color32::from_rgb(110, 231, 183), // #6EE7B7
             syntax_number: Color32::from_rgb(253, 186, 116), // #FDBA74
             syntax_type: Color32::from_rgb(125, 211, 252), // #7DD3FC
-            syntax_comment: Color32::from_rgb(100, 116, 139), // #64748B
+            syntax_comment: Color32::from_rgb(107, 114, 128), // #6B7280
             syntax_plain: Color32::from_rgb(226, 232, 240), // #E2E8F0
         }
     }
 
-    /// Crisp, high-contrast paper-white Antigravity light palette.
+    /// Crisp opaque paper-white light palette (matches `theme.rs`).
     pub const fn light() -> Self {
         Self {
-            bg_code_header: Color32::from_rgb(241, 244, 249), // #F1F4F9
-            bg_code_body: Color32::from_rgb(246, 248, 251),   // #F6F8FB
-            bg_inline_code: Color32::from_rgb(238, 241, 246), // #EEF1F6
-            bg_hover: Color32::from_rgb(228, 232, 240),       // #E4E8F0
-            border_subtle: Color32::from_rgb(229, 232, 239),  // #E5E8EF
-            border_hover: Color32::from_rgb(212, 217, 227),   // #D4D9E3
-            text_primary: Color32::from_rgb(20, 24, 33),      // #141821
-            text_bold: Color32::from_rgb(11, 14, 20),         // #0B0E14
-            text_secondary: Color32::from_rgb(74, 85, 104),   // #4A5568
-            text_muted: Color32::from_rgb(123, 134, 152),     // #7B8698
-            accent: Color32::from_rgb(47, 111, 237),          // #2F6FED
-            accent_soft: Color32::from_rgb(33, 89, 204),      // #2159CC
-            green: Color32::from_rgb(5, 150, 105),            // #059669
-            green_tint: Color32::from_rgb(230, 247, 241),     // #E6F7F1
+            bg_code_header: Color32::from_rgb(240, 242, 246), // #F0F2F6
+            bg_code_body: Color32::from_rgb(247, 248, 250),   // #F7F8FA
+            bg_inline_code: Color32::from_rgb(235, 238, 243), // #EBEEF3
+            bg_hover: Color32::from_rgb(226, 230, 238),       // #E2E6EE
+            border_subtle: Color32::from_rgb(230, 232, 238),  // #E6E8EE
+            border_hover: Color32::from_rgb(216, 220, 229),   // #D8DCE5
+            text_primary: Color32::from_rgb(17, 24, 39),      // #111827
+            text_bold: Color32::from_rgb(11, 15, 25),         // #0B0F19
+            text_secondary: Color32::from_rgb(75, 85, 99),    // #4B5563
+            text_muted: Color32::from_rgb(139, 149, 165),     // #8B95A5
+            accent: Color32::from_rgb(37, 99, 235),           // #2563EB
+            accent_soft: Color32::from_rgb(37, 99, 235),      // #2563EB
+            green: Color32::from_rgb(22, 163, 74),            // #16A34A
+            green_tint: Color32::from_rgb(239, 247, 242),     // #EFF7F2
             syntax_keyword: Color32::from_rgb(124, 58, 237),  // #7C3AED
             syntax_string: Color32::from_rgb(5, 150, 105),    // #059669
-            syntax_number: Color32::from_rgb(217, 119, 6),    // #D97706
+            syntax_number: Color32::from_rgb(194, 107, 8),    // #C26B08
             syntax_type: Color32::from_rgb(2, 132, 199),      // #0284C7
-            syntax_comment: Color32::from_rgb(100, 116, 139), // #64748B
-            syntax_plain: Color32::from_rgb(30, 41, 59),      // #1E293B
+            syntax_comment: Color32::from_rgb(107, 114, 128), // #6B7280
+            syntax_plain: Color32::from_rgb(31, 41, 55),      // #1F2937
         }
     }
 
@@ -170,14 +172,14 @@ pub fn render_markdown_with_palette(
                     render_heading(ui, *level, text, max_width, palette);
                 }
                 Block::Paragraph(content) => {
-                    let job = build_inline_layout_job(
+                    render_inline_label(
+                        ui,
                         content,
                         BODY_FONT_SIZE,
                         palette.text_primary,
                         max_width,
                         palette,
                     );
-                    ui.add(Label::new(job).wrap().selectable(true));
                 }
                 Block::List(items) => {
                     render_list(ui, items, max_width, palette);
@@ -202,22 +204,21 @@ pub fn render_markdown_with_palette(
 
 fn render_heading(ui: &mut Ui, level: u8, text: &str, max_width: f32, palette: MarkdownPalette) {
     let (font_size, base_color) = match level {
-        1 => (17.5, palette.text_bold),
-        2 => (15.5, palette.text_bold),
-        _ => (14.2, palette.text_primary),
+        1 => (19.0, palette.text_bold),
+        2 => (16.5, palette.text_bold),
+        _ => (15.0, palette.text_primary),
     };
-    let job = build_inline_layout_job(text, font_size, base_color, max_width, palette);
-    ui.add(Label::new(job).wrap().selectable(true));
+    render_inline_label(ui, text, font_size, base_color, max_width, palette);
 }
 
 fn render_list(ui: &mut Ui, items: &[ListItem], max_width: f32, palette: MarkdownPalette) {
     ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = 4.0;
+        ui.spacing_mut().item_spacing.y = 5.0;
         for item in items {
             let indent_px = ((item.indent / 2).min(3) as f32) * 14.0;
             let gutter_w = match &item.marker {
                 ListMarker::Bullet => 14.0,
-                ListMarker::Ordered(num) => (num.len() as f32 * 7.5 + 10.0).max(20.0),
+                ListMarker::Ordered(num) => (num.len() as f32 * 8.0 + 10.0).max(22.0),
             };
             let text_w = (max_width - indent_px - gutter_w - 6.0).max(40.0);
 
@@ -230,32 +231,32 @@ fn render_list(ui: &mut Ui, items: &[ListItem], max_width: f32, palette: Markdow
                 match &item.marker {
                     ListMarker::Bullet => {
                         let (rect, _) =
-                            ui.allocate_exact_size(Vec2::new(gutter_w, 20.0), Sense::hover());
-                        let center = Pos2::new(rect.center().x, rect.top() + 9.5);
+                            ui.allocate_exact_size(Vec2::new(gutter_w, 22.0), Sense::hover());
+                        let center = Pos2::new(rect.center().x, rect.top() + 10.5);
                         ui.painter().circle_filled(center, 2.2, palette.text_muted);
                     }
                     ListMarker::Ordered(num) => {
                         let marker = format!("{num}.");
                         let (rect, _) =
-                            ui.allocate_exact_size(Vec2::new(gutter_w, 20.0), Sense::hover());
+                            ui.allocate_exact_size(Vec2::new(gutter_w, 22.0), Sense::hover());
                         ui.painter().text(
-                            Pos2::new(rect.right() - 2.0, rect.top() + 2.0),
+                            Pos2::new(rect.right() - 2.0, rect.top() + 2.5),
                             egui::Align2::RIGHT_TOP,
                             marker,
-                            FontId::new(BODY_FONT_SIZE - 1.0, FontFamily::Monospace),
+                            FontId::new(BODY_FONT_SIZE - 1.5, FontFamily::Monospace),
                             palette.text_muted,
                         );
                     }
                 }
 
-                let job = build_inline_layout_job(
+                render_inline_label(
+                    ui,
                     &item.text,
                     BODY_FONT_SIZE,
                     palette.text_primary,
                     text_w,
                     palette,
                 );
-                ui.add(Label::new(job).wrap().selectable(true));
             });
         }
     });
@@ -276,14 +277,14 @@ fn render_blockquote(ui: &mut Ui, lines: &[String], max_width: f32, palette: Mar
     let inner = ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(bar_space);
-        let job = build_inline_layout_job(
+        render_inline_label(
+            ui,
             &joined,
             BODY_FONT_SIZE,
             palette.text_secondary,
             text_w,
             palette,
-        );
-        ui.add(Label::new(job).wrap().selectable(true))
+        )
     });
 
     let rect = inner.response.rect;
@@ -342,33 +343,33 @@ fn render_code_card(
 
     Frame::none()
         .fill(palette.bg_code_body)
-        .stroke(Stroke::new(1.0_f32, palette.border_subtle))
-        .rounding(Rounding::same(10.0))
+        .stroke(Stroke::NONE)
+        .rounding(Rounding::same(CODE_CARD_RADIUS))
         .inner_margin(Margin::ZERO)
         .show(ui, |ui| {
             ui.set_min_width(inner_width);
             ui.set_max_width(inner_width);
             ui.spacing_mut().item_spacing.y = 0.0;
 
-            // Header bar (28px)
-            let header_resp = Frame::none()
+            // Tonal header bar (separated purely by surface contrast, zero borders)
+            Frame::none()
                 .fill(palette.bg_code_header)
                 .rounding(Rounding {
-                    nw: 9.0,
-                    ne: 9.0,
+                    nw: CODE_CARD_RADIUS,
+                    ne: CODE_CARD_RADIUS,
                     sw: 0.0,
                     se: 0.0,
                 })
-                .inner_margin(Margin::symmetric(10.0, 0.0))
+                .inner_margin(Margin::symmetric(12.0, 0.0))
                 .show(ui, |ui| {
-                    let row_w = (inner_width - 20.0).max(80.0);
+                    let row_w = (inner_width - 24.0).max(80.0);
                     ui.allocate_ui_with_layout(
                         Vec2::new(row_w, CODE_HEADER_HEIGHT),
                         Layout::left_to_right(Align::Center),
                         |ui| {
                             ui.label(
                                 egui::RichText::new(&badge_text)
-                                    .font(FontId::new(11.0, FontFamily::Monospace))
+                                    .font(FontId::new(11.5, FontFamily::Monospace))
                                     .color(palette.text_muted),
                             );
 
@@ -398,21 +399,11 @@ fn render_code_card(
                     );
                 });
 
-            // Hairline divider between header and code well
-            let h_rect = header_resp.response.rect;
-            ui.painter().line_segment(
-                [
-                    Pos2::new(h_rect.left(), h_rect.bottom()),
-                    Pos2::new(h_rect.right(), h_rect.bottom()),
-                ],
-                Stroke::new(1.0_f32, palette.border_subtle),
-            );
-
             // Recessed horizontally-scrollable code body
-            let body_pad_x = 12.0;
+            let body_pad_x = 14.0;
             let scroll_max_w = (inner_width - body_pad_x * 2.0).max(60.0);
             Frame::none()
-                .inner_margin(Margin::symmetric(body_pad_x, 10.0))
+                .inner_margin(Margin::symmetric(body_pad_x, 12.0))
                 .show(ui, |ui| {
                     ui.set_min_width(scroll_max_w);
                     ui.set_max_width(scroll_max_w);
@@ -436,7 +427,7 @@ fn render_code_card(
 }
 
 fn render_copy_button(ui: &mut Ui, label: &str, copied: bool, palette: MarkdownPalette) -> bool {
-    let font_id = FontId::new(11.0, FontFamily::Proportional);
+    let font_id = FontId::new(11.5, FontFamily::Proportional);
     let galley = ui.painter().layout_no_wrap(
         label.to_string(),
         font_id.clone(),
@@ -447,11 +438,11 @@ fn render_copy_button(ui: &mut Ui, label: &str, copied: bool, palette: MarkdownP
         },
     );
 
-    let icon_size = 11.0;
+    let icon_size = 11.5;
     let gap = 5.0;
-    let pad_x = 7.0;
+    let pad_x = 8.0;
     let total_w = pad_x + icon_size + gap + galley.size().x + pad_x;
-    let total_h = 20.0;
+    let total_h = 22.0;
 
     let (rect, response) = ui.allocate_exact_size(Vec2::new(total_w, total_h), Sense::click());
     let hovered = response.hovered();
@@ -468,12 +459,6 @@ fn render_copy_button(ui: &mut Ui, label: &str, copied: bool, palette: MarkdownP
         Color32::TRANSPARENT
     };
 
-    let border = if !copied && hovered {
-        Stroke::new(1.0_f32, palette.border_hover)
-    } else {
-        Stroke::NONE
-    };
-
     let fg = if copied {
         palette.green
     } else if hovered {
@@ -482,8 +467,10 @@ fn render_copy_button(ui: &mut Ui, label: &str, copied: bool, palette: MarkdownP
         palette.text_muted
     };
 
-    if bg != Color32::TRANSPARENT || border != Stroke::NONE {
-        ui.painter().rect(rect, Rounding::same(6.0), bg, border);
+    // Borderless ghost Copy button (`Stroke::NONE` across all states)
+    if bg != Color32::TRANSPARENT {
+        ui.painter()
+            .rect(rect, Rounding::same(6.0), bg, Stroke::NONE);
     }
 
     let icon_rect = Rect::from_min_size(
@@ -1170,18 +1157,89 @@ fn find_closing_single_emphasis(
     None
 }
 
+fn render_inline_label(
+    ui: &mut Ui,
+    text: &str,
+    font_size: f32,
+    base_color: Color32,
+    max_width: f32,
+    palette: MarkdownPalette,
+) -> egui::Response {
+    let (job, code_sections) =
+        build_inline_layout_job(text, font_size, base_color, max_width, palette);
+    let has_code = code_sections.iter().any(|&is_code| is_code);
+    let bg_idx = if has_code {
+        Some(ui.painter().add(Shape::Noop))
+    } else {
+        None
+    };
+
+    let galley = ui.fonts(|f| f.layout_job(job));
+    let response = ui.add(Label::new(galley.clone()).selectable(true));
+
+    if let Some(idx) = bg_idx {
+        let origin = response.rect.min.to_vec2();
+        let mut pills = Vec::new();
+
+        for row in &galley.rows {
+            let mut run_rect: Option<Rect> = None;
+            for glyph in &row.glyphs {
+                let is_code = code_sections
+                    .get(glyph.section_index as usize)
+                    .copied()
+                    .unwrap_or(false);
+                if is_code {
+                    let x0 = glyph.pos.x;
+                    let x1 = x0 + glyph.advance_width;
+                    let g_min = Pos2::new(x0, row.rect.min.y) + origin;
+                    let g_max = Pos2::new(x1, row.rect.max.y) + origin;
+                    let g_rect = Rect::from_min_max(g_min, g_max);
+                    run_rect = Some(match run_rect {
+                        Some(acc) => acc.union(g_rect),
+                        None => g_rect,
+                    });
+                } else if let Some(acc) = run_rect.take() {
+                    let shrink_y = (acc.height() * 0.08).min(1.5);
+                    let pill = acc.expand2(Vec2::new(2.0, -shrink_y));
+                    pills.push(Shape::rect_filled(
+                        pill,
+                        Rounding::same(INLINE_CODE_RADIUS),
+                        palette.bg_inline_code,
+                    ));
+                }
+            }
+            if let Some(acc) = run_rect {
+                let shrink_y = (acc.height() * 0.08).min(1.5);
+                let pill = acc.expand2(Vec2::new(2.0, -shrink_y));
+                pills.push(Shape::rect_filled(
+                    pill,
+                    Rounding::same(INLINE_CODE_RADIUS),
+                    palette.bg_inline_code,
+                ));
+            }
+        }
+
+        if !pills.is_empty() {
+            ui.painter().set(idx, Shape::Vec(pills));
+        }
+    }
+
+    response
+}
+
 fn build_inline_layout_job(
     text: &str,
     font_size: f32,
     base_color: Color32,
     max_width: f32,
     palette: MarkdownPalette,
-) -> LayoutJob {
+) -> (LayoutJob, Vec<bool>) {
     let spans = parse_inline_spans(text);
     let mut job = LayoutJob::default();
     job.wrap.max_width = max_width;
 
     let line_height = Some(font_size * 1.48);
+    let mut code_sections = Vec::with_capacity(spans.len());
 
     for span in spans {
         let mut fmt = TextFormat {
@@ -1192,9 +1250,9 @@ fn build_inline_layout_job(
         };
 
         if span.style.code {
-            fmt.font_id = FontId::new((font_size - 1.2).max(10.5), FontFamily::Monospace);
-            fmt.color = palette.accent_soft;
-            fmt.background = palette.bg_inline_code;
+            fmt.font_id = FontId::new((font_size - 1.5).max(11.0), FontFamily::Monospace);
+            fmt.color = palette.text_primary;
+            fmt.background = Color32::TRANSPARENT;
         } else {
             if span.style.bold {
                 fmt.color = palette.text_bold;
@@ -1219,10 +1277,11 @@ fn build_inline_layout_job(
             }
         }
 
+        code_sections.push(span.style.code);
         job.append(&span.text, 0.0, fmt);
     }
 
-    job
+    (job, code_sections)
 }
 
 // ---------------------------------------------------------------------------
