@@ -8760,7 +8760,7 @@ fn collapsible_toggle_btn(
     };
     let cx = rect.left() + 14.0;
     let cy = rect.center().y;
-    let stroke = Stroke::new(1.5, fg);
+    let stroke = Stroke::new(1.5_f32, fg);
     let pts = if expanded {
         vec![
             Pos2::new(cx - 3.5, cy - 1.5),
