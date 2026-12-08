@@ -141,7 +141,7 @@ impl ChatMessage {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct ChatRequest {
     pub messages: Vec<ChatMessage>,
     pub model: Option<String>,
@@ -150,6 +150,23 @@ pub struct ChatRequest {
     pub attachments: Vec<PathBuf>,
     #[serde(default)]
     pub auto_edit: bool,
+    #[serde(default)]
+    pub gemini_api_key: Option<String>,
+}
+
+impl std::fmt::Debug for ChatRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let api_key_debug = self.gemini_api_key.as_ref().map(|_| "[REDACTED]");
+        f.debug_struct("ChatRequest")
+            .field("messages", &self.messages)
+            .field("model", &self.model)
+            .field("working_dir", &self.working_dir)
+            .field("context_limit", &self.context_limit)
+            .field("attachments", &self.attachments)
+            .field("auto_edit", &self.auto_edit)
+            .field("gemini_api_key", &api_key_debug)
+            .finish()
+    }
 }
 
 impl ChatRequest {
@@ -161,6 +178,7 @@ impl ChatRequest {
             context_limit,
             attachments: Vec::new(),
             auto_edit: false,
+            gemini_api_key: None,
         }
     }
 }

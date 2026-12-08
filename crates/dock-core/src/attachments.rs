@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const MAX_TEXT_PREVIEW_CHARS: usize = 2000;
+const MAX_ATTACHMENT_READ_BYTES: u64 = 10 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AttachmentKind {
@@ -73,8 +75,13 @@ impl AttachmentManager {
                 width: w,
                 height: h,
             }
+        } else if size_bytes > MAX_ATTACHMENT_READ_BYTES {
+            AttachmentKind::BinaryMetadata
         } else {
-            let bytes = std::fs::read(path)?;
+            let file = std::fs::File::open(path)?;
+            let mut bytes = Vec::new();
+            let mut limited = file.take(MAX_ATTACHMENT_READ_BYTES);
+            limited.read_to_end(&mut bytes)?;
             if bytes.iter().take(2048).any(|&b| b == 0) {
                 AttachmentKind::BinaryMetadata
             } else {

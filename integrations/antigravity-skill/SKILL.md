@@ -22,7 +22,7 @@ Ensure `gemini-dock` is available on your `PATH` (or reference the full path to 
 
 ### 1. Ask with Secret Guard & Automatic Rate-Limit Fallback
 
-Run a one-shot prompt through `gemini-dock`'s Secret Guard (which scrubs accidentally pasted API keys/tokens before sending) and automatic backend fallback chain (`Gemini Pro` -> `Gemini Flash` -> `Antigravity CLI` -> local AI server on rate limits or timeouts):
+Run a one-shot prompt through `gemini-dock`'s Secret Guard (which scrubs accidentally pasted API keys/tokens before sending) and automatic backend fallback chain (`Gemini Pro` → `Gemini Flash` → `Antigravity CLI` → local AI server on rate limits or timeouts):
 
 ```bash
 gemini-dock ask "Summarize the error handling pattern in crates/dock-core/src/security.rs"

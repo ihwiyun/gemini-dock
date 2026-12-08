@@ -154,6 +154,7 @@ fn run_cli_ask(args: &[String]) -> i32 {
         context_limit: 128_000,
         attachments: Vec::new(),
         auto_edit: false,
+        gemini_api_key: settings.gemini_api_key.filter(|k| !k.trim().is_empty()),
     };
 
     let rt = match tokio::runtime::Builder::new_current_thread()
@@ -272,14 +273,35 @@ fn run_cli_search(args: &[String]) -> i32 {
     0
 }
 
+#[cfg(target_os = "windows")]
+fn attach_parent_console() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn AttachConsole(dw_process_id: u32) -> i32;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = 0xFFFF_FFFF;
+    // SAFETY: Standard Win32 call attaching to parent terminal when invoked via CLI subcommand.
+    unsafe {
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
 
     // Headless companion CLI subcommands (`ask`, `search`) execute before launching GUI.
     if let Some(sub) = args.get(1).map(String::as_str) {
         match sub {
-            "ask" => std::process::exit(run_cli_ask(&args[2..])),
-            "search" => std::process::exit(run_cli_search(&args[2..])),
+            "ask" => {
+                #[cfg(target_os = "windows")]
+                attach_parent_console();
+                std::process::exit(run_cli_ask(&args[2..]));
+            }
+            "search" => {
+                #[cfg(target_os = "windows")]
+                attach_parent_console();
+                std::process::exit(run_cli_search(&args[2..]));
+            }
             _ => {}
         }
     }

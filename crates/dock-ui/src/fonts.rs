@@ -274,7 +274,7 @@ pub fn configure_fonts(ctx: &egui::Context, lang_code: &str) {
         }
     }
 
-    // Wire Monospace family: OS Mono (CascadiaMono/Consolas) -> egui default mono -> Locale CJK fallback
+    // Wire Monospace family: OS Mono (CascadiaMono/Consolas) -> egui mono -> Locale CJK fallback
     {
         let mono = fonts.families.entry(FontFamily::Monospace).or_default();
         for (idx, name) in mono_prefix.iter().enumerate() {

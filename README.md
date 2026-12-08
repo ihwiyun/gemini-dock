@@ -36,15 +36,15 @@
 </details>
 
 <details>
-<summary><strong>Explore Light Theme, Compact Sidebar, Settings & Guided Sign-In</strong></summary>
+<summary><strong>Explore Light Theme, Compact Sidebar, 2-Column Settings & Account Setup</strong></summary>
 
 | Light Theme | Compact Right Sidebar |
 | :---: | :---: |
 | <img src="docs/screenshots/preview-light.png" alt="Light theme workspace" width="440" /> | <img src="docs/screenshots/preview-sidebar.png" alt="Compact docked sidebar" width="260" /> |
 
-| Tabbed Settings | Guided Official CLI Sign-In |
+| 2-Column Settings Dialog | Account & Backends Setup |
 | :---: | :---: |
-| <img src="docs/screenshots/preview-settings.png" alt="Tabbed Settings" width="440" /> | <img src="docs/screenshots/preview-login.png" alt="Guided Official CLI Sign-In" width="440" /> |
+| <img src="docs/screenshots/preview-settings.png" alt="2-Column Settings Dialog" width="440" /> | <img src="docs/screenshots/preview-login.png" alt="Account and Backends Setup" width="440" /> |
 
 </details>
 
@@ -68,11 +68,12 @@ Most desktop AI apps ship an entire bundled browser just to show a chat sidebar,
 
 ## Highlights
 
-- **Calm Dark & Light Themes**: Toggle between crisp Light and matte Dark themes in one click, with readable syntax-tinted code blocks and instant **Copy** buttons.
-- **Built-In Slash Workflows**: Type `/` to launch session-driven workflows — `/swarm` (dynamically splits complex tasks into right-sized parallel subtasks rather than rigid fixed slots), `/boost` (deep-thinking mode), `/plan` (step-by-step planning), `/grill-me` (interactive design interview), `/review` (instant diff review), and `/fix` (error + diff diagnosis).
-- **1-Click Install & Sign-In + 3 Backends**: Connect Google's official **Gemini CLI (`gemini`)** with automatic CLI detection (no manual PATH hunting) and 1-click **Install & Sign in**, use **Antigravity CLI (`agy`)**, or point to any **local OpenAI-compatible AI** (Ollama, LM Studio, llama.cpp) with live connection testing and automatic rate-limit fallback.
-- **Opt-In Agent Auto-Edit + Secret Guard**: Runs in safe **Read / Suggest** mode by default, or toggle **Auto-Edit** to let official Gemini CLI edit local files directly — backed by an automatic Git checkpoint, visual Diff preview, and **1-click Undo**. Pre-send Secret Guard catches and masks accidentally pasted API keys or tokens in one click.
-- **Smart `@` Context, `Ctrl+V` Screenshots & `Ctrl+K` Local Search**: Type `@` to attach project files, skills, `@clipboard`, or `@git_diff`; paste screenshots with `Ctrl+V`; press `Ctrl+Shift+E` for a 1-second error + diff snap; search past chats and project files locally in milliseconds with `Ctrl+K`.
+- **2-Column Settings & Calm Dark/Light Themes**: Switch between crisp Light and matte Dark themes, change language, configure shortcuts, manage Allowed Folders, and test backends from one clean **2-column Settings dialog**, with readable syntax-tinted code cards and instant **Copy** buttons.
+- **Silent In-App Gemini CLI Install, Optional `GEMINI_API_KEY` & 3 Backends**: Automatically detects Google's official **Gemini CLI (`gemini`)** with zero manual PATH hunting, supports **silent in-app CLI installation**, official OAuth sign-in or an optional locally saved `GEMINI_API_KEY`, plus **Antigravity CLI (`agy`)** and any **local OpenAI-compatible AI** (Ollama, LM Studio, llama.cpp) with live connection testing and automatic rate-limit fallback.
+- **Native Folder Picker & Multi-Drive Allowed Folders**: Pick your active workspace and grant additional read/attach folders across drives (e.g., `C:`, `D:`, `E:`) using your OS native folder picker.
+- **Built-In Slash Workflows & Context Shortcuts**: Type `/` to launch session-driven workflows — `/swarm` (dynamically splits complex tasks into right-sized parallel subtasks), `/boost` (deep-thinking mode), `/plan` (step-by-step planning), `/grill-me` (interactive design interview), `/review` (instant diff review), `/fix` (error + diff diagnosis), and `/compact` (context compaction).
+- **Opt-In Agent Auto-Edit + Secret Guard**: Runs in safe **Read / Suggest** mode by default, or toggle **Auto-Edit** to let official Gemini CLI edit local files directly — backed by an automatic Git checkpoint, visual Diff preview, and **1-click Undo**. Pre-send Secret Guard scans prompt text and attachments to catch and mask accidentally pasted API keys or tokens in one click.
+- **Smart `@` Context, `Ctrl+V` Screenshots & `Ctrl+K` Local Search**: Type `@` to attach workspace files, skills, `@clipboard`, `@git_diff`, or `@recent_errors`; paste screenshots with `Ctrl+V`; press `Ctrl+Shift+E` for a 1-second error + diff snap; search past chats and project files locally in milliseconds with `Ctrl+K`.
 - **Focus & Fullscreen Friendly + 5 Languages**: Background tasks never steal window focus, "Always on top" steps aside automatically for fullscreen games or videos, and the interface adapts to **English, 한국어, 日本語, 简体中文, and Español**.
 
 ---
@@ -81,7 +82,7 @@ Most desktop AI apps ship an entire bundled browser just to show a chat sidebar,
 
 Already using **Antigravity** or **Claude Code**? `gemini-dock` fits right into your existing setup with zero duplication:
 
-1. **Zero-Config Skills & MCP Auto-Discovery**: Automatically detects your existing Gemini, Antigravity, and Claude Code skills (`SKILL.md`) plus read-only MCP server definitions, surfacing skills right inside `@` and `/` autocomplete with clear source badges.
+1. **Zero-Config Rules (`AGENTS.md` / `GEMINI.md` / `CLAUDE.md`), Skills & MCP Auto-Discovery**: Automatically detects your project instruction files (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`), existing Gemini/Antigravity/Claude Code skills (`SKILL.md`), and read-only MCP server definitions, surfacing skills right inside `@` and `/` autocomplete with clear source badges.
 2. **1-Click Structured Handoff (`Copy Handoff`)**: Every reply and diff includes a **Copy Handoff** button that copies a clean, self-contained Markdown context block ready to paste into **Antigravity, Claude Code, Cursor, or a GitHub PR**.
 3. **Headless Companion CLI & Drop-In Agent Skills**: Let Antigravity or Claude Code call `gemini-dock` directly from the terminal for quick second opinions (with Secret Guard + automatic rate-limit fallback) or local history lookup:
    ```bash
@@ -96,21 +97,24 @@ Already using **Antigravity** or **Claude Code**? `gemini-dock` fits right into 
 
 ## Quick Start (3 Steps)
 
-1. **Install (1-Line or Portable)**:
-   - **Windows (PowerShell, no admin required)**:
+1. **Install (1-Line, SHA256-Verified or Portable)**:
+   - **Windows (PowerShell, no admin required — creates Start Menu & Desktop shortcuts)**:
      ```powershell
      irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
      ```
-   - **Linux**:
+     *(Optional: set `$env:GEMINI_DOCK_NO_DESKTOP_SHORTCUT = "1"` beforehand to skip the Desktop shortcut. The installer verifies `SHA256SUMS.txt` and fails closed if checksum metadata is missing or mismatched.)*
+     > **Windows SmartScreen Note**: Release executables are unsigned open-source binaries built directly in GitHub Actions, so Windows SmartScreen may prompt on first run. Verify the file hash against `SHA256SUMS.txt`, then click **More info → Run anyway**.
+   - **Linux (x86_64 — creates `.desktop` launcher entry)**:
      ```bash
      curl -fsSL https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.sh | sh
      ```
    - **Or Portable Download**: Grab **`gemini-dock-windows-x86_64.exe`** or **`gemini-dock-linux-x86_64`** (with `SHA256SUMS.txt`) from the [Latest Release](https://github.com/ihwiyun/gemini-dock/releases/latest).
-2. **Launch & Connect (Guided Setup)**: Open `gemini-dock` and click the top backend indicator or open **Settings → Account & Backends**:
-   - **Google Gemini (Recommended)**: Click **Install & Sign in** (or **Sign in via Official Gemini CLI** if already installed) — `gemini-dock` detects common CLI locations automatically with no manual PATH hunting, and your credentials stay strictly inside Google's official CLI.
+2. **Launch & Connect (2-Column Settings)**: Open `gemini-dock` from Start Menu / Desktop (or run `gemini-dock`) and open **Settings → Account & Backends**:
+   - **Google Gemini (Recommended)**: Install Google's official Gemini CLI silently right inside the app if missing, then sign in via official OAuth — or enter an optional `GEMINI_API_KEY` (stored locally in user-only `settings.conf`).
    - **Antigravity CLI (`agy`)**: Auto-detected if already installed, with a 1-click **Test Connection** check.
    - **Local AI**: Enter your local server URL (e.g. `http://127.0.0.1:11434/v1` for Ollama or `http://127.0.0.1:1234/v1` for LM Studio) and click **Test Connection**.
 3. **Summon Anywhere**: Press **`Alt + Space`** anytime to show or hide `gemini-dock` beside your active window.
+   > *Linux Wayland note*: Global shortcuts like `Alt + Space` depend on compositor support; if your Wayland compositor restricts global hotkeys, bind a desktop shortcut to launch or focus `gemini-dock`.
 
 ### Build from Source
 
@@ -124,15 +128,31 @@ cargo build --release --bin gemini-dock
 
 On Linux, install GTK/Wayland/X11 development packages first (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for the exact `apt` list).
 
+### Uninstall
+
+- **Windows (PowerShell)** *(close `gemini-dock` first)*:
+  ```powershell
+  $dir = Join-Path $env:LOCALAPPDATA "gemini-dock"
+  Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item (Join-Path ([Environment]::GetFolderPath("Programs")) "gemini-dock.lnk") -Force -ErrorAction SilentlyContinue
+  Remove-Item (Join-Path ([Environment]::GetFolderPath("Desktop")) "gemini-dock.lnk") -Force -ErrorAction SilentlyContinue
+  $p = ([Environment]::GetEnvironmentVariable("Path","User") -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $dir }) -join ';'
+  [Environment]::SetEnvironmentVariable("Path", $p, "User")
+  ```
+- **Linux**:
+  ```bash
+  rm -rf ~/.local/bin/gemini-dock ~/.local/share/applications/gemini-dock.desktop ~/.local/share/icons/hicolor/256x256/apps/gemini-dock.png ~/.config/gemini-dock ~/.local/share/gemini-dock
+  ```
+
 ---
 
 ## Handy Shortcuts
 
 | Shortcut | What It Does |
 | :--- | :--- |
-| **`Alt + Space`** | Show or hide `gemini-dock` from anywhere *(customizable in Settings)* |
-| **`@`** | Attach workspace files, skills, `@clipboard`, or `@git_diff` |
-| **`/`** | Built-in workflows (`/swarm`, `/boost`, `/plan`, `/grill-me`, `/review`, `/fix`), commands (`/find`, `/undo`, `/model`, `/lang`, `/clear`) & discovered skills |
+| **`Alt + Space`** | Show or hide `gemini-dock` from anywhere *(customizable in Settings; compositor-dependent on Linux Wayland)* |
+| **`@`** | Attach workspace files, skills, `@clipboard`, `@git_diff`, or `@recent_errors` |
+| **`/`** | Built-in workflows (`/swarm`, `/boost`, `/plan`, `/grill-me`, `/review`, `/fix`, `/compact`), commands (`/find`, `/undo`, `/model`, `/lang`, `/clear`) & discovered skills |
 | **`Ctrl + K`** | Search past local chats and project files instantly |
 | **`Ctrl + V`** | Paste a screenshot directly from your clipboard |
 | **`Ctrl + Shift + E`** | 1-second Error Snap (attaches clipboard error + current `git diff`) |
@@ -144,7 +164,7 @@ On Linux, install GTK/Wayland/X11 development packages first (see [`.github/work
 
 - **Non-Affiliation & Trademark Notice**: **Unofficial open-source project; not affiliated with, endorsed by, or sponsored by Google LLC. Gemini is a trademark of Google LLC.** All other product names (including Antigravity, Claude, JetBrains, VS Code, Neovim, Unity) are the property of their respective owners and are mentioned solely to describe interoperability.
 - **100% Local & Zero Telemetry**: `gemini-dock` never tracks usage, never phones home, and keeps all conversation history and search indexes locally on your device.
-- **Official CLI Only**: `gemini-dock` contains **zero** unofficial OAuth token extraction, private API reverse engineering, or IDE hooking. It only invokes the user-installed official [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` CLI or connects to a local OpenAI-compatible AI server configured by you.
+- **Official CLI Only & Transparent Local Keys**: `gemini-dock` contains **zero** unofficial OAuth token extraction, private API reverse engineering, or IDE hooking. Google OAuth stays exclusively inside the user-installed official [`@google/gemini-cli`](https://github.com/google-gemini/gemini-cli) / `agy` CLI; any optional user-entered `GEMINI_API_KEY` (or local AI key) is stored locally in user-only `settings.conf` (`0600` on Unix) and passed solely via environment variable to the official CLI (or to your configured local endpoint).
   > *Note: Designed to comply with Google's Terms of Service as reviewed on December 7, 2026. Because third-party policies may change without notice, ongoing compliance cannot be guaranteed and users are responsible for reviewing the latest applicable terms.*
 
 ---

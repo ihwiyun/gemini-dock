@@ -2,6 +2,7 @@ use crate::{PlatformError, SidebarWindowOps};
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::GlobalHotKeyManager;
 use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -25,6 +26,375 @@ pub struct SystemMetrics {
     pub process_ram_mb: f32,
     pub process_cpu_pct: f32,
     pub gpu_util_pct: Option<f32>,
+}
+
+/// Applies native Windows 11 rounded corners, immersive dark/light mode, and a 1px DWM
+/// client-area frame extension (only on non-maximized Win11 windows) to enable outer drop shadows.
+///
+/// Automatically checks whether the window is maximized via Win32 `IsZoomed`. Returns `true` once
+/// applied to a live process HWND (`false` if the window is not yet visible so callers can retry
+/// on the next frame; always `true` on non-Windows).
+pub fn apply_win11_window_chrome(dark: bool) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(hwnd) = find_current_process_hwnd() {
+            #[link(name = "user32")]
+            extern "system" {
+                fn IsZoomed(hwnd: *mut core::ffi::c_void) -> i32;
+            }
+            // SAFETY: `hwnd` is a verified window handle owned by the current process.
+            let maximized = unsafe { IsZoomed(hwnd) != 0 };
+            apply_win11_chrome_to_hwnd(hwnd, dark, maximized);
+            return true;
+        }
+        false
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = dark;
+        true
+    }
+}
+
+/// Applies native Windows 11 chrome with an explicit `maximized` flag.
+///
+/// Returns `true` once applied to a live process HWND (`false` if no visible HWND exists yet).
+pub fn apply_win11_window_chrome_ex(dark: bool, maximized: bool) -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(hwnd) = find_current_process_hwnd() {
+            apply_win11_chrome_to_hwnd(hwnd, dark, maximized);
+            return true;
+        }
+        false
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (dark, maximized);
+        true
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn find_current_process_hwnd() -> Option<*mut core::ffi::c_void> {
+    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetForegroundWindow, GetWindow, GetWindowThreadProcessId, IsWindowVisible,
+        GW_OWNER,
+    };
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetActiveWindow() -> *mut core::ffi::c_void;
+    }
+
+    struct EnumState {
+        pid: u32,
+        primary: *mut core::ffi::c_void,
+        fallback: *mut core::ffi::c_void,
+    }
+
+    unsafe extern "system" fn enum_proc(hwnd: *mut core::ffi::c_void, lparam: isize) -> i32 {
+        if hwnd.is_null() || lparam == 0 {
+            return 1;
+        }
+        // SAFETY: `lparam` points to caller's stack-pinned `EnumState` during `EnumWindows`.
+        let state = &mut *(lparam as *mut EnumState);
+        let mut win_pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &raw mut win_pid);
+        if win_pid != state.pid || IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let owner = GetWindow(hwnd, GW_OWNER);
+        if owner.is_null() {
+            state.primary = hwnd;
+            return 0;
+        }
+        if state.fallback.is_null() {
+            state.fallback = hwnd;
+        }
+        1
+    }
+
+    let is_pid_match = |hwnd: *mut core::ffi::c_void, pid: u32, require_visible: bool| -> bool {
+        if hwnd.is_null() {
+            return false;
+        }
+        let mut win_pid: u32 = 0;
+        // SAFETY: `win_pid` is valid writable memory for `GetWindowThreadProcessId`.
+        unsafe {
+            GetWindowThreadProcessId(hwnd, &raw mut win_pid);
+        }
+        if win_pid != pid {
+            return false;
+        }
+        if require_visible {
+            // SAFETY: `hwnd` belongs to the current process.
+            unsafe { IsWindowVisible(hwnd) != 0 }
+        } else {
+            true
+        }
+    };
+
+    // SAFETY: `GetCurrentProcessId` has no preconditions.
+    let pid = unsafe { GetCurrentProcessId() };
+
+    // SAFETY: `GetActiveWindow` returns the calling thread's active window or null.
+    let active = unsafe { GetActiveWindow() };
+    if is_pid_match(active, pid, true) {
+        return Some(active);
+    }
+
+    // SAFETY: `GetForegroundWindow` returns the system foreground window or null.
+    let fg = unsafe { GetForegroundWindow() };
+    if is_pid_match(fg, pid, true) {
+        return Some(fg);
+    }
+
+    let mut state = EnumState {
+        pid,
+        primary: core::ptr::null_mut(),
+        fallback: core::ptr::null_mut(),
+    };
+    // SAFETY: `enum_proc` only borrows `state` while `EnumWindows` runs synchronously.
+    unsafe {
+        EnumWindows(Some(enum_proc), (&raw mut state) as isize);
+    }
+    if !state.primary.is_null() {
+        return Some(state.primary);
+    }
+    if !state.fallback.is_null() {
+        return Some(state.fallback);
+    }
+    if is_pid_match(active, pid, false) {
+        return Some(active);
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn apply_win11_chrome_to_hwnd(hwnd: *mut core::ffi::c_void, dark: bool, maximized: bool) {
+    const DWMWA_USE_IMMERSIVE_DARK_MODE_PRE20H1: u32 = 19;
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_DONOTROUND: u32 = 1;
+    const DWMWCP_ROUND: u32 = 2;
+
+    #[repr(C)]
+    struct DwmMargins {
+        left: i32,
+        right: i32,
+        top: i32,
+        bottom: i32,
+    }
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut core::ffi::c_void,
+            dw_attribute: u32,
+            pv_attribute: *const core::ffi::c_void,
+            cb_attribute: u32,
+        ) -> i32;
+        fn DwmExtendFrameIntoClientArea(
+            hwnd: *mut core::ffi::c_void,
+            p_mar_inset: *const DwmMargins,
+        ) -> i32;
+    }
+
+    let corner_pref: u32 = if maximized {
+        DWMWCP_DONOTROUND
+    } else {
+        DWMWCP_ROUND
+    };
+    let dark_val: u32 = u32::from(dark);
+
+    // SAFETY: `hwnd` is owned by the current process and each pointer matches the Win32 DWM ABI.
+    unsafe {
+        let corner_hr = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            (&raw const corner_pref).cast::<core::ffi::c_void>(),
+            core::mem::size_of::<u32>() as u32,
+        );
+        let dark_hr = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&raw const dark_val).cast::<core::ffi::c_void>(),
+            core::mem::size_of::<u32>() as u32,
+        );
+        if dark_hr != 0 {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE_PRE20H1,
+                (&raw const dark_val).cast::<core::ffi::c_void>(),
+                core::mem::size_of::<u32>() as u32,
+            );
+        }
+        let bottom = if corner_hr == 0 && !maximized { 1 } else { 0 };
+        let margins = DwmMargins {
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom,
+        };
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &raw const margins);
+    }
+}
+
+/// Opens a native OS folder selection dialog and returns the selected directory path.
+///
+/// Blocking call — invoke from a background thread when calling from an immediate-mode UI loop.
+pub fn pick_folder_dialog(initial_dir: Option<&Path>, title: &str) -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    {
+        use crate::apply_no_window_std;
+        use std::process::{Command, Stdio};
+
+        const PS_SCRIPT_PARTS: &[&str] = &[
+            "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); ",
+            "Add-Type -AssemblyName System.Windows.Forms; ",
+            "[System.Windows.Forms.Application]::EnableVisualStyles(); ",
+            "$dlg = New-Object System.Windows.Forms.FolderBrowserDialog; ",
+            "$dlg.ShowNewFolderButton = $true; ",
+            "if ($dlg.PSObject.Properties['UseDescriptionForTitle']) { ",
+            "$dlg.UseDescriptionForTitle = $true }; ",
+            "if ($env:GEMINI_DOCK_DIALOG_TITLE) { ",
+            "$dlg.Description = $env:GEMINI_DOCK_DIALOG_TITLE }; ",
+            "if ($env:GEMINI_DOCK_DIALOG_INIT -and ",
+            "(Test-Path -LiteralPath $env:GEMINI_DOCK_DIALOG_INIT)) { ",
+            "$dlg.SelectedPath = $env:GEMINI_DOCK_DIALOG_INIT }; ",
+            "$owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }; ",
+            "if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK ",
+            "-and $dlg.SelectedPath) { [Console]::Out.Write($dlg.SelectedPath) }; ",
+            "$owner.Dispose(); $dlg.Dispose()",
+        ];
+        let ps_script = PS_SCRIPT_PARTS.concat();
+
+        let mut cmd = Command::new("powershell");
+        cmd.args(["-NoProfile", "-STA", "-Command", &ps_script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+
+        let clean_title = title.replace(['\r', '\n'], " ");
+        if !clean_title.trim().is_empty() {
+            cmd.env("GEMINI_DOCK_DIALOG_TITLE", clean_title.trim());
+        } else {
+            cmd.env_remove("GEMINI_DOCK_DIALOG_TITLE");
+        }
+        if let Some(dir) = initial_dir.filter(|p| p.exists()) {
+            cmd.env("GEMINI_DOCK_DIALOG_INIT", dir);
+        } else {
+            cmd.env_remove("GEMINI_DOCK_DIALOG_INIT");
+        }
+        apply_no_window_std(&mut cmd);
+
+        let out = cmd.output().ok()?;
+        parse_dialog_output_bytes(out.status.success(), &out.stdout)
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        use std::process::{Command, Stdio};
+
+        let clean_title = title.replace(['\r', '\n'], " ");
+        let trimmed_title = clean_title.trim();
+
+        let try_zenity = || -> Option<Option<PathBuf>> {
+            let mut zenity = Command::new("zenity");
+            zenity.args(["--file-selection", "--directory"]);
+            if !trimmed_title.is_empty() {
+                zenity.arg(format!("--title={trimmed_title}"));
+            }
+            if let Some(dir) = initial_dir.filter(|p| p.exists()) {
+                let mut dir_str = dir.to_string_lossy().into_owned();
+                if !dir_str.ends_with('/') {
+                    dir_str.push('/');
+                }
+                zenity.arg(format!("--filename={dir_str}"));
+            }
+            zenity
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            let out = zenity.output().ok()?;
+            Some(parse_dialog_output_bytes(out.status.success(), &out.stdout))
+        };
+
+        let try_kdialog = || -> Option<Option<PathBuf>> {
+            let mut kdialog = Command::new("kdialog");
+            kdialog.arg("--getexistingdirectory");
+            if let Some(dir) = initial_dir.filter(|p| p.exists()) {
+                kdialog.arg(dir);
+            } else {
+                kdialog.arg(".");
+            }
+            if !trimmed_title.is_empty() {
+                kdialog.args(["--title", trimmed_title]);
+            }
+            kdialog
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            let out = kdialog.output().ok()?;
+            Some(parse_dialog_output_bytes(out.status.success(), &out.stdout))
+        };
+
+        let prefer_kde = std::env::var("XDG_CURRENT_DESKTOP")
+            .map(|v| v.to_ascii_lowercase().contains("kde"))
+            .unwrap_or(false);
+        if prefer_kde {
+            if let Some(res) = try_kdialog() {
+                return res;
+            }
+            try_zenity().flatten()
+        } else {
+            if let Some(res) = try_zenity() {
+                return res;
+            }
+            try_kdialog().flatten()
+        }
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (initial_dir, title);
+        None
+    }
+}
+
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+fn parse_dialog_output_bytes(success: bool, stdout: &[u8]) -> Option<PathBuf> {
+    if !success {
+        return None;
+    }
+    let raw = String::from_utf8_lossy(stdout);
+    let trimmed = raw.trim().trim_start_matches('\u{feff}').trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(trimmed))
+    }
+}
+
+/// Returns `true` when running inside a Linux Wayland session (`WAYLAND_DISPLAY` or
+/// `XDG_SESSION_TYPE=wayland`), where compositors restrict global hotkeys and window placement.
+pub fn is_wayland_session() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let has_display = std::env::var("WAYLAND_DISPLAY")
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false);
+        let is_type = std::env::var("XDG_SESSION_TYPE")
+            .map(|v| v.eq_ignore_ascii_case("wayland"))
+            .unwrap_or(false);
+        has_display || is_type
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
 }
 
 /// Detects whether another application (e.g. fullscreen game or presentation) is currently
@@ -299,6 +669,18 @@ fn parse_key_code(key: &str) -> Option<Code> {
 /// so `ViewportCommand::OuterPosition` / `InnerSize` docks flush to the right edge at 100%,
 /// 125%, 150%, and 200% scaling without overflowing off-screen.
 pub fn right_dock_rect(width_pt: f32, docked: bool, pixels_per_point: f32) -> SidebarRect {
+    right_dock_rect_for_monitor(width_pt, docked, pixels_per_point, None)
+}
+
+/// Computes the right-edge sidebar rectangle in logical points, honoring an optional viewport
+/// `monitor_size_pt` (`(width, height)` in logical points) on Linux/non-Windows so 1366x768,
+/// 1080p@150% DPI, and 4K screens never fall back to a hardcoded `1920x1040` rect.
+pub fn right_dock_rect_for_monitor(
+    width_pt: f32,
+    docked: bool,
+    pixels_per_point: f32,
+    monitor_size_pt: Option<(f32, f32)>,
+) -> SidebarRect {
     let ppp = if pixels_per_point.is_finite() && pixels_per_point > 0.25 {
         pixels_per_point
     } else {
@@ -322,12 +704,19 @@ pub fn right_dock_rect(width_pt: f32, docked: bool, pixels_per_point: f32) -> Si
         }
     }
 
+    let (mon_w_pt, mon_h_pt) = match monitor_size_pt {
+        Some((w, h)) if w.is_finite() && h.is_finite() && w >= 400.0 && h >= 400.0 => {
+            (w, (h - 40.0).max(480.0))
+        }
+        _ => (1920.0, 1040.0),
+    };
+
     compute_right_dock_from_work_area_px(
         WorkAreaPx {
             left: 0.0,
             top: 0.0,
-            right: 1920.0 * ppp,
-            bottom: 1040.0 * ppp,
+            right: mon_w_pt * ppp,
+            bottom: mon_h_pt * ppp,
         },
         width_pt,
         docked,
@@ -695,5 +1084,25 @@ mod tests {
         let ops = NativeWindowOps::new();
         let m = ops.sample_metrics();
         assert!(m.process_ram_mb >= 0.0);
+    }
+
+    #[test]
+    fn parse_dialog_output_handles_utf8_and_cancel() {
+        assert_eq!(
+            parse_dialog_output_bytes(true, "E:\\재미나이\\gemini-dock\r\n".as_bytes()),
+            Some(PathBuf::from("E:\\재미나이\\gemini-dock"))
+        );
+        assert_eq!(
+            parse_dialog_output_bytes(true, "\u{feff}C:\\Users\\dev\\Docs\n".as_bytes()),
+            Some(PathBuf::from("C:\\Users\\dev\\Docs"))
+        );
+        assert_eq!(parse_dialog_output_bytes(true, b"   \n"), None);
+        assert_eq!(parse_dialog_output_bytes(false, b"C:\\Users\\dev"), None);
+    }
+
+    #[test]
+    fn apply_win11_window_chrome_is_safe_without_window() {
+        let _ = apply_win11_window_chrome(true);
+        let _ = apply_win11_window_chrome_ex(false, true);
     }
 }

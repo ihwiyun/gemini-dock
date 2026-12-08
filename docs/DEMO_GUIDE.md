@@ -25,7 +25,7 @@ Run `--screenshot-lang` with `--screenshot-out` (and optional `--screenshot-them
 ./target/release/gemini-dock --screenshot-lang en --screenshot-state chat --screenshot-theme light --screenshot-out docs/screenshots/preview-light.png
 ```
 
-Additional supported states for QA and documentation: `settings` (tabbed Settings sheet) and `login` (guided official CLI sign-in & backend connection sheet).
+Additional supported states for QA and documentation: `settings` (2-column Settings dialog — General, Language, Theme, and multi-drive Allowed Folders), `login` (Settings → Account & Backends with silent in-app CLI install, official OAuth sign-in, optional `GEMINI_API_KEY`, and Local AI test), and `onboarding` (first-run setup view).
 
 ## 3. Capture Scenes for `docs/screenshots/demo.gif`
 

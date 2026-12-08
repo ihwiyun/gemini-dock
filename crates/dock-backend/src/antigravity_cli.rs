@@ -7,11 +7,12 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc;
 
 pub const ANTIGRAVITY_CLI_HINT: &str = "agy";
+const MAX_STDERR_BYTES: u64 = 16 * 1024;
 
 /// Resolves the installed official `agy` CLI path (checking `PATH` and standard Windows locations).
 pub fn resolved_agy_path() -> Option<PathBuf> {
@@ -59,7 +60,56 @@ impl AntigravityCliBackend {
                 }
             }
         }
+        #[cfg(unix)]
+        {
+            for candidate in Self::unix_fallback_candidates() {
+                if candidate.is_file() {
+                    return Ok(candidate);
+                }
+            }
+        }
         Err(BackendError::AntigravityCliNotFound)
+    }
+
+    #[cfg(unix)]
+    fn unix_fallback_candidates() -> Vec<PathBuf> {
+        let mut paths = Vec::new();
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.is_empty() {
+                let h = PathBuf::from(home);
+                paths.push(h.join(".local").join("bin").join("agy"));
+                paths.push(h.join(".npm-global").join("bin").join("agy"));
+                paths.push(h.join(".volta").join("bin").join("agy"));
+                let agy_dir = h.join(".gemini").join("antigravity").join("bin");
+                paths.push(agy_dir.join("agy"));
+                let nvm_root = h.join(".nvm").join("versions").join("node");
+                if let Ok(entries) = std::fs::read_dir(&nvm_root) {
+                    let mut versions: Vec<PathBuf> = entries
+                        .flatten()
+                        .map(|e| e.path())
+                        .filter(|p| p.is_dir())
+                        .collect();
+                    versions.sort();
+                    for ver in versions.into_iter().rev() {
+                        paths.push(ver.join("bin").join("agy"));
+                    }
+                }
+            }
+        }
+        paths.push(PathBuf::from("/usr/local/bin/agy"));
+        paths
+    }
+
+    fn prepend_binary_dir_to_path(cmd: &mut Command, binary: &std::path::Path) {
+        if let Some(parent) = binary.parent() {
+            let mut dirs = vec![parent.to_path_buf()];
+            if let Some(existing) = std::env::var_os("PATH") {
+                dirs.extend(std::env::split_paths(&existing));
+            }
+            if let Ok(joined) = std::env::join_paths(dirs) {
+                cmd.env("PATH", joined);
+            }
+        }
     }
 
     #[cfg(any(target_os = "windows", test))]
@@ -169,10 +219,11 @@ impl ModelBackend for AntigravityCliBackend {
                 }
 
                 let mut cmd = Command::new(&binary);
-                cmd.arg("-p")
-                    .arg(&prompt)
+                cmd.args(["-p", ""])
+                    .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped());
+                Self::prepend_binary_dir_to_path(&mut cmd, &binary);
 
                 if let Some(ref cwd) = request.working_dir {
                     cmd.current_dir(cwd);
@@ -191,6 +242,23 @@ impl ModelBackend for AntigravityCliBackend {
                     }
                 };
 
+                let stdin_task = child.stdin.take().map(|mut stdin| {
+                    let bytes = prompt.as_bytes().to_vec();
+                    tokio::spawn(async move {
+                        let _ = stdin.write_all(&bytes).await;
+                        let _ = stdin.shutdown().await;
+                    })
+                });
+
+                let stderr_task = child.stderr.take().map(|stderr| {
+                    tokio::spawn(async move {
+                        let mut buf = Vec::new();
+                        let mut limited = stderr.take(MAX_STDERR_BYTES);
+                        let _ = limited.read_to_end(&mut buf).await;
+                        buf
+                    })
+                });
+
                 let stdout = child.stdout.take();
                 let mut output_chars = 0usize;
 
@@ -199,6 +267,12 @@ impl ModelBackend for AntigravityCliBackend {
                     while let Ok(Some(line)) = reader.next_line().await {
                         if cancel.load(Ordering::SeqCst) {
                             let _ = child.kill().await;
+                            if let Some(ref h) = stdin_task {
+                                h.abort();
+                            }
+                            if let Some(ref h) = stderr_task {
+                                h.abort();
+                            }
                             return Err(BackendError::Cancelled);
                         }
                         output_chars += line.len() + 1;
@@ -206,10 +280,24 @@ impl ModelBackend for AntigravityCliBackend {
                         delta.push('\n');
                         if tx.send(StreamEvent::TextDelta(delta)).await.is_err() {
                             let _ = child.kill().await;
+                            if let Some(ref h) = stdin_task {
+                                h.abort();
+                            }
+                            if let Some(ref h) = stderr_task {
+                                h.abort();
+                            }
                             return Ok(());
                         }
                     }
                 }
+
+                if let Some(h) = stdin_task {
+                    let _ = h.await;
+                }
+                let stderr_bytes = match stderr_task {
+                    Some(h) => h.await.unwrap_or_default(),
+                    None => Vec::new(),
+                };
 
                 let status = child.wait().await.map_err(|e| {
                     BackendError::Process(format!("failed waiting for agy CLI: {e}"))
@@ -227,7 +315,15 @@ impl ModelBackend for AntigravityCliBackend {
                     let _ = tx.send(StreamEvent::Done).await;
                     return Ok(());
                 } else {
-                    last_err = Some(format!("agy CLI exited with status {status}"));
+                    let raw = String::from_utf8_lossy(&stderr_bytes);
+                    let compact = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let detail: String = compact.chars().take(400).collect();
+                    let msg = if detail.is_empty() {
+                        format!("agy CLI exited with status {status}")
+                    } else {
+                        format!("agy CLI exited with status {status}: {detail}")
+                    };
+                    last_err = Some(msg);
                     if attempt < self.max_retries {
                         tokio::time::sleep(exponential_backoff(attempt, 500, 3_000)).await;
                         continue;

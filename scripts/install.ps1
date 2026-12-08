@@ -5,6 +5,8 @@
 #   $env:GEMINI_DOCK_VERSION = "v0.1.0"; irm https://raw.githubusercontent.com/ihwiyun/gemini-dock/main/scripts/install.ps1 | iex
 # Optional skip Desktop shortcut:
 #   $env:GEMINI_DOCK_NO_DESKTOP_SHORTCUT = "1"
+# Optional allow unverified install if SHA256SUMS.txt is unavailable (not recommended):
+#   $env:GEMINI_DOCK_ALLOW_UNVERIFIED = "1"
 
 $ErrorActionPreference = "Stop"
 
@@ -34,6 +36,8 @@ function Install-GeminiDock {
     $targetExe = Join-Path $installDir "gemini-dock.exe"
     $tempDir = Join-Path $env:TEMP ("gemini-dock-install-" + [Guid]::NewGuid().ToString("N"))
 
+    $prevProgressPreference = $ProgressPreference
+    $ProgressPreference = "SilentlyContinue"
     New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
 
     try {
@@ -43,13 +47,18 @@ function Install-GeminiDock {
         Write-Host "Downloading $assetName ($version)..." -ForegroundColor Cyan
         Invoke-WebRequest -Uri $binUrl -OutFile $tmpExe -UseBasicParsing
 
-        # Verify SHA256 checksum when SHA256SUMS.txt is published with the release
+        # Verify SHA256 checksum (fail closed unless GEMINI_DOCK_ALLOW_UNVERIFIED=1)
+        $allowUnverified = ($env:GEMINI_DOCK_ALLOW_UNVERIFIED -eq "1")
         $sumsAvailable = $false
         try {
             Invoke-WebRequest -Uri $sumsUrl -OutFile $tmpSums -UseBasicParsing
             $sumsAvailable = $true
         } catch {
-            Write-Host "Note: SHA256SUMS.txt not found for this release; skipping checksum verification." -ForegroundColor Yellow
+            if ($allowUnverified) {
+                Write-Host "Warning: SHA256SUMS.txt could not be downloaded; continuing unverified because GEMINI_DOCK_ALLOW_UNVERIFIED=1 is set." -ForegroundColor Yellow
+            } else {
+                throw "Failed to download SHA256SUMS.txt from $sumsUrl. Refusing to install an unverified binary (set `$env:GEMINI_DOCK_ALLOW_UNVERIFIED='1' to override)."
+            }
         }
 
         if ($sumsAvailable) {
@@ -70,9 +79,18 @@ function Install-GeminiDock {
                     throw "SHA256 checksum mismatch for $assetName! Expected $expectedHash, got $actualHash."
                 }
                 Write-Host "SHA256 verified: $actualHash" -ForegroundColor Green
+            } elseif ($allowUnverified) {
+                Write-Host "Warning: No entry for $assetName in SHA256SUMS.txt; continuing unverified because GEMINI_DOCK_ALLOW_UNVERIFIED=1 is set." -ForegroundColor Yellow
             } else {
-                Write-Host "Note: No entry for $assetName in SHA256SUMS.txt; skipping checksum verification." -ForegroundColor Yellow
+                throw "No checksum entry for $assetName found in SHA256SUMS.txt. Refusing to install an unverified binary (set `$env:GEMINI_DOCK_ALLOW_UNVERIFIED='1' to override)."
             }
+        }
+
+        if (Get-Process -Name "gemini-dock" -ErrorAction SilentlyContinue) {
+            Write-Host ""
+            Write-Host "gemini-dock is currently running and cannot be replaced while open." -ForegroundColor Yellow
+            Write-Host "Please close gemini-dock first, then re-run this installer to finish installing." -ForegroundColor Cyan
+            throw "Cannot overwrite $targetExe while gemini-dock is running. Close gemini-dock and try again."
         }
 
         New-Item -ItemType Directory -Path $installDir -Force | Out-Null
@@ -155,6 +173,7 @@ function Install-GeminiDock {
         }
         Write-Host "Next: launch 'gemini-dock' from Start Menu / Desktop (or run 'gemini-dock' in a terminal) and press Alt+Space anytime." -ForegroundColor Cyan
     } finally {
+        $ProgressPreference = $prevProgressPreference
         if (Test-Path -LiteralPath $tempDir) {
             Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
         }

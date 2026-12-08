@@ -259,6 +259,7 @@ mod tests {
             context_limit: 128_000,
             attachments: vec![PathBuf::from("a.png"), PathBuf::from("b.rs")],
             auto_edit: false,
+            gemini_api_key: None,
         };
         OpenAiCompatBackend::inject_unreferenced_attachments(&mut req);
         assert_eq!(req.messages.len(), 1);

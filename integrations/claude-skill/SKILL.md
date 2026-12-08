@@ -22,7 +22,7 @@ Ensure `gemini-dock` is on your `PATH` (or invoke it by full path to the portabl
 
 ### 1. Ask a Second Opinion (`gemini-dock ask`)
 
-Dispatches a prompt through `gemini-dock`'s built-in Secret Guard (masks accidental API keys/tokens before sending) and automatic rate-limit fallback (`Gemini Pro` -> `Gemini Flash` -> `Antigravity CLI` -> local Ollama / LM Studio server):
+Dispatches a prompt through `gemini-dock`'s built-in Secret Guard (masks accidental API keys/tokens before sending) and automatic rate-limit fallback (`Gemini Pro` → `Gemini Flash` → `Antigravity CLI` → local Ollama / LM Studio server):
 
 ```bash
 gemini-dock ask "Check this Rust async shutdown flow for potential deadlocks"
