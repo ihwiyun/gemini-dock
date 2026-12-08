@@ -4264,13 +4264,9 @@ impl GeminiDockApp {
 
     fn draw_other_backends_collapsible(&mut self, ui: &mut egui::Ui, inner_w: f32, p: Palette) {
         let s = tr(self.lang);
-        let arrow = if self.other_backends_expanded {
-            "▾"
-        } else {
-            "▸"
-        };
-        let header_lbl = format!("{arrow}  {}", s.connect_other_toggle);
-        if theme::ghost_button(ui, &header_lbl, &p).clicked() {
+        if collapsible_toggle_btn(ui, s.connect_other_toggle, self.other_backends_expanded, p)
+            .clicked()
+        {
             self.other_backends_expanded = !self.other_backends_expanded;
         }
         if !self.other_backends_expanded {
@@ -8728,6 +8724,66 @@ fn paint_inline_icon(ui: &mut egui::Ui, icon: Icon, size: f32, color: Color32) {
 fn paint_status_dot(ui: &mut egui::Ui, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
     ui.painter().circle_filled(rect.center(), 3.0, color);
+}
+
+fn collapsible_toggle_btn(
+    ui: &mut egui::Ui,
+    label: &str,
+    expanded: bool,
+    p: Palette,
+) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(
+        label.to_string(),
+        FontId::proportional(FONT_CONTROL),
+        p.text_secondary,
+    );
+    let w = (42.0 + galley.size().x).min(ui.available_width().max(120.0));
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, CONTROL_HEIGHT), Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    let bg = if resp.is_pointer_button_down_on() {
+        p.bg_surface_active
+    } else if resp.hovered() {
+        p.bg_surface_elevated
+    } else {
+        Color32::TRANSPARENT
+    };
+    if bg != Color32::TRANSPARENT {
+        ui.painter()
+            .rect_filled(rect, Rounding::same(RADIUS_BTN), bg);
+    }
+    let fg = if resp.hovered() {
+        p.text_primary
+    } else {
+        p.text_secondary
+    };
+    let cx = rect.left() + 14.0;
+    let cy = rect.center().y;
+    let stroke = Stroke::new(1.5, fg);
+    let pts = if expanded {
+        vec![
+            Pos2::new(cx - 3.5, cy - 1.5),
+            Pos2::new(cx, cy + 2.0),
+            Pos2::new(cx + 3.5, cy - 1.5),
+        ]
+    } else {
+        vec![
+            Pos2::new(cx - 1.5, cy - 3.5),
+            Pos2::new(cx + 2.0, cy),
+            Pos2::new(cx - 1.5, cy + 3.5),
+        ]
+    };
+    ui.painter().add(egui::Shape::line(pts, stroke));
+    let g = ui
+        .painter()
+        .layout_no_wrap(label.to_string(), FontId::proportional(FONT_CONTROL), fg);
+    ui.painter().galley(
+        Pos2::new(rect.left() + 26.0, cy - g.size().y * 0.5),
+        g,
+        fg,
+    );
+    resp
 }
 
 /// Recessed tonal text input matching exact `CONTROL_HEIGHT` (32px) with crisp resting hairline.
