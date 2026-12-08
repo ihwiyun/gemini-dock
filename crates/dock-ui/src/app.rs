@@ -9901,9 +9901,9 @@ fn draw_inline_delete_controls(
 /// Compact 24px inline action button for Skills/Rules row actions (Delete / Confirm / Cancel).
 fn compact_inline_btn(ui: &mut egui::Ui, label: &str, danger: bool, p: Palette) -> egui::Response {
     let fg = if danger { p.red } else { p.text_muted };
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), FontId::proportional(FONT_META), fg);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_string(), FontId::proportional(FONT_META), fg);
     let w = galley.size().x + 14.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 24.0), Sense::click());
     if resp.hovered() {
@@ -9931,9 +9931,9 @@ fn compact_inline_btn(ui: &mut egui::Ui, label: &str, danger: bool, p: Palette) 
     } else {
         p.text_muted
     };
-    let g = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), FontId::proportional(FONT_META), draw_fg);
+    let g =
+        ui.painter()
+            .layout_no_wrap(label.to_string(), FontId::proportional(FONT_META), draw_fg);
     ui.painter().galley(
         Pos2::new(
             rect.center().x - g.size().x * 0.5,
