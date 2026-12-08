@@ -3,6 +3,8 @@ use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::GlobalHotKeyManager;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
+use std::sync::atomic::AtomicIsize;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,8 +30,10 @@ pub struct SystemMetrics {
     pub gpu_util_pct: Option<f32>,
 }
 
-/// Applies native Windows 11 rounded corners, immersive dark/light mode, and a 1px DWM
-/// client-area frame extension (only on non-maximized Win11 windows) to enable outer drop shadows.
+/// Applies native Windows 11 frameless chrome: installs the one-time Win32 subclass
+/// (`WS_THICKFRAME` + `WM_NCCALCSIZE` + 8-way `WM_NCHITTEST` + `WM_ERASEBKGND`), rounded corners,
+/// immersive dark/light mode, subtle `DWMWA_BORDER_COLOR`, and 1px DWM client-area frame extension
+/// (when not maximized) so Windows renders real native outer drop shadows and smooth resizing.
 ///
 /// Automatically checks whether the window is maximized via Win32 `IsZoomed`. Returns `true` once
 /// applied to a live process HWND (`false` if the window is not yet visible so callers can retry
@@ -40,7 +44,7 @@ pub fn apply_win11_window_chrome(dark: bool) -> bool {
         if let Some(hwnd) = find_current_process_hwnd() {
             #[link(name = "user32")]
             extern "system" {
-                fn IsZoomed(hwnd: *mut core::ffi::c_void) -> i32;
+                fn IsZoomed(hwnd: Hwnd) -> i32;
             }
             // SAFETY: `hwnd` is a verified window handle owned by the current process.
             let maximized = unsafe { IsZoomed(hwnd) != 0 };
@@ -56,7 +60,8 @@ pub fn apply_win11_window_chrome(dark: bool) -> bool {
     }
 }
 
-/// Applies native Windows 11 chrome with an explicit `maximized` flag.
+/// Applies native Windows 11 frameless chrome, subclassed 8-way resize hit-testing, DWM border
+/// color, and drop-shadow frame extension with an explicit `maximized` flag.
 ///
 /// Returns `true` once applied to a live process HWND (`false` if no visible HWND exists yet).
 pub fn apply_win11_window_chrome_ex(dark: bool, maximized: bool) -> bool {
@@ -73,6 +78,91 @@ pub fn apply_win11_window_chrome_ex(dark: bool, maximized: bool) -> bool {
         let _ = (dark, maximized);
         true
     }
+}
+
+#[cfg(any(target_os = "windows", test))]
+const HTLEFT: isize = 10;
+#[cfg(any(target_os = "windows", test))]
+const HTRIGHT: isize = 11;
+#[cfg(any(target_os = "windows", test))]
+const HTTOP: isize = 12;
+#[cfg(any(target_os = "windows", test))]
+const HTTOPLEFT: isize = 13;
+#[cfg(any(target_os = "windows", test))]
+const HTTOPRIGHT: isize = 14;
+#[cfg(any(target_os = "windows", test))]
+const HTBOTTOM: isize = 15;
+#[cfg(any(target_os = "windows", test))]
+const HTBOTTOMLEFT: isize = 16;
+#[cfg(any(target_os = "windows", test))]
+const HTBOTTOMRIGHT: isize = 17;
+
+/// Classifies a physical screen point `(x, y)` against a window's outer `rect`
+/// `(left, top, right, bottom)` into a Win32 `WM_NCHITTEST` resize edge/corner code.
+///
+/// Returns `None` for points inside the client interior (or outside the window rect).
+#[cfg(any(target_os = "windows", test))]
+fn classify_resize_hit(x: i32, y: i32, rect: (i32, i32, i32, i32), border: i32) -> Option<isize> {
+    let (left, top, right, bottom) = rect;
+    if border <= 0 || right <= left || bottom <= top {
+        return None;
+    }
+    if x < left || x > right || y < top || y > bottom {
+        return None;
+    }
+
+    let on_left = x < left.saturating_add(border);
+    let on_right = x >= right.saturating_sub(border);
+    let on_top = y < top.saturating_add(border);
+    let on_bottom = y >= bottom.saturating_sub(border);
+
+    match (on_left, on_right, on_top, on_bottom) {
+        (true, _, true, _) => Some(HTTOPLEFT),
+        (_, true, true, _) => Some(HTTOPRIGHT),
+        (true, _, _, true) => Some(HTBOTTOMLEFT),
+        (_, true, _, true) => Some(HTBOTTOMRIGHT),
+        (true, _, _, _) => Some(HTLEFT),
+        (_, true, _, _) => Some(HTRIGHT),
+        (_, _, true, _) => Some(HTTOP),
+        (_, _, _, true) => Some(HTBOTTOM),
+        _ => None,
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn scaled_resize_border_px(dpi: u32) -> i32 {
+    let clamped_dpi = dpi.clamp(96, 960);
+    ((8 * clamped_dpi + 48) / 96) as i32
+}
+
+#[cfg(target_os = "windows")]
+type Hwnd = *mut core::ffi::c_void;
+
+#[cfg(target_os = "windows")]
+type SubclassProc = unsafe extern "system" fn(Hwnd, u32, usize, isize, usize, usize) -> isize;
+
+#[cfg(target_os = "windows")]
+static SUBCLASSED_HWND: AtomicIsize = AtomicIsize::new(0);
+
+#[cfg(target_os = "windows")]
+const FRAMELESS_SUBCLASS_ID: usize = 0x4744_4F43;
+
+#[cfg(target_os = "windows")]
+#[repr(C)]
+#[allow(dead_code)]
+struct MonitorInfo {
+    cb_size: u32,
+    rc_monitor: windows_sys::Win32::Foundation::RECT,
+    rc_work: windows_sys::Win32::Foundation::RECT,
+    dw_flags: u32,
+}
+
+#[cfg(target_os = "windows")]
+#[repr(C)]
+#[allow(dead_code)]
+struct NccalcsizeParams {
+    rgrc: [windows_sys::Win32::Foundation::RECT; 3],
+    lppos: *mut core::ffi::c_void,
 }
 
 #[cfg(target_os = "windows")]
@@ -173,12 +263,200 @@ fn find_current_process_hwnd() -> Option<*mut core::ffi::c_void> {
 }
 
 #[cfg(target_os = "windows")]
-fn apply_win11_chrome_to_hwnd(hwnd: *mut core::ffi::c_void, dark: bool, maximized: bool) {
+fn query_window_monitor_work_rect(hwnd: Hwnd) -> Option<windows_sys::Win32::Foundation::RECT> {
+    use windows_sys::Win32::Foundation::RECT;
+
+    const MONITOR_DEFAULTTONEAREST: u32 = 2;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn MonitorFromWindow(hwnd: Hwnd, dw_flags: u32) -> *mut core::ffi::c_void;
+        fn GetMonitorInfoW(hmonitor: *mut core::ffi::c_void, lpmi: *mut MonitorInfo) -> i32;
+    }
+
+    // SAFETY: `hwnd` is a live window handle owned by the current process.
+    let hmon = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    if hmon.is_null() {
+        return None;
+    }
+    let mut info = MonitorInfo {
+        cb_size: core::mem::size_of::<MonitorInfo>() as u32,
+        rc_monitor: RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
+        rc_work: RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
+        dw_flags: 0,
+    };
+    // SAFETY: `info.cb_size` is set to `size_of::<MonitorInfo>()` and `hmon` is non-null.
+    let ok = unsafe { GetMonitorInfoW(hmon, &raw mut info) };
+    let work = info.rc_work;
+    if ok != 0 && work.right > work.left && work.bottom > work.top {
+        Some(work)
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "windows")]
+unsafe extern "system" fn frameless_subclass_proc(
+    hwnd: Hwnd,
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
+    _id_subclass: usize,
+    _ref_data: usize,
+) -> isize {
+    use windows_sys::Win32::Foundation::RECT;
+
+    const WM_ERASEBKGND: u32 = 0x0014;
+    const WM_NCDESTROY: u32 = 0x0082;
+    const WM_NCCALCSIZE: u32 = 0x0083;
+    const WM_NCHITTEST: u32 = 0x0084;
+    const HTCLIENT: isize = 1;
+
+    #[link(name = "comctl32")]
+    extern "system" {
+        fn DefSubclassProc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize;
+        fn RemoveWindowSubclass(hwnd: Hwnd, proc: SubclassProc, id_subclass: usize) -> i32;
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetDpiForWindow(hwnd: Hwnd) -> u32;
+        fn GetWindowRect(hwnd: Hwnd, lp_rect: *mut RECT) -> i32;
+        fn IsZoomed(hwnd: Hwnd) -> i32;
+    }
+
+    match msg {
+        WM_ERASEBKGND => 1,
+        WM_NCCALCSIZE => {
+            if wparam != 0 && lparam != 0 && IsZoomed(hwnd) != 0 {
+                if let Some(work) = query_window_monitor_work_rect(hwnd) {
+                    // SAFETY: `lparam` points to `NCCALCSIZE_PARAMS` when `wparam != 0`.
+                    let params = &mut *(lparam as *mut NccalcsizeParams);
+                    params.rgrc[0] = work;
+                }
+            }
+            0
+        }
+        WM_NCHITTEST => {
+            if IsZoomed(hwnd) == 0 {
+                let mut rect = RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
+                if GetWindowRect(hwnd, &raw mut rect) != 0 {
+                    let x = (lparam & 0xFFFF) as i16 as i32;
+                    let y = ((lparam >> 16) & 0xFFFF) as i16 as i32;
+                    let border = scaled_resize_border_px(GetDpiForWindow(hwnd));
+                    let bounds = (rect.left, rect.top, rect.right, rect.bottom);
+                    classify_resize_hit(x, y, bounds, border).unwrap_or(HTCLIENT)
+                } else {
+                    HTCLIENT
+                }
+            } else {
+                HTCLIENT
+            }
+        }
+        WM_NCDESTROY => {
+            let _ = RemoveWindowSubclass(hwnd, frameless_subclass_proc, FRAMELESS_SUBCLASS_ID);
+            let _ = SUBCLASSED_HWND.compare_exchange(
+                hwnd as isize,
+                0,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
+            DefSubclassProc(hwnd, msg, wparam, lparam)
+        }
+        _ => DefSubclassProc(hwnd, msg, wparam, lparam),
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn install_frameless_subclass(hwnd: Hwnd) -> bool {
+    const GWL_STYLE: i32 = -16;
+    const WS_MAXIMIZEBOX: i32 = 0x0001_0000;
+    const WS_MINIMIZEBOX: i32 = 0x0002_0000;
+    const WS_THICKFRAME: i32 = 0x0004_0000;
+    const WS_SYSMENU: i32 = 0x0008_0000;
+    const WS_CAPTION: i32 = 0x00C0_0000;
+    const REQUIRED_STYLE: i32 =
+        WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX | WS_SYSMENU | WS_CAPTION;
+
+    #[link(name = "comctl32")]
+    extern "system" {
+        fn SetWindowSubclass(
+            hwnd: Hwnd,
+            proc: SubclassProc,
+            id_subclass: usize,
+            ref_data: usize,
+        ) -> i32;
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetWindowLongW(hwnd: Hwnd, index: i32) -> i32;
+        fn SetWindowLongW(hwnd: Hwnd, index: i32, new_long: i32) -> i32;
+    }
+
+    let raw = hwnd as isize;
+    let mut frame_changed = false;
+
+    if SUBCLASSED_HWND.load(Ordering::Acquire) != raw {
+        // SAFETY: `hwnd` is a verified top-level window owned by the current process.
+        let ok =
+            unsafe { SetWindowSubclass(hwnd, frameless_subclass_proc, FRAMELESS_SUBCLASS_ID, 0) };
+        if ok != 0 {
+            SUBCLASSED_HWND.store(raw, Ordering::Release);
+            frame_changed = true;
+        }
+    }
+
+    if SUBCLASSED_HWND.load(Ordering::Acquire) == raw {
+        // SAFETY: `hwnd` is owned by the current process and `GWL_STYLE` is a 32-bit bitmask.
+        let cur_style = unsafe { GetWindowLongW(hwnd, GWL_STYLE) };
+        let desired_style = cur_style | REQUIRED_STYLE;
+        if desired_style != cur_style {
+            // SAFETY: Adding standard frame styles is safe because our subclass handles
+            // `WM_NCCALCSIZE` to keep the window frameless while enabling DWM shadows & resize.
+            unsafe {
+                SetWindowLongW(hwnd, GWL_STYLE, desired_style);
+            }
+            frame_changed = true;
+        }
+    }
+
+    frame_changed
+}
+
+#[cfg(target_os = "windows")]
+fn apply_win11_chrome_to_hwnd(hwnd: Hwnd, dark: bool, maximized: bool) {
     const DWMWA_USE_IMMERSIVE_DARK_MODE_PRE20H1: u32 = 19;
     const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
     const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWA_BORDER_COLOR: u32 = 34;
     const DWMWCP_DONOTROUND: u32 = 1;
     const DWMWCP_ROUND: u32 = 2;
+    const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+    // Win32 COLORREF uses 0x00BBGGRR layout: Dark #2C3340, Light #D0CED8.
+    const DWM_BORDER_DARK_BGR: u32 = 0x0040_332C;
+    const DWM_BORDER_LIGHT_BGR: u32 = 0x00D8_CED0;
+
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOMOVE: u32 = 0x0002;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+    const SWP_FRAMECHANGED: u32 = 0x0020;
 
     #[repr(C)]
     struct DwmMargins {
@@ -191,16 +469,28 @@ fn apply_win11_chrome_to_hwnd(hwnd: *mut core::ffi::c_void, dark: bool, maximize
     #[link(name = "dwmapi")]
     extern "system" {
         fn DwmSetWindowAttribute(
-            hwnd: *mut core::ffi::c_void,
+            hwnd: Hwnd,
             dw_attribute: u32,
             pv_attribute: *const core::ffi::c_void,
             cb_attribute: u32,
         ) -> i32;
-        fn DwmExtendFrameIntoClientArea(
-            hwnd: *mut core::ffi::c_void,
-            p_mar_inset: *const DwmMargins,
+        fn DwmExtendFrameIntoClientArea(hwnd: Hwnd, p_mar_inset: *const DwmMargins) -> i32;
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetWindowPos(
+            hwnd: Hwnd,
+            hwnd_insert_after: Hwnd,
+            x: i32,
+            y: i32,
+            cx: i32,
+            cy: i32,
+            u_flags: u32,
         ) -> i32;
     }
+
+    let frame_changed = install_frameless_subclass(hwnd);
 
     let corner_pref: u32 = if maximized {
         DWMWCP_DONOTROUND
@@ -208,10 +498,24 @@ fn apply_win11_chrome_to_hwnd(hwnd: *mut core::ffi::c_void, dark: bool, maximize
         DWMWCP_ROUND
     };
     let dark_val: u32 = u32::from(dark);
+    let border_color: u32 = if maximized {
+        DWMWA_COLOR_NONE
+    } else if dark {
+        DWM_BORDER_DARK_BGR
+    } else {
+        DWM_BORDER_LIGHT_BGR
+    };
+    let inset = if maximized { 0 } else { 1 };
+    let margins = DwmMargins {
+        left: inset,
+        right: inset,
+        top: inset,
+        bottom: inset,
+    };
 
     // SAFETY: `hwnd` is owned by the current process and each pointer matches the Win32 DWM ABI.
     unsafe {
-        let corner_hr = DwmSetWindowAttribute(
+        let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_WINDOW_CORNER_PREFERENCE,
             (&raw const corner_pref).cast::<core::ffi::c_void>(),
@@ -231,14 +535,17 @@ fn apply_win11_chrome_to_hwnd(hwnd: *mut core::ffi::c_void, dark: bool, maximize
                 core::mem::size_of::<u32>() as u32,
             );
         }
-        let bottom = if corner_hr == 0 && !maximized { 1 } else { 0 };
-        let margins = DwmMargins {
-            left: 0,
-            right: 0,
-            top: 0,
-            bottom,
-        };
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR,
+            (&raw const border_color).cast::<core::ffi::c_void>(),
+            core::mem::size_of::<u32>() as u32,
+        );
         let _ = DwmExtendFrameIntoClientArea(hwnd, &raw const margins);
+        if frame_changed {
+            let flags = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+            let _ = SetWindowPos(hwnd, core::ptr::null_mut(), 0, 0, 0, 0, flags);
+        }
     }
 }
 
@@ -775,15 +1082,6 @@ fn query_current_monitor_work_area_px() -> Option<(i32, i32, i32, i32)> {
 
     const MONITOR_DEFAULTTONEAREST: u32 = 2;
 
-    #[repr(C)]
-    #[allow(dead_code)]
-    struct MonitorInfo {
-        cb_size: u32,
-        rc_monitor: RECT,
-        rc_work: RECT,
-        dw_flags: u32,
-    }
-
     #[link(name = "user32")]
     extern "system" {
         fn MonitorFromPoint(pt: POINT, dw_flags: u32) -> *mut core::ffi::c_void;
@@ -1104,5 +1402,64 @@ mod tests {
     fn apply_win11_window_chrome_is_safe_without_window() {
         let _ = apply_win11_window_chrome(true);
         let _ = apply_win11_window_chrome_ex(false, true);
+    }
+
+    #[test]
+    fn classify_resize_hit_covers_all_eight_edges_and_interior() {
+        let rect = (100, 200, 900, 800);
+        let hit = |x, y| classify_resize_hit(x, y, rect, 8);
+
+        // Four corners
+        assert_eq!(hit(100, 200), Some(HTTOPLEFT));
+        assert_eq!(hit(107, 207), Some(HTTOPLEFT));
+        assert_eq!(hit(899, 200), Some(HTTOPRIGHT));
+        assert_eq!(hit(892, 207), Some(HTTOPRIGHT));
+        assert_eq!(hit(100, 799), Some(HTBOTTOMLEFT));
+        assert_eq!(hit(107, 792), Some(HTBOTTOMLEFT));
+        assert_eq!(hit(899, 799), Some(HTBOTTOMRIGHT));
+        assert_eq!(hit(892, 792), Some(HTBOTTOMRIGHT));
+
+        // Four cardinal edges
+        assert_eq!(hit(100, 500), Some(HTLEFT));
+        assert_eq!(hit(107, 500), Some(HTLEFT));
+        assert_eq!(hit(899, 500), Some(HTRIGHT));
+        assert_eq!(hit(892, 500), Some(HTRIGHT));
+        assert_eq!(hit(500, 200), Some(HTTOP));
+        assert_eq!(hit(500, 207), Some(HTTOP));
+        assert_eq!(hit(500, 799), Some(HTBOTTOM));
+        assert_eq!(hit(500, 792), Some(HTBOTTOM));
+
+        // Client interior (center + 1px inside every border)
+        assert_eq!(hit(500, 500), None);
+        assert_eq!(hit(108, 208), None);
+        assert_eq!(hit(891, 208), None);
+        assert_eq!(hit(108, 791), None);
+        assert_eq!(hit(891, 791), None);
+
+        // Outside window rect and degenerate inputs
+        assert_eq!(hit(99, 500), None);
+        assert_eq!(hit(901, 500), None);
+        assert_eq!(hit(500, 199), None);
+        assert_eq!(hit(500, 801), None);
+        assert_eq!(classify_resize_hit(500, 500, rect, 0), None);
+        let inverted = (900, 200, 100, 800);
+        assert_eq!(classify_resize_hit(500, 500, inverted, 8), None);
+    }
+
+    #[test]
+    fn classify_resize_hit_handles_negative_multimonitor_coords_and_dpi() {
+        let left_monitor = (-1920, -1080, -800, -320);
+        let hit = |x, y| classify_resize_hit(x, y, left_monitor, 10);
+
+        assert_eq!(hit(-1920, -1080), Some(HTTOPLEFT));
+        assert_eq!(hit(-801, -321), Some(HTBOTTOMRIGHT));
+        assert_eq!(hit(-1915, -700), Some(HTLEFT));
+        assert_eq!(hit(-1360, -700), None);
+
+        assert_eq!(scaled_resize_border_px(0), 8);
+        assert_eq!(scaled_resize_border_px(96), 8);
+        assert_eq!(scaled_resize_border_px(120), 10);
+        assert_eq!(scaled_resize_border_px(144), 12);
+        assert_eq!(scaled_resize_border_px(192), 16);
     }
 }

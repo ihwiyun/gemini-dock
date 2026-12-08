@@ -4,12 +4,28 @@ use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
 
 /// Summary of a persisted chat session stored in SQLite.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRecord {
     pub id: i64,
     pub project_path: String,
+    pub workspace_root: String,
     pub title: String,
     pub updated_at: String,
+}
+
+impl SessionRecord {
+    /// Returns the workspace folder basename (e.g. `"gemini-dock"`), or `""` when unset.
+    pub fn workspace_name(&self) -> &str {
+        let trimmed = self.workspace_root.trim().trim_end_matches(['/', '\\']);
+        if trimmed.is_empty() {
+            return "";
+        }
+        trimmed
+            .rsplit(['/', '\\'])
+            .next()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(trimmed)
+    }
 }
 
 /// Full-text search hit from SQLite FTS5 conversation history.
@@ -60,9 +76,11 @@ impl SessionStore {
         }
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
+             PRAGMA foreign_keys = ON;
              CREATE TABLE IF NOT EXISTS sessions (
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
                  project_path TEXT NOT NULL,
+                 workspace_root TEXT NOT NULL DEFAULT '',
                  title TEXT NOT NULL,
                  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
              );
@@ -80,6 +98,7 @@ impl SessionStore {
                  role UNINDEXED
              );",
         )?;
+        ensure_workspace_root_column(&conn)?;
         Ok(Self { conn })
     }
 
@@ -97,12 +116,63 @@ impl SessionStore {
         project_path: &Path,
         first_prompt: &str,
     ) -> Result<i64, rusqlite::Error> {
-        let title = summarize_title(first_prompt);
-        self.conn.execute(
-            "INSERT INTO sessions (project_path, title) VALUES (?1, ?2)",
-            params![project_path.display().to_string(), title],
+        let root = project_path.display().to_string();
+        self.upsert_session_with_workspace(None, first_prompt, &root)
+    }
+
+    /// Inserts or updates a session associated with `workspace_root`, returning its row id.
+    pub fn upsert_session_with_workspace(
+        &self,
+        session_id: Option<i64>,
+        title: &str,
+        workspace_root: &str,
+    ) -> Result<i64, rusqlite::Error> {
+        let clean_title = summarize_title(title);
+        if let Some(id) = session_id {
+            self.conn.execute(
+                "INSERT INTO sessions (id, project_path, workspace_root, title, updated_at)
+                 VALUES (?1, ?2, ?2, ?3, datetime('now'))
+                 ON CONFLICT(id) DO UPDATE SET
+                     project_path = excluded.project_path,
+                     workspace_root = excluded.workspace_root,
+                     title = excluded.title,
+                     updated_at = datetime('now')",
+                params![id, workspace_root, clean_title],
+            )?;
+            Ok(id)
+        } else {
+            self.conn.execute(
+                "INSERT INTO sessions (project_path, workspace_root, title, updated_at)
+                 VALUES (?1, ?1, ?2, datetime('now'))",
+                params![workspace_root, clean_title],
+            )?;
+            Ok(self.conn.last_insert_rowid())
+        }
+    }
+
+    /// Inserts or updates a session with an empty workspace root (compatibility delegate).
+    pub fn upsert_session(
+        &self,
+        session_id: Option<i64>,
+        title: &str,
+    ) -> Result<i64, rusqlite::Error> {
+        self.upsert_session_with_workspace(session_id, title, "")
+    }
+
+    /// Cleanly deletes a session along with all of its persisted messages and FTS5 entries.
+    pub fn delete_session(&self, session_id: i64) -> Result<(), rusqlite::Error> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM messages_fts WHERE CAST(session_id AS INTEGER) = ?1",
+            params![session_id],
         )?;
-        Ok(self.conn.last_insert_rowid())
+        tx.execute(
+            "DELETE FROM messages WHERE session_id = ?1",
+            params![session_id],
+        )?;
+        tx.execute("DELETE FROM sessions WHERE id = ?1", params![session_id])?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Persists a message immediately (crash-safe) and indexes it in FTS5.
@@ -139,24 +209,25 @@ impl SessionStore {
         project_path: &Path,
         limit: usize,
     ) -> Result<Vec<SessionRecord>, rusqlite::Error> {
+        let target = project_path.display().to_string();
         let mut stmt = self.conn.prepare(
-            "SELECT id, project_path, title, updated_at
+            "SELECT id, project_path,
+                    CASE WHEN workspace_root != '' THEN workspace_root ELSE project_path END,
+                    title, updated_at
              FROM sessions
-             WHERE project_path = ?1
-             ORDER BY id DESC
+             WHERE workspace_root = ?1 OR project_path = ?1
+             ORDER BY updated_at DESC, id DESC
              LIMIT ?2",
         )?;
-        let rows = stmt.query_map(
-            params![project_path.display().to_string(), limit as i64],
-            |r| {
-                Ok(SessionRecord {
-                    id: r.get(0)?,
-                    project_path: r.get(1)?,
-                    title: r.get(2)?,
-                    updated_at: r.get(3)?,
-                })
-            },
-        )?;
+        let rows = stmt.query_map(params![target, limit as i64], |r| {
+            Ok(SessionRecord {
+                id: r.get(0)?,
+                project_path: r.get(1)?,
+                workspace_root: r.get(2)?,
+                title: r.get(3)?,
+                updated_at: r.get(4)?,
+            })
+        })?;
         let mut out = Vec::new();
         for row in rows.flatten() {
             out.push(row);
@@ -164,27 +235,66 @@ impl SessionStore {
         Ok(out)
     }
 
-    /// Loads all messages belonging to `session_id`.
-    pub fn load_messages(&self, session_id: i64) -> Result<Vec<ChatMessage>, rusqlite::Error> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT role, content FROM messages WHERE session_id = ?1 ORDER BY id ASC")?;
-        let rows = stmt.query_map(params![session_id], |r| {
-            let role_s: String = r.get(0)?;
-            let content: String = r.get(1)?;
-            let role = match role_s.as_str() {
-                "system" => MessageRole::System,
-                "user" => MessageRole::User,
-                "tool" => MessageRole::Tool,
-                _ => MessageRole::Assistant,
-            };
-            Ok(ChatMessage { role, content })
+    /// Lists newest-first sessions across all workspaces with `workspace_root` populated.
+    pub fn list_recent_sessions(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<SessionRecord>, rusqlite::Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, project_path,
+                    CASE WHEN workspace_root != '' THEN workspace_root ELSE project_path END,
+                    title, updated_at
+             FROM sessions
+             ORDER BY updated_at DESC, id DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt.query_map(params![limit as i64], |r| {
+            Ok(SessionRecord {
+                id: r.get(0)?,
+                project_path: r.get(1)?,
+                workspace_root: r.get(2)?,
+                title: r.get(3)?,
+                updated_at: r.get(4)?,
+            })
         })?;
         let mut out = Vec::new();
         for row in rows.flatten() {
             out.push(row);
         }
         Ok(out)
+    }
+
+    /// Loads ordered `(role, content)` message pairs belonging to `session_id`.
+    pub fn load_session_messages(
+        &self,
+        session_id: i64,
+    ) -> Result<Vec<(String, String)>, rusqlite::Error> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT role, content FROM messages WHERE session_id = ?1 ORDER BY id ASC")?;
+        let rows = stmt.query_map(params![session_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let mut out = Vec::new();
+        for row in rows.flatten() {
+            out.push(row);
+        }
+        Ok(out)
+    }
+
+    /// Loads all messages belonging to `session_id` as typed `ChatMessage` values.
+    pub fn load_messages(&self, session_id: i64) -> Result<Vec<ChatMessage>, rusqlite::Error> {
+        let pairs = self.load_session_messages(session_id)?;
+        Ok(pairs
+            .into_iter()
+            .map(|(role_s, content)| {
+                let role = match role_s.as_str() {
+                    "system" => MessageRole::System,
+                    "user" => MessageRole::User,
+                    "tool" => MessageRole::Tool,
+                    _ => MessageRole::Assistant,
+                };
+                ChatMessage { role, content }
+            })
+            .collect())
     }
 
     /// Sub-50ms FTS5 full-text search across past conversations.
@@ -220,6 +330,27 @@ impl SessionStore {
         }
         Ok(out)
     }
+}
+
+fn ensure_workspace_root_column(conn: &Connection) -> Result<(), rusqlite::Error> {
+    let has_workspace_root;
+    {
+        let mut stmt = conn.prepare("PRAGMA table_info(sessions)")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(1))?;
+        has_workspace_root = rows.flatten().any(|col| col == "workspace_root");
+    }
+    if !has_workspace_root {
+        conn.execute(
+            "ALTER TABLE sessions ADD COLUMN workspace_root TEXT NOT NULL DEFAULT ''",
+            [],
+        )?;
+        conn.execute(
+            "UPDATE sessions SET workspace_root = project_path
+             WHERE workspace_root = '' AND project_path != ''",
+            [],
+        )?;
+    }
+    Ok(())
 }
 
 fn summarize_title(prompt: &str) -> String {
@@ -289,6 +420,21 @@ const BINARY_SEARCH_EXTS: &[&str] = &[
     "wav", "bin", "db", "sqlite", "sqlite3",
 ];
 
+const SKIP_SEARCH_FILES: &[&str] = &[
+    "cargo.lock",
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lockb",
+    "composer.lock",
+    "poetry.lock",
+    "gemfile.lock",
+    "go.sum",
+    "flake.lock",
+];
+
+const SKIP_SEARCH_SUFFIXES: &[&str] = &[".min.js", ".min.css", ".map"];
+
 /// Bounded, cancellable local workspace text search safe for background `Ctrl+K` threads.
 pub fn search_workspace_files_cancellable(
     root: &Path,
@@ -320,7 +466,7 @@ pub fn search_workspace_files_cancellable(
         if !entry.file_type().is_some_and(|ft| ft.is_file()) {
             continue;
         }
-        if is_likely_binary_ext(entry.path()) {
+        if is_likely_binary_ext(entry.path()) || is_noisy_search_file(entry.path()) {
             continue;
         }
         scanned_files += 1;
@@ -363,6 +509,15 @@ fn is_likely_binary_ext(path: &Path) -> bool {
     };
     let lower = ext.to_ascii_lowercase();
     BINARY_SEARCH_EXTS.contains(&lower.as_str())
+}
+
+fn is_noisy_search_file(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let lower = name.to_ascii_lowercase();
+    SKIP_SEARCH_FILES.contains(&lower.as_str())
+        || SKIP_SEARCH_SUFFIXES.iter().any(|s| lower.ends_with(s))
 }
 
 #[cfg(test)]
@@ -408,5 +563,156 @@ mod tests {
         let hits = search_workspace_files(dir.path(), "gemini-dock", 10);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].line_no, 2);
+    }
+
+    #[test]
+    fn workspace_search_skips_lockfiles_and_minified_assets() {
+        let dir = tempdir().expect("tempdir");
+        let src_dir = dir.path().join("src");
+        std::fs::create_dir_all(&src_dir).expect("mkdir src");
+        let needle = "unique_search_token_98765";
+        let skipped = [
+            "Cargo.lock",
+            "package-lock.json",
+            "yarn.lock",
+            "pnpm-lock.yaml",
+            "bun.lockb",
+            "composer.lock",
+            "poetry.lock",
+            "Gemfile.lock",
+            "go.sum",
+            "flake.lock",
+            "app.min.js",
+            "styles.min.css",
+            "bundle.js.map",
+        ];
+        for name in skipped {
+            let body = format!("checksum = \"{needle}\"\n");
+            std::fs::write(dir.path().join(name), body).expect("write noisy");
+        }
+        let src_body = format!("pub const K: &str = \"{needle}\";\n");
+        std::fs::write(src_dir.join("lib.rs"), src_body).expect("write lib.rs");
+
+        let hits = search_workspace_files(dir.path(), needle, 20);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].rel_path, "src/lib.rs");
+        assert_eq!(hits[0].line_no, 1);
+    }
+
+    #[test]
+    fn workspace_sessions_upsert_list_load_and_delete() {
+        let dir = tempdir().expect("tempdir");
+        let store = SessionStore::open(&dir.path().join("sessions.db")).expect("open db");
+
+        let s1 = store
+            .upsert_session_with_workspace(None, "Alpha task", "E:\\repos\\alpha")
+            .expect("insert s1");
+        let s2 = store
+            .upsert_session_with_workspace(None, "Beta task", "/home/dev/beta")
+            .expect("insert s2");
+        let s3 = store
+            .upsert_session(None, "Compat session")
+            .expect("insert s3");
+
+        store
+            .append_message(s1, MessageRole::User, "Hello alpha unique_alpha_msg")
+            .expect("msg1");
+        store
+            .append_message(s1, MessageRole::Assistant, "Hi from alpha")
+            .expect("msg2");
+        store
+            .append_message(s2, MessageRole::User, "Hello beta unique_beta_msg")
+            .expect("msg3");
+
+        // Update existing session title and workspace root in place.
+        let updated_id = store
+            .upsert_session_with_workspace(Some(s1), "Alpha renamed", "E:\\repos\\alpha-v2")
+            .expect("update s1");
+        assert_eq!(updated_id, s1);
+
+        let recent = store.list_recent_sessions(10).expect("list recent");
+        assert_eq!(recent.len(), 3);
+        let rec_s1 = recent.iter().find(|r| r.id == s1).expect("s1 present");
+        assert_eq!(rec_s1.title, "Alpha renamed");
+        assert_eq!(rec_s1.workspace_root, "E:\\repos\\alpha-v2");
+        assert_eq!(rec_s1.workspace_name(), "alpha-v2");
+        let rec_s2 = recent.iter().find(|r| r.id == s2).expect("s2 present");
+        assert_eq!(rec_s2.workspace_name(), "beta");
+        let rec_s3 = recent.iter().find(|r| r.id == s3).expect("s3 present");
+        assert_eq!(rec_s3.workspace_root, "");
+        assert_eq!(rec_s3.workspace_name(), "");
+
+        // Ordered (role, content) message retrieval.
+        let pairs = store.load_session_messages(s1).expect("load pairs");
+        assert_eq!(pairs.len(), 2);
+        assert_eq!(pairs[0].0, "user");
+        assert_eq!(pairs[0].1, "Hello alpha unique_alpha_msg");
+        assert_eq!(pairs[1].0, "assistant");
+        assert_eq!(pairs[1].1, "Hi from alpha");
+
+        // Deleting s1 clears its session row, messages, and FTS5 index, leaving s2 intact.
+        store.delete_session(s1).expect("delete s1");
+        let after = store.list_recent_sessions(10).expect("list after delete");
+        assert_eq!(after.len(), 2);
+        assert!(after.iter().all(|r| r.id != s1));
+        let deleted_msgs = store.load_session_messages(s1).expect("empty");
+        assert!(deleted_msgs.is_empty());
+        let alpha_hits = store
+            .search_history("unique_alpha_msg", 10)
+            .expect("fts alpha");
+        assert!(alpha_hits.is_empty());
+        let beta_hits = store
+            .search_history("unique_beta_msg", 10)
+            .expect("fts beta");
+        assert_eq!(beta_hits.len(), 1);
+    }
+
+    #[test]
+    fn migrates_legacy_db_without_workspace_root_safely() {
+        let dir = tempdir().expect("tempdir");
+        let db_path = dir.path().join("legacy.db");
+        {
+            let conn = Connection::open(&db_path).expect("raw open");
+            conn.execute_batch(
+                "CREATE TABLE sessions (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     project_path TEXT NOT NULL,
+                     title TEXT NOT NULL,
+                     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+                 );
+                 CREATE TABLE messages (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     session_id INTEGER NOT NULL,
+                     role TEXT NOT NULL,
+                     content TEXT NOT NULL,
+                     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                 );
+                 INSERT INTO sessions (project_path, title)
+                 VALUES ('E:\\legacy\\gemini-dock', 'Legacy session');
+                 INSERT INTO messages (session_id, role, content)
+                 VALUES (1, 'user', 'Persisted before migration');",
+            )
+            .expect("seed legacy db");
+        }
+
+        // First open migrates schema and backfills workspace_root from project_path.
+        let store = SessionStore::open(&db_path).expect("open migrated db");
+        let sessions = store.list_recent_sessions(10).expect("list migrated");
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(sessions[0].workspace_root, "E:\\legacy\\gemini-dock");
+        assert_eq!(sessions[0].workspace_name(), "gemini-dock");
+        assert_eq!(sessions[0].title, "Legacy session");
+        let msgs = store
+            .load_session_messages(sessions[0].id)
+            .expect("load migrated msgs");
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].0, "user");
+        assert_eq!(msgs[0].1, "Persisted before migration");
+        drop(store);
+
+        // Second open is strictly idempotent.
+        let reopened = SessionStore::open(&db_path).expect("reopen migrated db");
+        let relisted = reopened.list_recent_sessions(10).expect("relist");
+        assert_eq!(relisted.len(), 1);
     }
 }
