@@ -929,6 +929,38 @@ impl GeminiDockApp {
         }
     }
 
+    fn seed_demo_sessions(&mut self, mark_first_active: bool) {
+        let s = tr(self.lang);
+        let ws_main = "~/projects/gemini-dock";
+        let ws_other = "~/projects/rust-cli";
+        self.saved_sessions = vec![
+            SessionRecord {
+                id: 1,
+                project_path: ws_main.to_string(),
+                workspace_root: ws_main.to_string(),
+                title: s.demo_search_session_title.to_string(),
+                updated_at: "2026-12-08 14:20".to_string(),
+            },
+            SessionRecord {
+                id: 2,
+                project_path: ws_main.to_string(),
+                workspace_root: ws_main.to_string(),
+                title: s.card_review_title.to_string(),
+                updated_at: "2026-12-08 11:05".to_string(),
+            },
+            SessionRecord {
+                id: 3,
+                project_path: ws_other.to_string(),
+                workspace_root: ws_other.to_string(),
+                title: s.card_folder_title.to_string(),
+                updated_at: "2026-12-07 19:40".to_string(),
+            },
+        ];
+        if mark_first_active {
+            self.swarm.active_worker_mut().session_db_id = Some(1);
+        }
+    }
+
     fn apply_screenshot_demo_state(&mut self, ctx: &egui::Context, state: &str) {
         self.gemini_cli_ok = true;
         self.agy_cli_ok = true;
@@ -950,12 +982,14 @@ impl GeminiDockApp {
                 self.overlay = OverlayKind::None;
                 self.show_inspector = false;
                 self.seed_demo_rules_and_skills();
+                self.seed_demo_sessions(false);
             }
             "chat" | "sidebar" => {
                 self.show_onboarding = false;
                 self.overlay = OverlayKind::None;
                 self.show_inspector = false;
                 self.seed_demo_rules_and_skills();
+                self.seed_demo_sessions(true);
                 if state == "sidebar" {
                     self.docked_right = true;
                 }
@@ -966,9 +1000,21 @@ impl GeminiDockApp {
             }
             "skills" => {
                 self.show_onboarding = false;
-                self.overlay = OverlayKind::None;
-                self.input = "/".to_string();
+                self.overlay = OverlayKind::SkillsMcp;
                 self.seed_demo_rules_and_skills();
+                self.seed_demo_sessions(true);
+                let pin_keys: Vec<String> = self
+                    .skills
+                    .skills()
+                    .iter()
+                    .take(2)
+                    .map(skill_pin_key)
+                    .collect();
+                for key in pin_keys {
+                    if !self.pinned_skills.contains(&key) {
+                        self.pinned_skills.push(key);
+                    }
+                }
                 let w = self.swarm.active_worker_mut();
                 w.messages.push(ChatMessage::user(s.demo_chat_user));
                 w.messages
@@ -1008,6 +1054,7 @@ impl GeminiDockApp {
             }
             "search" => {
                 self.show_onboarding = false;
+                self.seed_demo_sessions(true);
                 let w = self.swarm.active_worker_mut();
                 w.messages.push(ChatMessage::user(s.demo_chat_user));
                 w.messages
@@ -3894,7 +3941,7 @@ impl GeminiDockApp {
                                             .response
                                             .on_hover_text(s.role_you);
                                     });
-                                    ui.add_space(SPACE_CARD_PAD);
+                                    ui.add_space(SPACE_CARD_GAP);
                                 }
                                 MessageRole::System | MessageRole::Tool => {
                                     Frame::none()
@@ -3997,7 +4044,11 @@ impl GeminiDockApp {
                                             pending_action = Some(ChatAction::UndoCheckpoint);
                                         }
                                     });
-                                    ui.add_space(20.0);
+                                    if idx + 1 < msg_count {
+                                        ui.add_space(20.0);
+                                    } else {
+                                        ui.add_space(4.0);
+                                    }
                                 }
                             }
                         }
@@ -4427,7 +4478,7 @@ impl GeminiDockApp {
         // Borderless floating `@` / `/` Autocomplete Popup anchored cleanly ABOVE composer
         if !popup_items.is_empty() && !popup_applied && composer_rect != Rect::NOTHING {
             let popup_w = composer_rect.width().min(500.0);
-            let max_h = (composer_rect.top() - 62.0).clamp(120.0, 260.0);
+            let max_h = (composer_rect.top() - 62.0).clamp(120.0, 304.0);
             let anchor_y = (composer_rect.top() - 8.0).max(160.0);
             let anchor_pos = Pos2::new(composer_rect.left(), anchor_y);
 
@@ -4575,7 +4626,7 @@ impl GeminiDockApp {
                 });
             });
         });
-        ui.add_space(5.0);
+        ui.add_space(3.0);
 
         if let Some(wf) = remove_wf {
             self.active_workflows.retain(|w| *w != wf);
@@ -6532,8 +6583,8 @@ impl eframe::App for GeminiDockApp {
             let m = Margin {
                 left: pad_x,
                 right: pad_x,
-                top: 6.0,
-                bottom: 14.0,
+                top: 2.0,
+                bottom: 10.0,
             };
             egui::TopBottomPanel::bottom("composer_panel")
                 .resizable(false)
